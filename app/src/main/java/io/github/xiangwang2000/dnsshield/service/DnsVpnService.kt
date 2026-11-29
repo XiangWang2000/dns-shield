@@ -929,14 +929,12 @@ class DnsVpnService : VpnService() {
             _underlyingNetworkConnectivityFlow.value = transition.current.connectivity
             testHooks.recordD14NetworkSnapshot(transition.current, countChange = true)
             networkRecoveryTracker.observe(transition, System.nanoTime())
-            var currentGeneration = currentUnderlyingNetworkGeneration()
-            val boundSystemNetworkId = if (transition.addsIpv6ToValidatedIpv4) {
-                synchronized(dnsStateLock) {
-                    systemDnsNetwork?.networkHandle?.takeIf { upstreamDnsServer.resolverMode == DnsResolverMode.SYSTEM }
+            val currentGeneration: Long
+            dnsStateFenced = synchronized(dnsStateLock) {
+                val boundSystemNetworkId = systemDnsNetwork?.networkHandle?.takeIf {
+                    upstreamDnsServer.resolverMode == DnsResolverMode.SYSTEM
                 }
-            } else null
-            dnsStateFenced = transition.runIfDnsStateFenceRequired(boundSystemNetworkId) {
-                currentGeneration = synchronized(dnsStateLock) {
+                val fenced = transition.runIfDnsStateFenceRequired(boundSystemNetworkId) {
                     underlyingNetworkGeneration++
                     systemDnsNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         when (transition.current.connectivity) {
@@ -949,8 +947,11 @@ class DnsVpnService : VpnService() {
                     networkReadiness.signalChange()
                     clearDnsAnswerCacheLocked()
                     upstreamResolver.resetBackoff(resolverGeneration, underlyingNetworkGeneration)
-                    underlyingNetworkGeneration
                 }
+                currentGeneration = underlyingNetworkGeneration
+                fenced
+            }
+            if (dnsStateFenced) {
                 activeDnsLeaders.forEach { (job, state) ->
                     if (state.underlyingNetworkGeneration != currentGeneration) {
                         job.cancel(CancellationException("Underlying network changed"))
