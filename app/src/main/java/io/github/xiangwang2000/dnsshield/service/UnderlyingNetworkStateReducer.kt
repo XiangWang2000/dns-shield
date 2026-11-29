@@ -33,7 +33,8 @@ internal data class UnderlyingNetworkTransition(
         previous.connectivity != current.connectivity ||
             previous.selectedNetworkId != current.selectedNetworkId ||
             previous.selectedTransportMask != current.selectedTransportMask,
-    val shouldFenceDnsState: Boolean = effectiveRouteChanged
+    val shouldFenceDnsState: Boolean = effectiveRouteChanged,
+    val addsIpv6ToValidatedIpv4: Boolean = false
 ) {
     val hasNewValidatedRoute: Boolean
         get() = current.connectivity == UnderlyingNetworkConnectivity.ONLINE &&
@@ -42,8 +43,14 @@ internal data class UnderlyingNetworkTransition(
                 previous.selectedNetworkId != current.selectedNetworkId)
 }
 
-internal inline fun UnderlyingNetworkTransition.runIfDnsStateFenceRequired(onChange: () -> Unit): Boolean {
+internal inline fun UnderlyingNetworkTransition.runIfDnsStateFenceRequired(
+    systemDnsNetworkId: Long? = null,
+    onChange: () -> Unit
+): Boolean {
     if (!shouldFenceDnsState) return false
+    if (addsIpv6ToValidatedIpv4 && systemDnsNetworkId != null && systemDnsNetworkId == current.selectedNetworkId) {
+        return false
+    }
     onChange()
     return true
 }
@@ -151,7 +158,11 @@ internal class UnderlyingNetworkStateReducer {
         if (previousContext == context) return null
         ipContexts[networkId] = context
         if (previousContext == null || selectedNetworkId != networkId) return null
-        return UnderlyingNetworkTransition(snapshot, snapshot, effectiveRouteChanged = true, shouldFenceDnsState = true)
+        return UnderlyingNetworkTransition(
+            snapshot, snapshot, effectiveRouteChanged = true, shouldFenceDnsState = true,
+            addsIpv6ToValidatedIpv4 = snapshot.connectivity == UnderlyingNetworkConnectivity.ONLINE &&
+                context.addsIpv6ToIpv4Dns(previousContext)
+        )
     }
 
     @Synchronized

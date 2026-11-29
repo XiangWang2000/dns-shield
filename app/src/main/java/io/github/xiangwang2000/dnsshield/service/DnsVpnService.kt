@@ -930,7 +930,12 @@ class DnsVpnService : VpnService() {
             testHooks.recordD14NetworkSnapshot(transition.current, countChange = true)
             networkRecoveryTracker.observe(transition, System.nanoTime())
             var currentGeneration = currentUnderlyingNetworkGeneration()
-            dnsStateFenced = transition.runIfDnsStateFenceRequired {
+            val boundSystemNetworkId = if (transition.addsIpv6ToValidatedIpv4) {
+                synchronized(dnsStateLock) {
+                    systemDnsNetwork?.networkHandle?.takeIf { upstreamDnsServer.resolverMode == DnsResolverMode.SYSTEM }
+                }
+            } else null
+            dnsStateFenced = transition.runIfDnsStateFenceRequired(boundSystemNetworkId) {
                 currentGeneration = synchronized(dnsStateLock) {
                     underlyingNetworkGeneration++
                     systemDnsNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

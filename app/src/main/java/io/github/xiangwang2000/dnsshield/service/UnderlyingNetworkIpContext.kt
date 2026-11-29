@@ -30,6 +30,24 @@ internal class UnderlyingNetworkIpContext private constructor(
         return result
     }
 
+    /** Adding IPv6 alongside the existing IPv4 resolver leaves System DNS's selected path usable. */
+    fun addsIpv6ToIpv4Dns(previous: UnderlyingNetworkIpContext): Boolean =
+        dnsServers.isNotEmpty() && dnsServers == previous.dnsServers &&
+            dnsServers.none { ':' in it } &&
+            privateDnsActive == previous.privateDnsActive &&
+            privateDnsServerName == previous.privateDnsServerName &&
+            nat64Prefix == null && previous.nat64Prefix == null &&
+            previous.routes.any { it.substringBefore(' ') == "0.0.0.0/0" } &&
+            previous.routes.none {
+                val prefix = it.substringBefore(' ')
+                ':' in prefix && prefix.endsWith("/0")
+            } &&
+            linkAddresses.onlyAddsIpv6(previous.linkAddresses) &&
+            routes.onlyAddsIpv6(previous.routes)
+
+    private fun List<String>.onlyAddsIpv6(previous: List<String>): Boolean =
+        containsAll(previous) && all { it in previous || ':' in it.substringBefore(' ') }
+
     companion object {
         fun of(
             linkAddresses: Iterable<String>,

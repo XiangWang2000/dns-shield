@@ -485,6 +485,60 @@ class UnderlyingNetworkStateReducerTest {
     }
 
     @Test
+    fun additionalIpv6KeepsQueriesOnlyOnTheSelectedValidatedSystemDnsNetwork() {
+        val reducer = UnderlyingNetworkStateReducer()
+        val ipv4 = "192.0.2.12/24"
+        val linkLocal = "fe80::12/64"
+        val ipv4Route = "0.0.0.0/0 -> 192.0.2.1 wlan0 mtu 0"
+        val linkLocalRoute = "fe80::/64 -> :: wlan0 mtu 0"
+        val addresses = listOf(ipv4, linkLocal)
+        val routes = listOf(ipv4Route, linkLocalRoute)
+        val servers = listOf("192.0.2.53")
+        val previous = UnderlyingNetworkIpContext.of(
+            addresses, routes, servers, privateDnsActive = true, privateDnsServerName = "resolver.example"
+        )
+        val newAddresses = addresses + "2001:db8::12/64"
+        val newRoutes = routes + listOf("::/0 -> fe80::1 wlan0 mtu 0", "2001:db8::/64 -> :: wlan0 mtu 0")
+        fun expanded(
+            linkAddresses: List<String> = newAddresses,
+            linkRoutes: List<String> = newRoutes,
+            dnsServers: List<String> = servers,
+            nat64Prefix: String? = null,
+            privateDnsActive: Boolean = true,
+            privateDnsServerName: String? = "resolver.example"
+        ) = UnderlyingNetworkIpContext.of(
+            linkAddresses, linkRoutes, dnsServers, nat64Prefix, privateDnsActive, privateDnsServerName
+        )
+
+        reducer.update(facts(1, isValidated = true))
+        reducer.selectDefaultNetwork(1)
+        assertNull(reducer.updateIpContext(1, previous))
+        val provisioned = requireNotNull(reducer.updateIpContext(1, expanded()))
+        assertFalse(provisioned.runIfDnsStateFenceRequired(systemDnsNetworkId = 1) { error("Unexpected fence") })
+        assertTrue(provisioned.runIfDnsStateFenceRequired(systemDnsNetworkId = 2) {})
+        assertTrue(provisioned.runIfDnsStateFenceRequired {})
+
+        val meaningfulChanges = listOf(
+            expanded(linkAddresses = newAddresses - ipv4),
+            expanded(linkRoutes = newRoutes - ipv4Route),
+            expanded(linkRoutes = newRoutes + "198.51.100.0/24 -> 192.0.2.1 wlan0 mtu 0"),
+            expanded(dnsServers = listOf("192.0.2.54")),
+            expanded(nat64Prefix = "64:ff9b::/96"),
+            expanded(privateDnsActive = false),
+            expanded(privateDnsServerName = "another.example")
+        )
+        for (context in meaningfulChanges) {
+            reducer.updateIpContext(1, previous)
+            val transition = requireNotNull(reducer.updateIpContext(1, context))
+            assertTrue(transition.runIfDnsStateFenceRequired(systemDnsNetworkId = 1) {})
+        }
+        reducer.updateIpContext(1, previous)
+        reducer.update(facts(1, isValidated = false))
+        val stillConnecting = requireNotNull(reducer.updateIpContext(1, expanded()))
+        assertTrue(stillConnecting.runIfDnsStateFenceRequired(systemDnsNetworkId = 1) {})
+    }
+
+    @Test
     fun selectedPrivateDnsChangesFenceDnsWithoutChangingConnectivity() {
         val reducer = UnderlyingNetworkStateReducer()
         reducer.update(facts(1, isValidated = true))
