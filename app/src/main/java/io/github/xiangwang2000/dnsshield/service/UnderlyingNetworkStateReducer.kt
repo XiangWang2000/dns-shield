@@ -34,7 +34,13 @@ internal data class UnderlyingNetworkTransition(
             previous.selectedNetworkId != current.selectedNetworkId ||
             previous.selectedTransportMask != current.selectedTransportMask,
     val shouldFenceDnsState: Boolean = effectiveRouteChanged
-)
+) {
+    val hasNewValidatedRoute: Boolean
+        get() = current.connectivity == UnderlyingNetworkConnectivity.ONLINE &&
+            current.selectedNetworkId != null &&
+            (previous.connectivity != UnderlyingNetworkConnectivity.ONLINE ||
+                previous.selectedNetworkId != current.selectedNetworkId)
+}
 
 internal inline fun UnderlyingNetworkTransition.runIfDnsStateFenceRequired(onChange: () -> Unit): Boolean {
     if (!shouldFenceDnsState) return false

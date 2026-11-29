@@ -85,6 +85,7 @@ class UnderlyingNetworkStateReducerTest {
 
         assertEquals(UnderlyingNetworkConnectivity.CAPTIVE_PORTAL, selectedPortal?.current?.connectivity)
         assertEquals(UnderlyingNetworkConnectivity.ONLINE, selectedPortal?.current?.candidateConnectivity)
+        assertFalse(selectedPortal?.hasNewValidatedRoute == true)
         assertTrue(selectedPortal?.effectiveRouteChanged == true)
         assertTrue(selectedPortal.shouldFenceDnsState)
 
@@ -98,7 +99,8 @@ class UnderlyingNetworkStateReducerTest {
 
         val replacement = reducer.selectDefaultNetwork(1)
         assertEquals(UnderlyingNetworkConnectivity.ONLINE, replacement?.current?.connectivity)
-        assertTrue(replacement?.effectiveRouteChanged == true)
+        assertTrue(replacement?.hasNewValidatedRoute == true)
+        assertTrue(replacement.effectiveRouteChanged)
     }
 
     @Test
@@ -146,6 +148,39 @@ class UnderlyingNetworkStateReducerTest {
             cellularSelected?.current
         )
         assertEquals(2, reducer.snapshot().networkCount)
+    }
+
+    @Test
+    fun onlyANewSelectedValidatedRouteSignalsThatDebounceCanBeSkipped() {
+        val reducer = UnderlyingNetworkStateReducer()
+        reducer.update(facts(networkId = 81))
+
+        val connecting = reducer.selectDefaultNetwork(81)
+        assertEquals(UnderlyingNetworkConnectivity.CONNECTING, connecting?.current?.connectivity)
+        assertFalse(connecting?.hasNewValidatedRoute == true)
+
+        val validated = reducer.update(facts(networkId = 81, isValidated = true))
+        assertEquals(UnderlyingNetworkConnectivity.ONLINE, validated?.current?.connectivity)
+        assertTrue(validated?.hasNewValidatedRoute == true)
+
+        val backgroundRoute = reducer.update(facts(networkId = 82, isValidated = true))
+        assertEquals(81L, backgroundRoute?.current?.selectedNetworkId)
+        assertFalse(backgroundRoute?.hasNewValidatedRoute == true)
+
+        val switched = reducer.selectDefaultNetwork(82)
+        assertEquals(UnderlyingNetworkConnectivity.ONLINE, switched?.current?.connectivity)
+        assertEquals(82L, switched?.current?.selectedNetworkId)
+        assertTrue(switched?.hasNewValidatedRoute == true)
+
+        assertNull(reducer.updateIpContext(82, ipContext()))
+        val linkPropertiesChanged = reducer.updateIpContext(82, ipContext(prefix = "2001:db8:64::/96"))
+        assertTrue(linkPropertiesChanged?.shouldFenceDnsState == true)
+        assertFalse(linkPropertiesChanged.hasNewValidatedRoute)
+
+        val unselected = UnderlyingNetworkStateReducer().update(facts(networkId = 83, isValidated = true))
+        assertEquals(UnderlyingNetworkConnectivity.UNKNOWN, unselected?.current?.connectivity)
+        assertNull(unselected?.current?.selectedNetworkId)
+        assertFalse(unselected?.hasNewValidatedRoute == true)
     }
 
     @Test

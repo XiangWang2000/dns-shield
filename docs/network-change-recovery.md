@@ -8,6 +8,7 @@ DNS Shield 被動觀察 Android 網路 callback，不使用 `requestNetwork` 要
 - 選用路徑或能力改變時，以 network generation 保護快取、等待中的查詢與 DoH 狀態；尚未提交的舊回應不得沿用新狀態。
 - 無法唯一辨識底層路徑時回報 `UNKNOWN`，不把「尚未確認」當作已離線或已連線。實際候選網路改變仍保守處理 DNS 狀態失效。
 - callback 註冊 token 與 generation 限制舊 callback／debounce 工作；延後工作讀取最新 snapshot。
+- 系統 DNS 模式明確觀察到新的已驗證選用路徑時，可略過固定防抖等待以提早恢復查詢；仍先清理舊 generation 的 DNS 狀態。
 - 網路變化保留使用者的解析器與加密模式設定。VPN 生命週期與底層網路狀態分開；網路恢復後繼續處理 DNS。
 
 ## 畫面狀態
