@@ -12,7 +12,7 @@ DNS Shield 在 Android 上透過 DNS 攔截常見的廣告、追蹤和惡意網�
   <a href="screenshots/v1.6.2/activity-log.png"><img src="screenshots/v1.6.2/activity-log.png" width="224" alt="運作記錄顯示被封鎖的測試查詢與原因"></a>
 </p>
 
-**防護** · **網域規則** · **運作記錄**。畫面擷取自 Android 15 上的 [v1.6.2](https://github.com/XiangWang2000/dns-shield/releases/tag/v1.6.2)。從目前原始碼建置的版本會依 Android 語系顯示英文或繁中。
+**防護** · **網域規則** · **運作記錄**。畫面擷取自 Android 15 上的 [v1.6.2](https://github.com/XiangWang2000/dns-shield/releases/tag/v1.6.2)。v1.7.0 加入英文介面，會依 Android 語系顯示英文或繁中。
 
 ## 你可以決定
 
@@ -31,6 +31,8 @@ DNS Shield 在 Android 上透過 DNS 攔截常見的廣告、追蹤和惡意網�
 
 ## 疑難排解
 
+從 v1.7.0 開始，可在 App 或快速設定暫停攔截 5 分鐘。暫停時，VPN 會維持連線。
+
 如果開啟防護後某個 App 連不上、公共 Wi-Fi 需要登入、DNS 解析失敗，或重開機後防護沒有恢復，請看[疑難排解指南](troubleshooting.zh-TW.md)。
 
 ## 防護範圍與限制
@@ -41,7 +43,7 @@ DNS Shield 在 Android 上透過 DNS 攔截常見的廣告、追蹤和惡意網�
 
 ## 隱私
 
-DNS Shield 在裝置上執行，沒有帳號、分析服務、廣告 SDK 或開發者後端。DNS 設定、網域規則與 App 排除名單留在裝置上。放行的查詢交給你選擇的 DNS 解析器，資料處理方式依該解析器的政策。DoH 使用 HTTPS。UDP／TCP 備援採未加密傳輸，DNSSEC 驗證取決於選用的解析器。從目前原始碼建置的版本可在進階連線診斷查看最近一次上游回報的 AD 位元與傳輸方式。查詢計數與最近的運作記錄保存在記憶體。詳見[隱私權說明](../PRIVACY.md)。
+DNS Shield 在裝置上執行，沒有帳號、分析服務、廣告 SDK 或開發者後端。DNS 設定、網域規則與 App 排除名單留在裝置上。放行的查詢交給你選擇的 DNS 解析器，資料處理方式依該解析器的政策。DoH 使用 HTTPS。UDP／TCP 備援採未加密傳輸，DNSSEC 驗證取決於選用的解析器。從 v1.7.0 開始，可在進階連線診斷查看最近一次上游回報的 AD 位元與傳輸方式。查詢計數與最近的運作記錄保存在記憶體。詳見[隱私權說明](../PRIVACY.md)。
 
 ## 開發
 

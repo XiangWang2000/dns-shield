@@ -12,7 +12,7 @@ DNS Shield filters DNS on Android to block common ad, tracking, and malicious do
   <a href="docs/screenshots/v1.6.2/activity-log.png"><img src="docs/screenshots/v1.6.2/activity-log.png" width="224" alt="Activity log showing a blocked test lookup and its cause"></a>
 </p>
 
-Protection · Domain rules · Activity log. Screenshots show the Traditional Chinese interface in [v1.6.2](https://github.com/XiangWang2000/dns-shield/releases/tag/v1.6.2) on Android 15. Builds from the current source also show an English interface on English-language Android devices.
+Protection · Domain rules · Activity log. Screenshots show the Traditional Chinese interface in [v1.6.2](https://github.com/XiangWang2000/dns-shield/releases/tag/v1.6.2) on Android 15. Version 1.7.0 adds an English interface on English-language Android devices.
 
 ## What you can choose
 
@@ -31,6 +31,8 @@ To update from within the app, open **App update** (App 更新) in the top-right
 
 ## Troubleshooting
 
+Starting in v1.7.0, you can pause blocking for five minutes from the app or Quick Settings while keeping the VPN connected.
+
 See the [troubleshooting guide](docs/troubleshooting.md) if an app stops connecting, public Wi-Fi needs sign-in, DNS lookups fail, or protection does not resume after a reboot.
 
 ## Scope and limitations
@@ -41,7 +43,7 @@ See the [troubleshooting guide](docs/troubleshooting.md) if an app stops connect
 
 ## Privacy
 
-DNS Shield runs on your device without accounts, analytics, ad SDKs, or a developer backend. Settings, domain rules, and app exclusions stay on the device. Allowed queries go to your selected DNS resolver and follow its data policy. DoH uses HTTPS. UDP and TCP fallback sends queries unencrypted, and DNSSEC validation depends on the selected resolver. Current builds show the latest upstream AD flag and its transport in advanced connection diagnostics. Query counts and recent logs are kept in memory. See the [privacy policy](PRIVACY.md) for details.
+DNS Shield runs on your device without accounts, analytics, ad SDKs, or a developer backend. Settings, domain rules, and app exclusions stay on the device. Allowed queries go to your selected DNS resolver and follow its data policy. DoH uses HTTPS. UDP and TCP fallback sends queries unencrypted, and DNSSEC validation depends on the selected resolver. Starting in v1.7.0, you can see the latest upstream AD flag and its transport in advanced connection diagnostics. Query counts and recent logs are kept in memory. See the [privacy policy](PRIVACY.md) for details.
 
 ## Development
 
