@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vpn_notification_title">DNS Shield VPN</string>
+    <string name="vpn_notification_stop">停止服務</string>
+    <string name="vpn_channel_description">通知使用者 DNS VPN 正在運作中</string>
+    <string name="vpn_cache_cleared">🧹 [記憶體釋放] 已清空 DNS LruCache 解析快取</string>
+    <string name="vpn_system_android_required">系統 DNS 需要 Android 10 以上，請選擇其他 DNS。</string>
+    <string name="vpn_rejected_rules">[網域規則] 有 %1$d 條無效或無法通過 PSL 驗證的規則未套用。</string>
+    <string name="vpn_policy_reload_failed">[攔截規則] 重新載入失敗，保留目前規則：%1$s</string>
+    <string name="vpn_network_monitor_failed">[網路狀態] 無法監看網路變更；DNS 伺服器設定維持不變。</string>
+    <string name="vpn_network_cache_reset">網路狀態已更新，DNS 快取已清除、舊狀態查詢已取消並重設 DoH 退避。</string>
+    <string name="vpn_network_resolver_retained">目前選用的 DNS %1$s 維持不變。</string>
+    <string name="vpn_network_offline">[網路狀態] 目前沒有可用網路，DNS 查詢會暫時失敗。%1$s%2$s</string>
+    <string name="vpn_network_confirming">[網路狀態] 正在確認目前選用的非 VPN 網路；暫不判定離線或連線正常。%1$s%2$s</string>
+    <string name="vpn_network_connecting">[網路狀態] 網路正在連線或檢查可用性。%1$s%2$s</string>
+    <string name="vpn_network_portal">[網路狀態] 偵測到需要登入的網路入口，請先完成 Wi-Fi 或網路登入。%1$s%2$s</string>
+    <string name="vpn_network_recovery_duration">恢復耗時 %1$d ms，</string>
+    <string name="vpn_network_failures_during_recovery">%1$s恢復期間失敗的 DNS 查詢有 %2$d 筆。</string>
+    <string name="vpn_network_recovered">[網路恢復] 非 VPN 網路已就緒（generation %1$d）。%2$s%3$s%4$s</string>
+    <string name="vpn_network_online">[網路狀態] 網路連線正常。%1$s</string>
+    <string name="vpn_resolver_applied">[DNS 變更同步] 已即時套用新 DNS 設定：%1$s</string>
+    <string name="vpn_active_resolver_missing">[DNS 變更同步] 找不到目前啟用的 DNS 設定</string>
+    <string name="vpn_ipv6_address_conflict">虛擬 IPv6 DNS 位址與目前網路衝突，請切換網路後重新啟動防護。</string>
+    <string name="vpn_protection_error_log">[防護異常] %1$s</string>
+    <string name="vpn_protection_started_log">[防護成功] 安全 DNS 防護已成功啟動並建立通道。</string>
+    <string name="vpn_admission_overloaded">✗ 有界請求容量已滿 [ID=%1$s]，已立即回覆 SERVFAIL</string>
+    <string name="vpn_cached_answer">⚡ [快取解析] [ID=%1$s]: %2$s （記憶體命中，位元組數 %3$d）</string>
+    <string name="vpn_query_blocked">🛡️ [真正攔截] %1$s -&gt; NXDOMAIN</string>
+    <string name="vpn_query_answered">✓ 解析成功 [ID=%1$s]: %2$s（位元組數 %3$d）</string>
+    <string name="vpn_query_failed">✗ 請求失敗 [ID=%1$s]: %2$s 伺服器逾時、超載或無回應</string>
+    <string name="vpn_log_doh">🌐 [DoH 解析] [ID=%1$s]: 透過 HTTPS 解析 %2$s</string>
+    <string name="vpn_log_udp_plaintext">🌐 [DNS 明文] [ID=%1$s]: 此解析器使用傳統 DNS，以 UDP/53 解析 %2$s</string>
+    <string name="vpn_log_udp_fallback">⚠️ [DNS 降級] [ID=%1$s]: 本次 DoH 未取得可用回應，改用 UDP/53 解析 %2$s</string>
+    <string name="vpn_log_tcp_plaintext">⚠️ [DNS 明文] [ID=%1$s]: 使用 TCP/53 解析 %2$s</string>
+    <string name="vpn_log_system_dns">🌐 [系統 DNS] [ID=%1$s]: 透過 Android 解析 %2$s</string>
+    <string name="vpn_transport_doh">DoH 加密</string>
+    <string name="vpn_transport_udp">UDP/53 明文</string>
+    <string name="vpn_transport_tcp">TCP/53 明文</string>
+    <string name="vpn_transport_summary">📋 [DNS 傳輸摘要] 上次通知後合併了 %1$d 筆背景明文查詢或傳輸／解析器變更；本次解析器 #%2$d 使用 %3$s。</string>
+    <string name="vpn_notification_stopped">DNS Shield 防護已關閉</string>
+    <string name="vpn_notification_starting">DNS Shield 正在啟動防護…</string>
+    <string name="vpn_notification_paused">DNS Shield 已暫停攔截</string>
+    <string name="vpn_notification_running">DNS Shield 防護中</string>
+    <string name="vpn_notification_offline">DNS Shield 防護中，目前離線</string>
+    <string name="vpn_notification_confirming">DNS Shield 防護中，正在確認目前選用的網路</string>
+    <string name="vpn_notification_connecting">DNS Shield 防護中，正在確認網路連線</string>
+    <string name="vpn_notification_portal">DNS Shield 防護中，網路需要登入</string>
+    <string name="vpn_notification_stopping">DNS Shield 正在停止防護…</string>
+    <string name="vpn_notification_failed">DNS Shield 防護異常</string>
+    <string name="vpn_restarting_log">[安全防護] 正在重新啟動 DNS 隧道以套用新名單…</string>
+    <string name="vpn_stopping_log">正在關閉安全 DNS 防護隧道並釋放資源…</string>
+</resources>

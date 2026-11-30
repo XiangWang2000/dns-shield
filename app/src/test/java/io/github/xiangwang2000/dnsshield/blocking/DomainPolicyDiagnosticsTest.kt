@@ -1,5 +1,6 @@
 package io.github.xiangwang2000.dnsshield.blocking
 
+import io.github.xiangwang2000.dnsshield.R
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -16,7 +17,7 @@ class DomainPolicyDiagnosticsTest {
     @Test
     fun displaysNotLoadedPolicyWithoutClaimingBuiltInRules() {
         assertEquals(
-            listOf("規則來源：尚未載入"),
+            listOf(RulePolicyMessage(R.string.rule_policy_source_unloaded)),
             DomainPolicyDiagnostics.details(RulePolicyStatus.NotLoaded)
         )
     }
@@ -29,7 +30,7 @@ class DomainPolicyDiagnosticsTest {
 
         assertEquals(CompiledBlocklistStatus.NotConfigured, assembly.compiledBlocklistStatus)
         assertEquals(
-            "[攔截規則] 未設定 compiled blocklist，使用內建規則",
+            RulePolicyMessage(R.string.rule_policy_no_compiled_list),
             DomainPolicyDiagnostics.message(assembly.compiledBlocklistStatus)
         )
         assertTrue(assembly.matcher.shouldBlock("admob.com"))
@@ -49,7 +50,7 @@ class DomainPolicyDiagnosticsTest {
 
         assertEquals(CompiledBlocklistStatus.Loaded(entryCount = 4), assembly.compiledBlocklistStatus)
         assertEquals(
-            "[攔截規則] 已載入 compiled blocklist：4 筆",
+            RulePolicyMessage(R.string.rule_policy_compiled_loaded, listOf(4)),
             DomainPolicyDiagnostics.message(assembly.compiledBlocklistStatus)
         )
         assertTrue(assembly.matcher.shouldBlock("admob.com"))
@@ -68,8 +69,10 @@ class DomainPolicyDiagnosticsTest {
 
         val rejected = assertIs<CompiledBlocklistStatus.Rejected>(assembly.compiledBlocklistStatus)
         val log = DomainPolicyDiagnostics.message(rejected)
-        assertTrue(log.startsWith("[攔截規則] compiled blocklist 無法載入，已回退內建規則："))
-        assertTrue(log.endsWith(rejected.reason))
+        assertEquals(
+            RulePolicyMessage(R.string.rule_policy_compiled_rejected, listOf(rejected.reason)),
+            log
+        )
         assertTrue(assembly.matcher.shouldBlock("admob.com"))
         assertFalse(assembly.matcher.shouldBlock("github.com"))
     }
@@ -84,19 +87,29 @@ class DomainPolicyDiagnosticsTest {
                 sourceDate = "2026-08-23",
                 entryCount = 102_972,
                 validation = RuleBlocklistValidation.APK_VERIFIED,
-                degradationReason = "本機 override 無效，已改用 APK 清單",
+                degradationReason = RulePolicyMessage(
+                    R.string.rule_policy_raw_reason,
+                    listOf("本機 override 無效，已改用 APK 清單")
+                ),
                 publicSuffixStatus = PublicSuffixResolverStatus.Rejected("bad PSL asset")
             )
         )
 
-        assertTrue(lines.contains("規則來源：APK 內建清單（Pinned list）"))
-        assertTrue(lines.contains("來源 revision：revision-123"))
-        assertTrue(lines.contains("來源日期：2026-08-23"))
-        assertTrue(lines.contains("規則數：102972 筆"))
-        assertTrue(lines.contains("驗證狀態：APK 清單完整性驗證通過"))
-        assertTrue(lines.any { it.contains("降級原因：") && it.contains("改用 APK 清單") })
-        assertTrue(lines.any { it.contains("Public Suffix List 載入失敗") && it.contains("精確網域比對") })
-        assertTrue(lines.any { it.contains("bad PSL asset") })
+        assertEquals(
+            listOf(
+                RulePolicyMessage(R.string.rule_policy_source_bundled, listOf("Pinned list")),
+                RulePolicyMessage(R.string.rule_policy_revision, listOf("revision-123")),
+                RulePolicyMessage(R.string.rule_policy_date, listOf("2026-08-23")),
+                RulePolicyMessage(R.string.rule_policy_rule_count, listOf(102_972)),
+                RulePolicyMessage(R.string.rule_policy_bundle_verified),
+                RulePolicyMessage(
+                    R.string.rule_policy_degradation,
+                    listOf(RulePolicyMessage(R.string.rule_policy_raw_reason, listOf("本機 override 無效，已改用 APK 清單")))
+                ),
+                RulePolicyMessage(R.string.rule_policy_psl_exact_only, listOf("bad PSL asset"))
+            ),
+            lines
+        )
     }
 
     private fun prepareParentDirectory(file: File) {

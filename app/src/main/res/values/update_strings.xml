@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">App 更新</string>
+    <string name="update_available_accessibility">App 更新，有新版可下載</string>
+    <string name="update_current_version">目前版本 v%1$s</string>
+    <string name="update_automatic">自動檢查更新</string>
+    <string name="update_automatic_summary">開啟 App 時，每天最多檢查一次。</string>
+    <string name="update_available_version">新版 v%1$s · %2$s</string>
+    <string name="update_checking">正在檢查更新…</string>
+    <string name="update_permission">請在 Android 設定允許 DNS Shield 安裝應用程式。</string>
+    <string name="update_downloading">正在下載並核對更新檔…</string>
+    <string name="update_installing">請在 Android 的安裝畫面確認更新。</string>
+    <string name="update_check_again">重新檢查</string>
+    <string name="update_check">檢查更新</string>
+    <string name="update_download_install">下載並安裝</string>
+    <string name="update_cancel_download">取消下載</string>
+    <string name="update_close">關閉</string>
+    <string name="update_interrupted">上次安裝更新已中斷，請重新檢查更新。</string>
+    <string name="update_no_new_version">目前沒有可用的更新。</string>
+    <string name="update_check_failed">無法檢查更新，請確認網路連線後再試。</string>
+    <string name="update_permission_required">請允許 DNS Shield 安裝應用程式，再試一次。</string>
+    <string name="update_permission_settings_failed">無法開啟 Android 的安裝來源設定。</string>
+    <string name="update_installer_open_failed">無法開啟 Android 安裝畫面，請再試一次。</string>
+    <string name="update_installed">更新已安裝。</string>
+    <string name="update_install_cancelled">已取消安裝，可再次下載並安裝。</string>
+    <string name="update_install_failed">Android 無法安裝這個更新，請稍後再試。</string>
+    <string name="update_download_cancelled">已取消下載。</string>
+    <string name="update_download_failed">無法下載或核對更新檔，請確認網路連線後再試。</string>
+    <string name="update_verify_failed">無法驗證或安裝更新，請重新檢查新版。</string>
+</resources>

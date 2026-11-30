@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.data.DnsServer
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -71,12 +72,14 @@ class ResolverCommandViewModelFailureInstrumentedTest {
         viewModel.setPlaintextFallback(server, allow = true)
         viewModel.deleteDnsServer(server)
 
-        awaitLogsOrFailures(listOf("DNS 切換失敗", "DNS 傳輸政策沒有儲存", "刪除 DNS 設定沒有完成"))
+        val selectFailure = appString(R.string.resolver_select_not_saved)
+        val fallbackFailure = appString(R.string.resolver_fallback_not_saved)
+        val deleteFailure = appString(R.string.resolver_delete_not_saved)
+        awaitLogsOrFailures(listOf(selectFailure, fallbackFailure, deleteFailure))
         val logs = viewModel.liveLogs.value
-        assertTrue(logs.any { it.contains("DNS 切換失敗") })
-        assertTrue(logs.any { it.contains("DNS 傳輸政策沒有儲存") })
-        assertTrue(logs.any { it.contains("本次未啟用明文備援") })
-        assertTrue(logs.any { it.contains("刪除 DNS 設定沒有完成") })
+        assertTrue(logs.any { it.contains(selectFailure) })
+        assertTrue(logs.any { it.contains(fallbackFailure) })
+        assertTrue(logs.any { it.contains(deleteFailure) })
         assertEquals(emptyList<Throwable>(), waiterFailures.toList())
     }
 
@@ -101,19 +104,16 @@ class ResolverCommandViewModelFailureInstrumentedTest {
         )
 
         viewModel.selectDnsServer(server.id)
-        awaitLogOrFailure("DNS 切換已儲存", 1)
+        awaitLogOrFailure(appString(R.string.resolver_select_saved_unsynced), 1)
         viewModel.setPlaintextFallback(server, allow = true)
-        awaitLogOrFailure("DNS 傳輸政策已儲存", 2)
+        awaitLogOrFailure(appString(R.string.resolver_fallback_saved_unsynced), 2)
         viewModel.deleteDnsServer(server)
-        awaitLogOrFailure("DNS 設定已刪除", 3)
+        awaitLogOrFailure(appString(R.string.resolver_delete_saved_unsynced), 3)
 
         val logs = viewModel.liveLogs.value
-        assertTrue(logs.any { it.contains("DNS 切換已儲存") })
-        assertTrue(logs.any { it.contains("DNS 傳輸政策已儲存") })
-        assertTrue(logs.any { it.contains("請關閉後再開啟明文備援。") })
-        assertTrue(logs.any { it.contains("DNS 設定已刪除") })
-        assertTrue(logs.any { it.contains("DNS 切換已儲存，但這次未同步至防護服務；請重新選取目前的 DNS 以套用設定。") })
-        assertTrue(logs.any { it.contains("DNS 設定已刪除，但這次未同步至防護服務；請重新選取目前的 DNS 以套用設定。") })
+        assertTrue(logs.any { it.contains(appString(R.string.resolver_select_saved_unsynced)) })
+        assertTrue(logs.any { it.contains(appString(R.string.resolver_fallback_saved_unsynced)) })
+        assertTrue(logs.any { it.contains(appString(R.string.resolver_delete_saved_unsynced)) })
         assertEquals(setOf("select", "fallback", "delete"), committed.toSet())
         assertEquals(emptyList<Throwable>(), waiterFailures.toList())
     }
@@ -122,9 +122,9 @@ class ResolverCommandViewModelFailureInstrumentedTest {
     fun savedCommandsWithoutActiveResolverReportUnsyncedWithoutSuccessLogs() = runBlocking {
         val server = server(9303)
         val persisted = Collections.synchronizedSet(mutableSetOf<String>())
-        val fallbackMessage = "DNS 傳輸設定已儲存，這次未同步至防護服務；請確認最新設定。"
-        val selectMessage = "DNS 切換已儲存，但這次未同步至防護服務；請重新選取目前的 DNS 以套用設定。"
-        val deleteMessage = "DNS 設定已刪除，但這次未同步至防護服務；請重新選取目前的 DNS 以套用設定。"
+        val fallbackMessage = appString(R.string.resolver_transport_saved_unsynced)
+        val selectMessage = appString(R.string.resolver_select_saved_unsynced)
+        val deleteMessage = appString(R.string.resolver_delete_saved_unsynced)
         viewModel.resolverCommandOperations = operations(
             setActive = { persisted += "select"; true },
             updateFallback = { _, _ -> persisted += "fallback"; 1 },
@@ -144,9 +144,9 @@ class ResolverCommandViewModelFailureInstrumentedTest {
         assertTrue(logs.any { it.contains(fallbackMessage) })
         assertTrue(logs.any { it.contains(selectMessage) })
         assertTrue(logs.any { it.contains(deleteMessage) })
-        assertFalse(logs.any { it.contains("DNS 傳輸政策已設為加密優先") })
-        assertFalse(logs.any { it.contains("DNS 切換失敗") })
-        assertFalse(logs.any { it.contains("刪除 DNS 設定：") })
+        assertFalse(logs.any { it.contains(appString(R.string.resolver_fallback_enabled_log)) })
+        assertFalse(logs.any { it.contains(appString(R.string.resolver_select_not_saved)) })
+        assertFalse(logs.any { it.contains(appString(R.string.resolver_deleted_log, server.name)) })
         assertEquals(setOf("select", "fallback", "delete"), persisted.toSet())
         assertEquals(emptyList<Throwable>(), waiterFailures.toList())
     }
@@ -162,10 +162,11 @@ class ResolverCommandViewModelFailureInstrumentedTest {
         )
 
         viewModel.selectDnsServer(9304)
-        awaitLogOrFailure("找不到這組 DNS，請重新選擇。", 1)
+        val missingResolverMessage = appString(R.string.resolver_missing)
+        awaitLogOrFailure(missingResolverMessage, 1)
 
         val logs = viewModel.liveLogs.value
-        assertTrue(logs.any { it.contains("找不到這組 DNS，請重新選擇。") })
+        assertTrue(logs.any { it.contains(missingResolverMessage) })
         assertFalse(logs.any { it.contains("9304") })
         assertEquals(emptyList<Throwable>(), waiterFailures.toList())
     }
@@ -179,10 +180,11 @@ class ResolverCommandViewModelFailureInstrumentedTest {
             dispatch = { _, _ -> }
         )
         viewModel.selectDnsServer(9305)
+        val missingResolverMessage = appString(R.string.resolver_missing)
         val failed = withTimeout(10_000) {
-            viewModel.uiState.first { it.resolverNotice == "找不到這組 DNS，請重新選擇。" }
+            viewModel.uiState.first { it.resolverNotice == missingResolverMessage }
         }
-        assertEquals("找不到這組 DNS，請重新選擇。", failed.resolverNotice)
+        assertEquals(missingResolverMessage, failed.resolverNotice)
 
         viewModel.resolverCommandOperations = operations(
             setActive = { true },
@@ -228,6 +230,9 @@ class ResolverCommandViewModelFailureInstrumentedTest {
             }
         }
     }
+
+    private fun appString(resourceId: Int, vararg formatArgs: Any): String =
+        InstrumentationRegistry.getInstrumentation().targetContext.getString(resourceId, *formatArgs)
 
     private fun operations(
         setActive: suspend (Int) -> Boolean,

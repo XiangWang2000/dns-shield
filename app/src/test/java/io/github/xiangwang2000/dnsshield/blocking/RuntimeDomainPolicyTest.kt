@@ -1,5 +1,6 @@
 package io.github.xiangwang2000.dnsshield.blocking
 
+import io.github.xiangwang2000.dnsshield.R
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -221,7 +222,13 @@ class RuntimeDomainPolicyTest {
         assertEquals("2026-08-23", assembly.displayStatus.sourceDate)
         assertEquals(4, assembly.displayStatus.entryCount)
         assertEquals(RuleBlocklistValidation.APK_VERIFIED, assembly.displayStatus.validation)
-        assertTrue(assembly.displayStatus.degradationReason.orEmpty().contains("本機覆寫檔未通過檢查"))
+        assertEquals(
+            RulePolicyMessage(
+                R.string.rule_policy_private_uses_bundle,
+                listOf("Invalid blocklist magic")
+            ),
+            assembly.displayStatus.degradationReason
+        )
         assertTrue(assembly.matcher.shouldBlock("github.com"))
     }
 
@@ -239,8 +246,16 @@ class RuntimeDomainPolicyTest {
 
         assertIs<CompiledBlocklistStatus.Rejected>(assembly.compiledBlocklistStatus)
         assertEquals(RuleBlocklistSource.BUILT_IN, assembly.displayStatus.source)
-        assertTrue(assembly.displayStatus.degradationReason.orEmpty().contains("Blocklist is smaller"))
-        assertTrue(assembly.displayStatus.degradationReason.orEmpty().contains("APK asset checksum mismatch"))
+        assertEquals(
+            RulePolicyMessage(
+                R.string.rule_policy_private_and_bundle_failed,
+                listOf(
+                    "Blocklist is smaller than the 24-byte header",
+                    "APK asset checksum mismatch"
+                )
+            ),
+            assembly.displayStatus.degradationReason
+        )
         assertTrue(assembly.matcher.shouldBlock("admob.com"))
         assertFalse(assembly.matcher.shouldBlock("github.com"))
     }

@@ -1,5 +1,8 @@
 package io.github.xiangwang2000.dnsshield.service
 
+import android.content.res.Resources
+import io.github.xiangwang2000.dnsshield.R
+
 /**
  * Structured upstream transport state.
  *
@@ -18,14 +21,26 @@ enum class DnsTransportStatus {
     UNAVAILABLE_STRICT
 }
 
-fun DnsTransportStatus.displayText(): String = when (this) {
-    DnsTransportStatus.IDLE -> "尚無上游查詢"
-    DnsTransportStatus.SETTINGS_UPDATED -> "設定已更新，等待下一次查詢"
-    DnsTransportStatus.ENCRYPTED_HTTPS -> "DoH 加密"
-    DnsTransportStatus.PLAINTEXT_UDP -> "UDP/53 明文降級"
-    DnsTransportStatus.PLAINTEXT_TCP -> "TCP/53 明文降級"
-    DnsTransportStatus.SYSTEM -> "系統 DNS"
-    DnsTransportStatus.UNAVAILABLE_SYSTEM -> "系統 DNS 無法解析 · SERVFAIL"
-    DnsTransportStatus.UNAVAILABLE_FALLBACK -> "上游不可用 · SERVFAIL"
-    DnsTransportStatus.UNAVAILABLE_STRICT -> "僅加密 · DoH 不可用 · SERVFAIL"
-}
+fun DnsTransportStatus.displayText(resources: Resources): String = resources.getString(when (this) {
+    DnsTransportStatus.IDLE -> R.string.dashboard_transport_status_idle
+    DnsTransportStatus.SETTINGS_UPDATED -> R.string.dashboard_transport_status_settings_updated
+    DnsTransportStatus.ENCRYPTED_HTTPS -> R.string.dashboard_transport_status_encrypted
+    DnsTransportStatus.PLAINTEXT_UDP,
+    DnsTransportStatus.PLAINTEXT_TCP -> R.string.dashboard_transport_status_plaintext
+    DnsTransportStatus.SYSTEM -> R.string.dashboard_transport_status_system
+    DnsTransportStatus.UNAVAILABLE_SYSTEM -> R.string.dashboard_transport_status_unavailable_system
+    DnsTransportStatus.UNAVAILABLE_FALLBACK -> R.string.dashboard_transport_status_unavailable_fallback
+    DnsTransportStatus.UNAVAILABLE_STRICT -> R.string.dashboard_transport_status_unavailable_strict
+})
+
+fun DnsTransportStatus.technicalDisplayText(resources: Resources): String = resources.getString(when (this) {
+    DnsTransportStatus.IDLE -> R.string.dashboard_transport_technical_idle
+    DnsTransportStatus.SETTINGS_UPDATED -> R.string.dashboard_transport_technical_settings_updated
+    DnsTransportStatus.ENCRYPTED_HTTPS -> R.string.dashboard_transport_technical_encrypted
+    DnsTransportStatus.PLAINTEXT_UDP -> R.string.dashboard_transport_technical_udp
+    DnsTransportStatus.PLAINTEXT_TCP -> R.string.dashboard_transport_technical_tcp
+    DnsTransportStatus.SYSTEM -> R.string.dashboard_transport_technical_system
+    DnsTransportStatus.UNAVAILABLE_SYSTEM -> R.string.dashboard_transport_technical_unavailable_system
+    DnsTransportStatus.UNAVAILABLE_FALLBACK -> R.string.dashboard_transport_technical_unavailable_fallback
+    DnsTransportStatus.UNAVAILABLE_STRICT -> R.string.dashboard_transport_technical_unavailable_strict
+})

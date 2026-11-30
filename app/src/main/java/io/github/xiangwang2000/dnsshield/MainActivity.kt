@@ -11,6 +11,7 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -24,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -39,8 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -75,6 +79,7 @@ import io.github.xiangwang2000.dnsshield.service.DnsDiagnosticsSnapshot
 import io.github.xiangwang2000.dnsshield.service.DnsTransportStatus
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService
 import io.github.xiangwang2000.dnsshield.service.displayText
+import io.github.xiangwang2000.dnsshield.service.technicalDisplayText
 import io.github.xiangwang2000.dnsshield.service.DohEndpointConfiguration
 import io.github.xiangwang2000.dnsshield.service.VpnLifecycleState
 import io.github.xiangwang2000.dnsshield.service.isIpLiteral
@@ -88,6 +93,7 @@ import io.github.xiangwang2000.dnsshield.viewmodel.DomainRuleUndoToken
 import io.github.xiangwang2000.dnsshield.viewmodel.DnsShieldUiState
 import io.github.xiangwang2000.dnsshield.viewmodel.DnsVpnViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -152,6 +158,7 @@ fun DnsShieldDashboard(
     headerAction: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val localizedResources = LocalResources.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     // Register Launcher for VpnService Intent confirmation (System Permission Interceptor)
@@ -161,7 +168,7 @@ fun DnsShieldDashboard(
             if (result.resultCode == Activity.RESULT_OK) {
                 viewModel.startVpn(context)
             } else {
-                Toast.makeText(context, "同意 Android 的 VPN 連線要求後，才能開啟 DNS 防護。", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, localizedResources.getString(R.string.dashboard_vpn_permission_required), Toast.LENGTH_SHORT).show()
             }
         }
     )
@@ -176,7 +183,11 @@ fun DnsShieldDashboard(
             }
         } catch (e: Exception) {
             android.util.Log.e("MainActivity", "Failed to prepare/launch VPN service", e)
-            Toast.makeText(context, "無法開啟 VPN，請稍後重試。${e.localizedMessage.orEmpty()}", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                context,
+                localizedResources.getString(R.string.dashboard_vpn_start_failed, e.localizedMessage.orEmpty()),
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -186,7 +197,7 @@ fun DnsShieldDashboard(
             if (!granted) {
                 Toast.makeText(
                     context,
-                    "未開啟通知權限；防護仍會運作，但不會顯示常駐通知。",
+                    localizedResources.getString(R.string.dashboard_notification_permission_denied),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -223,6 +234,7 @@ fun DnsShieldDashboard(
     DnsShieldScreen(
         uiState = uiState,
         onToggleVpn = handleToggleVpn,
+        onToggleBlockingPause = { viewModel.toggleBlockingPause() },
         onSelectDns = { viewModel.selectDnsServer(it) },
         onAddCustomDns = { name, pri, sec, allowPlaintext, primaryDoh, primaryBootstrap, secondaryDoh, secondaryBootstrap ->
             viewModel.addCustomDnsServer(
@@ -284,7 +296,8 @@ fun DnsShieldScreen(
     onRetryLoadApps: () -> Unit = {},
     onAcknowledgeAlwaysOnVpnReminder: () -> Unit = {},
     onOpenVpnSettings: (() -> Unit)? = null,
-    headerAction: (@Composable () -> Unit)? = null
+    headerAction: (@Composable () -> Unit)? = null,
+    onToggleBlockingPause: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val openVpnSettingsAction = onOpenVpnSettings ?: { openVpnSettings(context) }
@@ -300,7 +313,13 @@ fun DnsShieldScreen(
         Row(Modifier.fillMaxSize()) {
             if (useRail) DashboardTabs(selectedTab, { selectedTab = it }, useRail = true, compactHeight = compactHeight)
             Column(Modifier.weight(1f)) {
-                AppHeader(uiState.vpnLifecycleState, uiState.networkConnectivity, headerAction)
+                AppHeader(
+                    uiState.vpnLifecycleState,
+                    uiState.networkConnectivity,
+                    isBlockingPaused = uiState.vpnLifecycleState == VpnLifecycleState.RUNNING &&
+                        uiState.blockingPauseUntilElapsedRealtimeMillis?.let { it > SystemClock.elapsedRealtime() } == true,
+                    trailingAction = headerAction
+                )
                 Box(Modifier.weight(1f).widthIn(max = 840.dp).fillMaxWidth().align(Alignment.CenterHorizontally)) {
                     when (selectedTab) {
                         0 -> ControlCenterTab(
@@ -313,7 +332,8 @@ fun DnsShieldScreen(
                             onSetPlaintextFallback = onSetPlaintextFallback,
                             onDismissResolverNotice = onDismissResolverNotice,
                             onAcknowledgeAlwaysOnVpnReminder = onAcknowledgeAlwaysOnVpnReminder,
-                            onOpenVpnSettings = openVpnSettingsAction
+                            onOpenVpnSettings = openVpnSettingsAction,
+                            onToggleBlockingPause = onToggleBlockingPause
                         )
                         1 -> {
                             LaunchedEffect(Unit) { onLoadAppsIfNeeded() }
@@ -365,28 +385,31 @@ fun DnsShieldScreen(
     }
 }
 
+@Composable
 private fun protectionStatusLabel(
     state: VpnLifecycleState,
-    networkConnectivity: UnderlyingNetworkConnectivity
-): String = when (state) {
-    VpnLifecycleState.STOPPED -> "防護已關閉"
-    VpnLifecycleState.STARTING -> "正在啟動防護…"
+    networkConnectivity: UnderlyingNetworkConnectivity,
+    isBlockingPaused: Boolean
+): String = if (isBlockingPaused) stringResource(R.string.dashboard_status_blocking_paused) else when (state) {
+    VpnLifecycleState.STOPPED -> stringResource(R.string.dashboard_status_protection_off)
+    VpnLifecycleState.STARTING -> stringResource(R.string.dashboard_status_starting)
     VpnLifecycleState.RUNNING -> when (networkConnectivity) {
-        UnderlyingNetworkConnectivity.OFFLINE -> "等待網路"
-        UnderlyingNetworkConnectivity.UNKNOWN -> "確認網路中"
-        UnderlyingNetworkConnectivity.CONNECTING -> "確認網路連線中"
-        UnderlyingNetworkConnectivity.CAPTIVE_PORTAL -> "網路需要登入"
-        UnderlyingNetworkConnectivity.ONLINE -> "DNS 防護中"
+        UnderlyingNetworkConnectivity.OFFLINE -> stringResource(R.string.dashboard_status_waiting_network)
+        UnderlyingNetworkConnectivity.UNKNOWN -> stringResource(R.string.dashboard_status_checking_network)
+        UnderlyingNetworkConnectivity.CONNECTING -> stringResource(R.string.dashboard_status_connecting_network)
+        UnderlyingNetworkConnectivity.CAPTIVE_PORTAL -> stringResource(R.string.dashboard_status_network_login)
+        UnderlyingNetworkConnectivity.ONLINE -> stringResource(R.string.dashboard_status_protected)
     }
-    VpnLifecycleState.STOPPING -> "正在停止防護…"
-    VpnLifecycleState.FAILED -> "防護發生錯誤"
+    VpnLifecycleState.STOPPING -> stringResource(R.string.dashboard_status_stopping)
+    VpnLifecycleState.FAILED -> stringResource(R.string.dashboard_status_error)
 }
 
 @Composable
 private fun protectionStatusColor(
     state: VpnLifecycleState,
-    networkConnectivity: UnderlyingNetworkConnectivity
-): Color = when (state) {
+    networkConnectivity: UnderlyingNetworkConnectivity,
+    isBlockingPaused: Boolean
+): Color = if (isBlockingPaused) MaterialTheme.colorScheme.tertiary else when (state) {
     VpnLifecycleState.RUNNING -> if (networkConnectivity == UnderlyingNetworkConnectivity.ONLINE) {
         MaterialTheme.colorScheme.primary
     } else MaterialTheme.colorScheme.tertiary
@@ -399,6 +422,7 @@ private fun protectionStatusColor(
 fun AppHeader(
     lifecycleState: VpnLifecycleState,
     networkConnectivity: UnderlyingNetworkConnectivity = UnderlyingNetworkConnectivity.UNKNOWN,
+    isBlockingPaused: Boolean = false,
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     Row(
@@ -407,14 +431,14 @@ fun AppHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(Icons.Default.Shield, contentDescription = null, tint = protectionStatusColor(lifecycleState, networkConnectivity))
+        Icon(Icons.Default.Shield, contentDescription = null, tint = protectionStatusColor(lifecycleState, networkConnectivity, isBlockingPaused))
         Text("DNS Shield", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-            protectionStatusLabel(lifecycleState, networkConnectivity),
+            protectionStatusLabel(lifecycleState, networkConnectivity, isBlockingPaused),
             modifier = Modifier.testTag("protection_header_status").semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.labelMedium,
-            color = protectionStatusColor(lifecycleState, networkConnectivity)
+            color = protectionStatusColor(lifecycleState, networkConnectivity, isBlockingPaused)
         )
         trailingAction?.invoke()
     }
@@ -427,14 +451,18 @@ fun ProtectionStatusCard(
     blockedAds: Long,
     onToggleVpn: () -> Unit,
     onShowLogs: () -> Unit,
-    networkConnectivity: UnderlyingNetworkConnectivity = UnderlyingNetworkConnectivity.UNKNOWN
+    networkConnectivity: UnderlyingNetworkConnectivity = UnderlyingNetworkConnectivity.UNKNOWN,
+    onToggleBlockingPause: () -> Unit = {},
+    blockingPauseUntilElapsedRealtimeMillis: Long? = null
 ) {
+    val pauseRemainingMillis = rememberBlockingPauseRemainingMillis(blockingPauseUntilElapsedRealtimeMillis)
+    val isBlockingPaused = lifecycleState == VpnLifecycleState.RUNNING && pauseRemainingMillis > 0L
     val actionLabel = when (lifecycleState) {
-        VpnLifecycleState.STOPPED -> "開啟防護"
-        VpnLifecycleState.STARTING -> "取消啟動"
-        VpnLifecycleState.RUNNING -> "關閉防護"
-        VpnLifecycleState.STOPPING -> "正在停止…"
-        VpnLifecycleState.FAILED -> "重試開啟防護"
+        VpnLifecycleState.STOPPED -> stringResource(R.string.dashboard_action_start_protection)
+        VpnLifecycleState.STARTING -> stringResource(R.string.dashboard_action_cancel_start)
+        VpnLifecycleState.RUNNING -> stringResource(R.string.dashboard_action_stop_protection)
+        VpnLifecycleState.STOPPING -> stringResource(R.string.dashboard_action_stopping)
+        VpnLifecycleState.FAILED -> stringResource(R.string.dashboard_action_retry_start)
     }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -445,27 +473,27 @@ fun ProtectionStatusCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(
                     if (lifecycleState == VpnLifecycleState.FAILED) Icons.Default.ErrorOutline else Icons.Default.Shield,
-                    contentDescription = null, tint = protectionStatusColor(lifecycleState, networkConnectivity), modifier = Modifier.size(24.dp)
+                    contentDescription = null, tint = protectionStatusColor(lifecycleState, networkConnectivity, isBlockingPaused), modifier = Modifier.size(24.dp)
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        protectionStatusLabel(lifecycleState, networkConnectivity),
+                        protectionStatusLabel(lifecycleState, networkConnectivity, isBlockingPaused),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.testTag("protection_status_label").semantics { heading() }
                     )
                     Text(
-                        when (lifecycleState) {
+                        if (isBlockingPaused) stringResource(R.string.dashboard_description_blocking_paused) else when (lifecycleState) {
                             VpnLifecycleState.RUNNING -> when (networkConnectivity) {
-                                UnderlyingNetworkConnectivity.OFFLINE -> "防護已啟用，等待網路連線。連線恢復後會自動繼續處理 DNS 查詢。"
-                                UnderlyingNetworkConnectivity.UNKNOWN -> "防護已啟用，正在確認目前使用的網路。"
-                                UnderlyingNetworkConnectivity.CONNECTING -> "防護已啟用，正在確認網路是否可連線。"
-                                UnderlyingNetworkConnectivity.CAPTIVE_PORTAL -> "防護已啟用，請先完成 Wi-Fi 或網路的登入。"
-                                UnderlyingNetworkConnectivity.ONLINE -> "正在處理經由本機 VPN 的系統 DNS 查詢。"
+                                UnderlyingNetworkConnectivity.OFFLINE -> stringResource(R.string.dashboard_description_offline)
+                                UnderlyingNetworkConnectivity.UNKNOWN -> stringResource(R.string.dashboard_description_network_unknown)
+                                UnderlyingNetworkConnectivity.CONNECTING -> stringResource(R.string.dashboard_description_network_connecting)
+                                UnderlyingNetworkConnectivity.CAPTIVE_PORTAL -> stringResource(R.string.dashboard_description_captive_portal)
+                                UnderlyingNetworkConnectivity.ONLINE -> stringResource(R.string.dashboard_description_online)
                             }
-                            VpnLifecycleState.STARTING -> "正在建立本機 VPN 連線。"
-                            VpnLifecycleState.STOPPING -> "請稍候，正在結束 VPN 連線。"
-                            VpnLifecycleState.FAILED -> "請重試，或查看運作記錄中的錯誤原因。"
-                            VpnLifecycleState.STOPPED -> "開啟後套用 DNS 設定與網域規則。"
+                            VpnLifecycleState.STARTING -> stringResource(R.string.dashboard_description_starting)
+                            VpnLifecycleState.STOPPING -> stringResource(R.string.dashboard_description_stopping)
+                            VpnLifecycleState.FAILED -> stringResource(R.string.dashboard_description_error)
+                            VpnLifecycleState.STOPPED -> stringResource(R.string.dashboard_description_stopped)
                         },
                         modifier = Modifier.testTag("protection_status_description"),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -491,16 +519,44 @@ fun ProtectionStatusCard(
                 Spacer(Modifier.width(8.dp))
                 Text(actionLabel)
             }
+            if (lifecycleState == VpnLifecycleState.RUNNING) {
+                if (isBlockingPaused) {
+                    val secondsRemaining = (pauseRemainingMillis + 999L) / 1_000L
+                    val remainingTime = String.format(
+                        java.util.Locale.ROOT,
+                        "%d:%02d",
+                        secondsRemaining / 60L,
+                        secondsRemaining % 60L
+                    )
+                    Text(
+                        stringResource(R.string.dashboard_pause_time_remaining, remainingTime),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.testTag("blocking_pause_status")
+                    )
+                }
+                OutlinedButton(
+                    onClick = onToggleBlockingPause,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("blocking_pause_button")
+                ) {
+                    Text(
+                        if (isBlockingPaused) stringResource(R.string.dashboard_pause_resume)
+                        else stringResource(R.string.dashboard_pause_five_minutes)
+                    )
+                }
+            }
             if (lifecycleState == VpnLifecycleState.FAILED) {
-                TextButton(onClick = onShowLogs, modifier = Modifier.fillMaxWidth()) { Text("查看運作記錄") }
+                TextButton(onClick = onShowLogs, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.dashboard_view_operation_log))
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                StatCard("DNS 請求", queryCount.toString(), Modifier.weight(1f).testTag("stat_query_count"))
-                StatCard("封鎖請求", blockedAds.toString(), Modifier.weight(1f).testTag("stat_blocked_ads"))
+                StatCard(stringResource(R.string.dashboard_stat_dns_requests), queryCount.toString(), Modifier.weight(1f).testTag("stat_query_count"))
+                StatCard(stringResource(R.string.dashboard_stat_blocked_requests), blockedAds.toString(), Modifier.weight(1f).testTag("stat_blocked_ads"))
             }
             Text(
-                "累計次數，App 程序結束後重設。",
+                stringResource(R.string.dashboard_statistics_scope),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("statistics_scope")
@@ -510,17 +566,55 @@ fun ProtectionStatusCard(
 }
 
 @Composable
+private fun rememberBlockingPauseRemainingMillis(deadlineElapsedRealtimeMillis: Long?): Long {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    var nowElapsedRealtime by remember(deadlineElapsedRealtimeMillis) {
+        mutableLongStateOf(SystemClock.elapsedRealtime())
+    }
+    LaunchedEffect(deadlineElapsedRealtimeMillis, isStarted) {
+        val deadline = deadlineElapsedRealtimeMillis ?: return@LaunchedEffect
+        if (!isStarted) return@LaunchedEffect
+        while (true) {
+            nowElapsedRealtime = SystemClock.elapsedRealtime()
+            if (nowElapsedRealtime >= deadline) break
+            delay(minOf(1_000L, deadline - nowElapsedRealtime))
+        }
+    }
+    return ((deadlineElapsedRealtimeMillis ?: 0L) - nowElapsedRealtime).coerceAtLeast(0L)
+}
+
+@Composable
 fun DashboardTabs(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit,
     useRail: Boolean = false,
     compactHeight: Boolean = false
 ) {
-    val labels = listOf("防護", "排除 App", "網域規則", "運作記錄")
+    val labels = listOf(
+        stringResource(R.string.dashboard_tab_protection),
+        stringResource(R.string.dashboard_tab_excluded_apps),
+        stringResource(R.string.dashboard_tab_domain_rules),
+        stringResource(R.string.dashboard_tab_operation_log)
+    )
     val icons = listOf(Icons.Default.Shield, Icons.Default.AppBlocking, Icons.Default.Dns, Icons.Default.History)
     val tags = listOf("tab_control", "tab_exempt", "tab_domain_rules", "tab_logs")
     val navigationLabels = if (LocalDensity.current.fontScale >= 1.6f) {
-        listOf("防護", "排除\nApp", "網域\n規則", "運作\n記錄")
+        listOf(
+            stringResource(R.string.dashboard_tab_protection),
+            stringResource(R.string.dashboard_tab_excluded_apps_multiline),
+            stringResource(R.string.dashboard_tab_domain_rules_multiline),
+            stringResource(R.string.dashboard_tab_operation_log_multiline)
+        )
     } else labels
     if (useRail) {
         NavigationRail(
@@ -565,9 +659,9 @@ fun ApplyRestartBanner(visible: Boolean, onRestart: () -> Unit, modifier: Modifi
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("排除名單已儲存，重啟防護後生效。", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.dashboard_restart_required_exclusions), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = onRestart, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp).testTag("apply_restart_button")) {
-                Text("重啟套用", color = MaterialTheme.colorScheme.onTertiaryContainer)
+                Text(stringResource(R.string.dashboard_restart_apply), color = MaterialTheme.colorScheme.onTertiaryContainer)
             }
         }
     }
@@ -618,12 +712,12 @@ private fun NotificationPermissionNotice() {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "防護通知已關閉",
+                stringResource(R.string.dashboard_notification_disabled_title),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onTertiaryContainer
             )
             Text(
-                "開啟防護通知後，就能在通知欄查看 VPN 狀態，也可以從那裡斷線。",
+                stringResource(R.string.dashboard_notification_disabled_description),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onTertiaryContainer
             )
@@ -642,7 +736,7 @@ private fun NotificationPermissionNotice() {
                 },
                 modifier = Modifier.heightIn(min = 48.dp).testTag("open_notification_settings")
             ) {
-                Text("開啟通知設定", color = MaterialTheme.colorScheme.onTertiaryContainer)
+                Text(stringResource(R.string.dashboard_open_notification_settings), color = MaterialTheme.colorScheme.onTertiaryContainer)
             }
         }
     }
@@ -659,61 +753,99 @@ fun ControlCenterTab(
     onSetPlaintextFallback: (DnsServer, Boolean) -> Unit,
     onDismissResolverNotice: () -> Unit,
     onAcknowledgeAlwaysOnVpnReminder: () -> Unit,
-    onOpenVpnSettings: () -> Unit
+    onOpenVpnSettings: () -> Unit,
+    onToggleBlockingPause: () -> Unit = {}
 ) {
     var deleteCandidate by remember { mutableStateOf<DnsServer?>(null) }
+    val localizedResources = LocalResources.current
+    var showResolverList by rememberSaveable { mutableStateOf(false) }
+    var diagnosticsExpanded by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val isRunning = uiState.vpnLifecycleState == VpnLifecycleState.RUNNING
+    val showPermissionNotice = isRunning || uiState.vpnLifecycleState == VpnLifecycleState.STARTING
+    val showRulePolicyWarning = uiState.rulePolicyStatus.let {
+        it.degradationReason != null || it.reloadError != null || it.publicSuffixStatus is PublicSuffixResolverStatus.Rejected
+    }
+    val showVpnSettingsReminder = uiState.shouldShowAlwaysOnVpnReminder
+    val showVpnSettingsButton = isRunning && !showVpnSettingsReminder
+    val visibleDnsServers = if (showResolverList) uiState.dnsServers else emptyList()
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().testTag("control_center_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             ProtectionStatusCard(
-                uiState.vpnLifecycleState, uiState.queryCount, uiState.blockedAds,
-                onToggleVpn, onShowLogs, uiState.networkConnectivity
+                lifecycleState = uiState.vpnLifecycleState,
+                queryCount = uiState.queryCount,
+                blockedAds = uiState.blockedAds,
+                onToggleVpn = onToggleVpn,
+                onShowLogs = onShowLogs,
+                networkConnectivity = uiState.networkConnectivity,
+                onToggleBlockingPause = onToggleBlockingPause,
+                blockingPauseUntilElapsedRealtimeMillis = uiState.blockingPauseUntilElapsedRealtimeMillis
             )
         }
-        if (uiState.vpnLifecycleState == VpnLifecycleState.RUNNING ||
-            uiState.vpnLifecycleState == VpnLifecycleState.STARTING
-        ) {
+        if (showPermissionNotice) {
             item { NotificationPermissionNotice() }
         }
         uiState.resolverNotice?.let { notice ->
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("DNS 設定提醒", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(stringResource(R.string.dashboard_resolver_notice_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
                         Text(
                             notice, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("resolver_notice")
                         )
-                        TextButton(onClick = onDismissResolverNotice) { Text("知道了", color = MaterialTheme.colorScheme.onErrorContainer) }
+                        TextButton(onClick = onDismissResolverNotice) {
+                            Text(stringResource(R.string.dashboard_dismiss), color = MaterialTheme.colorScheme.onErrorContainer)
+                        }
                     }
                 }
             }
         }
-        if (uiState.rulePolicyStatus.let {
-            it.degradationReason != null || it.reloadError != null || it.publicSuffixStatus is PublicSuffixResolverStatus.Rejected
-        }) item { RulePolicyWarning(uiState.rulePolicyStatus) }
+        if (showRulePolicyWarning) item { RulePolicyWarning(uiState.rulePolicyStatus) }
         item {
             Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("DNS 解析器", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
+                    Text(stringResource(R.string.dashboard_resolvers_heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
                     FilledTonalButton(onClick = onAddDnsClicked, modifier = Modifier.heightIn(min = 48.dp).testTag("add_dns_button")) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("新增")
+                        Text(stringResource(R.string.dashboard_add))
                     }
                 }
                 Text(
-                    if (uiState.activeDnsServer == null) "正在載入 DNS 設定…" else "已選 DNS：${uiState.activeDnsServer.name}",
+                    uiState.activeDnsServer?.let { activeServer ->
+                        val activeName = if (activeServer.resolverMode == DnsResolverMode.SYSTEM) {
+                            stringResource(R.string.resolver_system_dns)
+                        } else {
+                            activeServer.name
+                        }
+                        stringResource(R.string.dashboard_selected_dns, activeName)
+                    } ?: stringResource(R.string.dashboard_resolver_loading),
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("stat_active_dns"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                TextButton(
+                    onClick = { showResolverList = !showResolverList },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("toggle_dns_resolver_list")
+                ) {
+                    Text(
+                        if (showResolverList) stringResource(R.string.dashboard_collapse_resolvers)
+                        else stringResource(R.string.dashboard_change_resolver)
+                    )
+                }
                 if (uiState.vpnLifecycleState == VpnLifecycleState.RUNNING) {
                     Text(
-                        if (uiState.activeDns.isBlank() || uiState.activeDns == "None") "防護服務尚未回報套用的 DNS。"
-                        else "服務已套用：${uiState.activeDns}",
+                        if (uiState.activeDns.isBlank() || uiState.activeDns == "None") {
+                            stringResource(R.string.dashboard_service_dns_unreported)
+                        } else {
+                            stringResource(R.string.dashboard_service_dns_applied, uiState.activeDns)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("service_applied_dns")
@@ -721,14 +853,14 @@ fun ControlCenterTab(
                 }
             }
         }
-        if (uiState.vpnLifecycleState == VpnLifecycleState.RUNNING) item {
+        if (isRunning) item {
             Column(Modifier.fillMaxWidth().testTag("dns_transport_status"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "最近一次上游查詢的傳輸方式",
+                    stringResource(R.string.dashboard_transport_heading),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    uiState.dnsTransportStatus.displayText(), style = MaterialTheme.typography.bodyMedium,
+                    uiState.dnsTransportStatus.displayText(localizedResources), style = MaterialTheme.typography.bodyMedium,
                     color = when (uiState.dnsTransportStatus) {
                         DnsTransportStatus.UNAVAILABLE_SYSTEM,
                         DnsTransportStatus.UNAVAILABLE_FALLBACK,
@@ -738,9 +870,26 @@ fun ControlCenterTab(
                         else -> MaterialTheme.colorScheme.onSurface
                     }
                 )
+                if (
+                    uiState.diagnostics.failed > 0L ||
+                    uiState.dnsTransportStatus == DnsTransportStatus.UNAVAILABLE_SYSTEM ||
+                    uiState.dnsTransportStatus == DnsTransportStatus.UNAVAILABLE_FALLBACK ||
+                    uiState.dnsTransportStatus == DnsTransportStatus.UNAVAILABLE_STRICT
+                ) {
+                    TextButton(
+                        onClick = {
+                            diagnosticsExpanded = true
+                            val diagnosticsIndex = (listState.layoutInfo.totalItemsCount - 2).coerceAtLeast(0)
+                            coroutineScope.launch { listState.animateScrollToItem(diagnosticsIndex) }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("view_dns_diagnostics")
+                    ) {
+                        Text(stringResource(R.string.dashboard_open_connection_diagnostics))
+                    }
+                }
             }
         }
-        if (uiState.shouldShowAlwaysOnVpnReminder) item {
+        if (showVpnSettingsReminder) item {
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("always_on_vpn_reminder"),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
@@ -750,12 +899,13 @@ fun ControlCenterTab(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "永久連線的 VPN 尚未開啟",
+                        stringResource(R.string.dashboard_always_on_title),
                         style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.testTag("always_on_vpn_reminder_title")
                     )
                     Text(
-                        "開啟後，DNS Shield 才會在重開機後自動恢復防護。",
+                        stringResource(R.string.dashboard_always_on_description),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
@@ -766,47 +916,61 @@ fun ControlCenterTab(
                                 onOpenVpnSettings()
                             },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("always_on_vpn_open_settings")
-                        ) { Text("開啟 VPN 設定") }
+                        ) { Text(stringResource(R.string.dashboard_open_vpn_settings)) }
                         TextButton(
                             onClick = onAcknowledgeAlwaysOnVpnReminder,
                             modifier = Modifier.heightIn(min = 48.dp).testTag("always_on_vpn_dismiss")
-                        ) { Text("知道了") }
+                        ) { Text(stringResource(R.string.dashboard_dismiss)) }
                     }
                 }
             }
         }
-        if (uiState.vpnLifecycleState == VpnLifecycleState.RUNNING &&
-            !uiState.shouldShowAlwaysOnVpnReminder
-        ) item {
+        if (showVpnSettingsButton) item {
             TextButton(
                 onClick = onOpenVpnSettings,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("open_vpn_settings")
             ) {
-                Text("VPN 設定")
+                Text(stringResource(R.string.dashboard_vpn_settings))
             }
         }
-        items(uiState.dnsServers, key = { it.id }) { server ->
+        items(visibleDnsServers, key = { it.id }) { server ->
             DnsServerCard(
                 server, isActive = server.id == uiState.activeDnsServer?.id, onSelect = { onSelectDns(server.id) },
                 onSetPlaintextFallback = { onSetPlaintextFallback(server, it) }, onDelete = { deleteCandidate = server }
             )
         }
         item { RuleStatusCard(uiState.rulePolicyStatus) }
-        item { DnsDiagnosticsCard(uiState.diagnostics) }
+        item(key = "dns_diagnostics") {
+            DnsDiagnosticsCard(
+                diagnostics = uiState.diagnostics,
+                transportStatus = uiState.dnsTransportStatus,
+                expanded = diagnosticsExpanded,
+                onExpandedChange = { diagnosticsExpanded = it }
+            )
+        }
         item {
-            DisclosureCard("防護範圍與限制", "防護經由本機 VPN 的系統 DNS 查詢。") {
-                Text("DNS Shield 只處理送往本機 VPN 虛擬 DNS 位址的 IPv4／IPv6 UDP／TCP 53 查詢。App 自行指定其他 DNS 位址、使用自帶的 DoH／DoT，或直接連線到 IP 位址，都不會被攔截；其他網路流量仍走原本網路。", style = MaterialTheme.typography.bodyMedium)
-                Text("DoH 使用 HTTPS 加密。開啟未加密備援時，App 可改用 UDP/53 或 TCP/53。DNS Shield 不在本機驗證 DNSSEC，也無法只封鎖同一網域中的廣告內容。", style = MaterialTheme.typography.bodyMedium)
+            DisclosureCard(
+                stringResource(R.string.dashboard_scope_title),
+                stringResource(R.string.dashboard_scope_summary)
+            ) {
+                Text(stringResource(R.string.dashboard_scope_details), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.dashboard_scope_limitations), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
     deleteCandidate?.let { server ->
         AlertDialog(
             onDismissRequest = { deleteCandidate = null },
-            title = { Text("刪除 DNS 設定？") },
-            text = { Text("將刪除「${server.name}」。若這是目前選用的 DNS，系統會改用另一組設定。") },
-            confirmButton = { TextButton(onClick = { deleteCandidate = null; onDeleteDns(server) }) { Text("刪除", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("保留") } }
+            title = { Text(stringResource(R.string.dashboard_delete_dns_title)) },
+            text = { Text(stringResource(R.string.dashboard_delete_dns_message, server.name)) },
+            confirmButton = {
+                TextButton(onClick = { deleteCandidate = null; onDeleteDns(server) }) {
+                    Text(stringResource(R.string.dashboard_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) { Text(stringResource(R.string.dashboard_keep)) }
+            }
         )
     }
 }
@@ -815,7 +979,7 @@ private fun openVpnSettings(context: Context) {
     try {
         context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "請到 Android 設定搜尋「VPN」。", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, context.getString(R.string.dashboard_vpn_settings_not_found), Toast.LENGTH_LONG).show()
     }
 }
 
@@ -824,6 +988,7 @@ private fun DnsServerCard(
     server: DnsServer, isActive: Boolean, onSelect: () -> Unit,
     onSetPlaintextFallback: (Boolean) -> Unit, onDelete: () -> Unit
 ) {
+    val localizedResources = LocalResources.current
     val isSystemResolver = server.resolverMode == DnsResolverMode.SYSTEM
     val canSelect = !isSystemResolver || Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
     OutlinedCard(
@@ -842,12 +1007,15 @@ private fun DnsServerCard(
             ) {
                 RadioButton(selected = isActive, onClick = null, enabled = canSelect)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(server.name, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (isSystemResolver) stringResource(R.string.resolver_system_dns) else server.name,
+                        style = MaterialTheme.typography.titleSmall
+                    )
                     if (isSystemResolver) {
-                        Text("跟隨目前網路的 DNS。加密由 Android 的私人 DNS 設定管理。",
+                        Text(stringResource(R.string.dashboard_system_resolver_description),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (!canSelect) {
-                            Text("需要 Android 10 以上", style = MaterialTheme.typography.labelMedium,
+                            Text(stringResource(R.string.dashboard_android_10_required), style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.tertiary)
                         }
                     } else {
@@ -855,7 +1023,9 @@ private fun DnsServerCard(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (isActive || server.isCustom) {
-                        Text(if (isActive) "已選用" else "自訂 DNS",
+                        Text(
+                            if (isActive) stringResource(R.string.dashboard_selected)
+                            else stringResource(R.string.dashboard_custom_dns),
                             style = MaterialTheme.typography.labelMedium,
                             color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -863,7 +1033,10 @@ private fun DnsServerCard(
             }
             if (server.isCustom) {
                 IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_dns_${server.id}")) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = "刪除 ${server.name} 的 DNS 設定")
+                    Icon(
+                        Icons.Default.DeleteOutline,
+                        contentDescription = stringResource(R.string.dashboard_delete_dns_accessibility, server.name)
+                    )
                 }
             }
         }
@@ -875,9 +1048,9 @@ private fun DnsServerCard(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("允許未加密備援", style = MaterialTheme.typography.titleSmall)
-                    Text(if (server.allowPlaintextFallback) "DoH 失敗時改用未加密 DNS。"
-                        else "僅使用加密 DNS；DoH 失敗時會回報解析錯誤。",
+                    Text(stringResource(R.string.dashboard_plaintext_fallback_title), style = MaterialTheme.typography.titleSmall)
+                    Text(if (server.allowPlaintextFallback) stringResource(R.string.dashboard_plaintext_fallback_enabled)
+                        else stringResource(R.string.dashboard_plaintext_fallback_disabled),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = server.allowPlaintextFallback, onCheckedChange = null)
@@ -885,33 +1058,55 @@ private fun DnsServerCard(
             var showEndpoints by rememberSaveable(server.id) { mutableStateOf(false) }
             TextButton(
                 onClick = { showEndpoints = !showEndpoints },
-                modifier = Modifier.padding(horizontal = 8.dp).testTag("dns_endpoint_details_" + server.id).semantics { stateDescription = if (showEndpoints) "已展開" else "已收合" }
-            ) { Text(if (showEndpoints) "收合連線設定" else "查看連線設定") }
+                modifier = Modifier.padding(horizontal = 8.dp).testTag("dns_endpoint_details_" + server.id).semantics {
+                    stateDescription = if (showEndpoints) {
+                        localizedResources.getString(R.string.dashboard_expanded)
+                    } else {
+                        localizedResources.getString(R.string.dashboard_collapsed)
+                    }
+                }
+            ) {
+                Text(
+                    if (showEndpoints) stringResource(R.string.dashboard_collapse_connection_settings)
+                    else stringResource(R.string.dashboard_view_connection_settings)
+                )
+            }
             if (showEndpoints) {
                 val endpoints = listOfNotNull(
-                    DohEndpointConfiguration.endpoint(server.primaryDohUrl, server.primaryDohBootstrapIps, server.primaryIp)?.let { "主要" to it },
+                    DohEndpointConfiguration.endpoint(server.primaryDohUrl, server.primaryDohBootstrapIps, server.primaryIp)
+                        ?.let { stringResource(R.string.dashboard_primary_endpoint_label) to it },
                     DohEndpointConfiguration.endpoint(
                         server.secondaryDohUrl, server.secondaryDohBootstrapIps, server.secondaryIp.orEmpty()
-                    )?.let { "備援" to it }
+                    )?.let { stringResource(R.string.dashboard_backup_endpoint_label) to it }
                 )
                 val distinctEndpoints = endpoints.distinctBy { (_, endpoint) -> endpoint.url to endpoint.bootstrapAddresses }
                 val sharesEndpoint = endpoints.size > 1 && distinctEndpoints.size == 1
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (distinctEndpoints.isEmpty()) {
                         Text(
-                            if (server.allowPlaintextFallback) "未設定 DoH，這組 DNS 會使用未加密傳輸。"
-                            else "未設定可用的 DoH，僅加密模式下查詢會失敗。",
+                            if (server.allowPlaintextFallback) stringResource(R.string.dashboard_plain_dns_unconfigured)
+                            else stringResource(R.string.dashboard_encrypted_dns_unconfigured),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary
                         )
                     }
                     if (sharesEndpoint) {
-                        Text("主要與備援共用同一個 DoH 服務。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.dashboard_shared_doh), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     distinctEndpoints.forEach { (label, endpoint) ->
-                        val endpointLabel = if (sharesEndpoint) "DoH" else "$label DoH"
-                        Text("$endpointLabel：${endpoint.url}", style = MaterialTheme.typography.bodySmall)
+                        val endpointText = if (sharesEndpoint) {
+                            stringResource(R.string.dashboard_doh_endpoint, endpoint.url)
+                        } else if (label == stringResource(R.string.dashboard_primary_endpoint_label)) {
+                            stringResource(R.string.dashboard_primary_doh_endpoint, endpoint.url)
+                        } else {
+                            stringResource(R.string.dashboard_backup_doh_endpoint, endpoint.url)
+                        }
+                        Text(endpointText, style = MaterialTheme.typography.bodySmall)
                         if (endpoint.bootstrapAddresses.isNotEmpty()) {
-                            Text("連線位址：${endpoint.bootstrapAddresses.joinToString("、")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                stringResource(R.string.dashboard_connection_addresses, endpoint.bootstrapAddresses.joinToString(" · ")),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -921,33 +1116,59 @@ private fun DnsServerCard(
 }
 
 @Composable
-private fun DisclosureCard(title: String, summary: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+private fun DisclosureCard(
+    title: String,
+    summary: String,
+    modifier: Modifier = Modifier,
+    expanded: Boolean? = null,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val localizedResources = LocalResources.current
+    var internalExpanded by rememberSaveable { mutableStateOf(false) }
+    val isExpanded = expanded ?: internalExpanded
+    val updateExpanded: (Boolean) -> Unit = { value ->
+        if (onExpandedChange == null) internalExpanded = value else onExpandedChange(value)
+    }
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(
-            modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
-                .semantics { stateDescription = if (expanded) "已展開" else "已收合" }.padding(16.dp),
+            modifier.fillMaxWidth().clickable(role = Role.Button) { updateExpanded(!isExpanded) }
+                .semantics {
+                    stateDescription = if (isExpanded) {
+                        localizedResources.getString(R.string.dashboard_expanded)
+                    } else {
+                        localizedResources.getString(R.string.dashboard_collapsed)
+                    }
+                }.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
                 Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+            Icon(if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
         }
-        if (expanded) {
+        if (isExpanded) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         }
     }
 }
 
 @Composable
-private fun DnsDiagnosticsCard(diagnostics: DnsDiagnosticsSnapshot) {
+private fun DnsDiagnosticsCard(
+    diagnostics: DnsDiagnosticsSnapshot,
+    transportStatus: DnsTransportStatus,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit
+) {
+    val localizedResources = LocalResources.current
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     DisclosureCard(
-        "連線診斷",
-        "解析 ${diagnostics.resolved} · 攔截 ${diagnostics.blocked} · 失敗 ${diagnostics.failed}",
-        Modifier.testTag("dns_diagnostics_card")
+        stringResource(R.string.dashboard_diagnostics_title),
+        stringResource(R.string.dashboard_diag_summary, diagnostics.resolved, diagnostics.blocked, diagnostics.failed),
+        Modifier.testTag("dns_diagnostics_card"),
+        expanded = expanded,
+        onExpandedChange = onExpandedChange
     ) {
         val settled = diagnostics.resolved + diagnostics.blocked + diagnostics.failed + diagnostics.rejected
         val successPercent = if (settled == 0L) {
@@ -957,39 +1178,56 @@ private fun DnsDiagnosticsCard(diagnostics: DnsDiagnosticsSnapshot) {
         }
         Text(
             if (successPercent == null) {
-                "尚無查詢結果"
+                stringResource(R.string.dashboard_diag_no_results)
             } else {
-                "查詢成功率 ${String.format(java.util.Locale.ROOT, "%.1f", successPercent)}%（已結算 $settled 筆）"
+                stringResource(
+                    R.string.dashboard_diag_success_rate,
+                    String.format(java.util.Locale.ROOT, "%.1f", successPercent),
+                    settled
+                )
             },
             style = MaterialTheme.typography.bodyMedium
         )
         Text(
-            if (diagnostics.latency.sampleCount == 0) {
-                "查詢延遲：尚無資料"
+            if (
+                diagnostics.latency.sampleCount == 0 ||
+                diagnostics.latency.p50Millis == null ||
+                diagnostics.latency.p95Millis == null
+            ) {
+                stringResource(R.string.dashboard_diag_latency_empty)
             } else {
-                "最近 ${diagnostics.latency.sampleCount} 筆延遲：P50 ${diagnostics.latency.p50Millis} ms · P95 ${diagnostics.latency.p95Millis} ms"
+                stringResource(
+                    R.string.dashboard_diag_latency_summary,
+                    diagnostics.latency.sampleCount,
+                    requireNotNull(diagnostics.latency.p50Millis),
+                    requireNotNull(diagnostics.latency.p95Millis)
+                )
             },
             style = MaterialTheme.typography.bodyMedium
         )
         Text(
-            "快取命中 ${diagnostics.cacheHits} · 合併重複查詢 ${diagnostics.coalesced} · 待處理 ${diagnostics.pending}",
+            stringResource(R.string.dashboard_diag_cache_summary, diagnostics.cacheHits, diagnostics.coalesced, diagnostics.pending),
             style = MaterialTheme.typography.bodyMedium
         )
         TextButton(
             onClick = { showAdvanced = !showAdvanced },
             modifier = Modifier.heightIn(min = 48.dp).testTag("toggle_advanced_diagnostics")
         ) {
-            Text(if (showAdvanced) "收起進階統計" else "顯示進階統計")
+            Text(
+                if (showAdvanced) stringResource(R.string.dashboard_toggle_advanced_hide)
+                else stringResource(R.string.dashboard_toggle_advanced_show)
+            )
         }
         if (showAdvanced) {
             listOf(
-                "收到 ${diagnostics.received} · 拒絕 ${diagnostics.rejected} · 超載 ${diagnostics.overloaded}",
-                "上游傳輸：DoH 已排程 ${diagnostics.dohCallsQueued} · UDP 已送出 ${diagnostics.udpAttempts} · TCP ${diagnostics.tcpAttempts}",
-                "UDP 備援 ${diagnostics.fallbackAttempts} · UDP 重試 ${diagnostics.udpRetryAttempts}",
-                "UDP 回覆：主要 ${diagnostics.primaryUdpAnswers} · 備援 ${diagnostics.secondaryUdpAnswers}",
-                "UDP 逾時：主要 ${diagnostics.primaryUdpTimeouts} · 備援 ${diagnostics.secondaryUdpTimeouts} · 先用備援 ${diagnostics.primaryUdpDeferredToBackup}",
-                "待處理 ${diagnostics.pending} · 最高 ${diagnostics.peakPending}",
-                "系統 DNS ${diagnostics.systemAttempts} 次"
+                stringResource(R.string.dashboard_transport_latest_prefix, transportStatus.technicalDisplayText(localizedResources)),
+                stringResource(R.string.dashboard_diag_advanced_received, diagnostics.received, diagnostics.rejected, diagnostics.overloaded),
+                stringResource(R.string.dashboard_diag_advanced_transport, diagnostics.dohCallsQueued, diagnostics.udpAttempts, diagnostics.tcpAttempts),
+                stringResource(R.string.dashboard_diag_advanced_udp_retry, diagnostics.fallbackAttempts, diagnostics.udpRetryAttempts),
+                stringResource(R.string.dashboard_diag_advanced_udp_answers, diagnostics.primaryUdpAnswers, diagnostics.secondaryUdpAnswers),
+                stringResource(R.string.dashboard_diag_advanced_udp_timeouts, diagnostics.primaryUdpTimeouts, diagnostics.secondaryUdpTimeouts, diagnostics.primaryUdpDeferredToBackup),
+                stringResource(R.string.dashboard_diag_advanced_pending, diagnostics.pending, diagnostics.peakPending),
+                stringResource(R.string.dashboard_diag_advanced_system_dns, diagnostics.systemAttempts)
             ).forEach {
                 Text(
                     it,
@@ -997,29 +1235,73 @@ private fun DnsDiagnosticsCard(diagnostics: DnsDiagnosticsSnapshot) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            diagnostics.upstreamDnssec?.let { observation ->
+                val transportLabel = when (observation.transport) {
+                    DnsTransportStatus.ENCRYPTED_HTTPS -> stringResource(R.string.dashboard_dnssec_route_doh)
+                    DnsTransportStatus.PLAINTEXT_UDP -> stringResource(R.string.dashboard_dnssec_route_udp)
+                    DnsTransportStatus.PLAINTEXT_TCP -> stringResource(R.string.dashboard_dnssec_route_tcp)
+                    DnsTransportStatus.SYSTEM -> stringResource(R.string.dashboard_dnssec_route_system)
+                    else -> observation.transport.technicalDisplayText(localizedResources)
+                }
+                val statusText = when {
+                    observation.authenticatedData && observation.transport == DnsTransportStatus.ENCRYPTED_HTTPS -> {
+                        stringResource(R.string.dashboard_dnssec_doh_ad_set)
+                    }
+                    observation.authenticatedData && observation.transport == DnsTransportStatus.SYSTEM -> {
+                        stringResource(R.string.dashboard_dnssec_system_ad_set)
+                    }
+                    observation.authenticatedData && observation.transport == DnsTransportStatus.PLAINTEXT_UDP -> {
+                        stringResource(R.string.dashboard_dnssec_plain_ad_set, stringResource(R.string.dashboard_dnssec_route_udp))
+                    }
+                    observation.authenticatedData && observation.transport == DnsTransportStatus.PLAINTEXT_TCP -> {
+                        stringResource(R.string.dashboard_dnssec_plain_ad_set, stringResource(R.string.dashboard_dnssec_route_tcp))
+                    }
+                    observation.authenticatedData -> {
+                        stringResource(R.string.dashboard_dnssec_unknown_ad_set, observation.transport.technicalDisplayText(localizedResources))
+                    }
+                    else -> {
+                        stringResource(
+                            R.string.dashboard_dnssec_ad_not_reported,
+                            transportLabel
+                        )
+                    }
+                }
+                Text(
+                    statusText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("dnssec_status")
+                )
+            }
         }
-        Text("失敗數為累積查詢失敗，不代表目前仍無法連線。統計保存在記憶體，App 程序結束後會重設。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            stringResource(R.string.dashboard_diag_explanation),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
 @Composable
 private fun RuleStatusCard(status: RulePolicyStatus) {
+    val localizedResources = LocalResources.current
     val summary = when (status.source) {
-        RuleBlocklistSource.NOT_LOADED -> "開啟防護後載入名單"
-        RuleBlocklistSource.BUILT_IN -> "使用內建備用規則"
+        RuleBlocklistSource.NOT_LOADED -> stringResource(R.string.dashboard_rules_load_on_start)
+        RuleBlocklistSource.BUILT_IN -> stringResource(R.string.dashboard_rules_use_builtin_fallback)
         RuleBlocklistSource.APK_BUNDLED -> listOfNotNull(
-            status.sourceName.ifBlank { "App 隨附名單" },
-            status.entryCount?.let { "$it 筆規則" },
-            status.sourceDate?.takeIf { it.isNotBlank() }?.let { "來源 $it" } ?: "來源日期未知"
+            status.sourceName.ifBlank { stringResource(R.string.dashboard_rules_app_included_fallback) },
+            status.entryCount?.let { stringResource(R.string.dashboard_rules_count, it) },
+            status.sourceDate?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.dashboard_source_date, it) }
+                ?: stringResource(R.string.dashboard_source_date_unknown)
         ).joinToString(" · ")
-        RuleBlocklistSource.PRIVATE_OVERRIDE -> "使用裝置上的自訂名單"
+        RuleBlocklistSource.PRIVATE_OVERRIDE -> stringResource(R.string.dashboard_rules_use_device_list)
     }
-    DisclosureCard("防護名單", summary, Modifier.testTag("rule_status_card")) {
-        DomainPolicyDiagnostics.details(status).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+    DisclosureCard(stringResource(R.string.dashboard_rules_title), summary, Modifier.testTag("rule_status_card")) {
+        DomainPolicyDiagnostics.details(status).forEach { Text(it.resolve(localizedResources), style = MaterialTheme.typography.bodySmall) }
         val sourceNote = when (status.source) {
-            RuleBlocklistSource.APK_BUNDLED -> "名單隨 App 更新，不會在背景下載。"
-            RuleBlocklistSource.PRIVATE_OVERRIDE -> "目前使用裝置上的自訂名單。"
-            RuleBlocklistSource.BUILT_IN -> "目前使用 App 內建的備用規則。"
+            RuleBlocklistSource.APK_BUNDLED -> stringResource(R.string.dashboard_rules_apk_note)
+            RuleBlocklistSource.PRIVATE_OVERRIDE -> stringResource(R.string.dashboard_rules_private_note)
+            RuleBlocklistSource.BUILT_IN -> stringResource(R.string.dashboard_rules_builtin_note)
             RuleBlocklistSource.NOT_LOADED -> null
         }
         sourceNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("rule_source_note")) }
@@ -1028,21 +1310,26 @@ private fun RuleStatusCard(status: RulePolicyStatus) {
 
 @Composable
 private fun RulePolicyWarning(status: RulePolicyStatus) {
+    val localizedResources = LocalResources.current
     Surface(
         color = MaterialTheme.colorScheme.tertiaryContainer,
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth().testTag("rule_policy_warning").semantics { liveRegion = LiveRegionMode.Polite }
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("防護名單需要注意", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
+            Text(stringResource(R.string.dashboard_rules_warning_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
             status.degradationReason?.let {
-                Text("完整名單無法載入，目前使用備用規則。原因：$it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                Text(
+                    stringResource(R.string.dashboard_rules_fallback_reason, it.resolve(localizedResources)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
             }
             status.reloadError?.let {
-                Text("規則重新載入失敗，繼續使用目前規則。請重啟防護後再試。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                Text(stringResource(R.string.dashboard_rules_reload_warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
             }
             if (status.publicSuffixStatus is PublicSuffixResolverStatus.Rejected) {
-                Text("公共後綴資料無法載入，目前只比對完整網域。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                Text(stringResource(R.string.dashboard_public_suffix_warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
             }
         }
     }
@@ -1053,6 +1340,7 @@ fun AddDnsDialog(
     onDismiss: () -> Unit,
     onConfirm: suspend (String, String, String?, Boolean, String?, String?, String?, String?) -> String?
 ) {
+    val localizedResources = LocalResources.current
     var name by rememberSaveable { mutableStateOf("") }
     var primaryIp by rememberSaveable { mutableStateOf("") }
     var secondaryIp by rememberSaveable { mutableStateOf("") }
@@ -1066,48 +1354,89 @@ fun AddDnsDialog(
     var isSaving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val formScrollState = rememberScrollState()
-    val nameError = if (attempted && name.isBlank()) "請輸入伺服器名稱。" else null
-    val primaryError = if (attempted && !isIpLiteral(primaryIp.trim())) "請輸入有效的 IPv4 或 IPv6 位址。" else null
-    val secondaryError = if (attempted && secondaryIp.isNotBlank() && !isIpLiteral(secondaryIp.trim())) "請輸入有效的 IPv4 或 IPv6 位址。" else null
+    val nameError = if (attempted && name.isBlank()) stringResource(R.string.dashboard_dns_name_required) else null
+    val primaryError = if (attempted && !isIpLiteral(primaryIp.trim())) stringResource(R.string.dashboard_ip_invalid) else null
+    val secondaryError = if (attempted && secondaryIp.isNotBlank() && !isIpLiteral(secondaryIp.trim())) {
+        stringResource(R.string.dashboard_ip_invalid)
+    } else null
     val primaryDohError = if (attempted) DohEndpointConfiguration.validationError(primaryDohUrl, primaryBootstrapIps, !allowPlaintextFallback) else null
     val secondaryDohError = if (attempted) DohEndpointConfiguration.validationError(secondaryDohUrl, secondaryBootstrapIps, !allowPlaintextFallback) else null
     AlertDialog(
         modifier = Modifier.imePadding().semantics { testTagsAsResourceId = true },
         properties = DialogProperties(decorFitsSystemWindows = false),
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text("新增 DNS 解析器") },
+        title = { Text(stringResource(R.string.dashboard_add_resolver_title)) },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).testTag("dialog_dns_form").verticalScroll(formScrollState), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 saveError?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("dialog_dns_save_error"))
                 }
-                DnsFormField(name, { name = it; saveError = null }, "伺服器名稱", "例如：家用 DNS", nameError, isSaving, "dialog_dns_name_input")
+                DnsFormField(
+                    name,
+                    { name = it; saveError = null },
+                    stringResource(R.string.dashboard_resolver_name_label),
+                    stringResource(R.string.dashboard_resolver_name_placeholder),
+                    nameError,
+                    isSaving,
+                    "dialog_dns_name_input"
+                )
                 Row(
                     Modifier.fillMaxWidth().testTag("dialog_plaintext_fallback_switch")
                         .toggleable(value = allowPlaintextFallback, enabled = !isSaving, role = Role.Switch) { allowPlaintextFallback = it; saveError = null },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("允許未加密備援", style = MaterialTheme.typography.titleSmall)
-                        Text(if (allowPlaintextFallback) "DoH 失敗時可改用未加密 DNS。" else "僅使用加密 DNS；DoH 失敗時會回報解析錯誤。",
+                        Text(stringResource(R.string.dashboard_plaintext_fallback_title), style = MaterialTheme.typography.titleSmall)
+                        Text(if (allowPlaintextFallback) stringResource(R.string.dashboard_plaintext_fallback_enabled)
+                            else stringResource(R.string.dashboard_plaintext_fallback_disabled),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = allowPlaintextFallback, onCheckedChange = null, enabled = !isSaving)
                 }
-                Text("主要與備援 DNS 都可輸入 IPv4 或 IPv6，例如 8.8.8.8 或 2001:4860:4860::8888。",
+                Text(stringResource(R.string.dashboard_dns_addresses_help),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                DnsFormField(primaryIp, { primaryIp = it; saveError = null }, "主要 DNS", "8.8.8.8", primaryError, isSaving, "dialog_dns_primary_input", KeyboardType.Ascii)
-                DnsFormField(secondaryIp, { secondaryIp = it; saveError = null }, "備援 DNS（選填）", "8.8.4.4", secondaryError, isSaving, "dialog_dns_secondary_input", KeyboardType.Ascii)
-                Text("DoH 加密連線（選填）", style = MaterialTheme.typography.titleSmall)
-                Text("Google、Cloudflare、AdGuard、Quad9 的常用 IPv4／IPv6 位址會自動對應到 DoH。其他解析器請填 HTTPS 網址；未設定 DoH 時，只有允許未加密備援才會使用未加密 DNS。",
+                DnsFormField(
+                    primaryIp, { primaryIp = it; saveError = null },
+                    stringResource(R.string.dashboard_dns_primary_label),
+                    stringResource(R.string.dashboard_dns_primary_placeholder),
+                    primaryError, isSaving, "dialog_dns_primary_input", KeyboardType.Ascii
+                )
+                DnsFormField(
+                    secondaryIp, { secondaryIp = it; saveError = null },
+                    stringResource(R.string.dashboard_dns_backup_optional_label),
+                    stringResource(R.string.dashboard_dns_backup_placeholder),
+                    secondaryError, isSaving, "dialog_dns_secondary_input", KeyboardType.Ascii
+                )
+                Text(stringResource(R.string.dashboard_doh_optional_title), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.dashboard_doh_provider_help),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                DnsFormField(primaryDohUrl, { primaryDohUrl = it; saveError = null }, "主要 DoH 網址", "https://resolver.example/dns-query", primaryDohError, isSaving, "dialog_dns_doh_input", KeyboardType.Uri)
-                DnsFormField(primaryBootstrapIps, { primaryBootstrapIps = it; saveError = null }, "主要 DoH 連線 IP", "203.0.113.53, 2001:db8::53", null, isSaving, "dialog_dns_bootstrap_input")
-                Text("Bootstrap 可輸入 IPv4 或 IPv6，用來連線到 DoH 主機；多個位址請用逗號或空白分隔。僅加密模式下，自訂 DoH 主機名稱必須設定。",
+                DnsFormField(
+                    primaryDohUrl, { primaryDohUrl = it; saveError = null },
+                    stringResource(R.string.dashboard_primary_doh_label),
+                    stringResource(R.string.dashboard_primary_doh_placeholder),
+                    primaryDohError?.let { stringResource(it) }, isSaving, "dialog_dns_doh_input", KeyboardType.Uri
+                )
+                DnsFormField(
+                    primaryBootstrapIps, { primaryBootstrapIps = it; saveError = null },
+                    stringResource(R.string.dashboard_primary_bootstrap_label),
+                    stringResource(R.string.dashboard_primary_bootstrap_placeholder),
+                    null, isSaving, "dialog_dns_bootstrap_input"
+                )
+                Text(stringResource(R.string.dashboard_bootstrap_help),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                DnsFormField(secondaryDohUrl, { secondaryDohUrl = it; saveError = null }, "備援 DoH 網址", "https://backup.example/dns-query", secondaryDohError, isSaving, "dialog_dns_secondary_doh_input", KeyboardType.Uri)
-                DnsFormField(secondaryBootstrapIps, { secondaryBootstrapIps = it; saveError = null }, "備援 DoH 連線 IP", "203.0.113.55, 2001:db8::55", null, isSaving, "dialog_dns_secondary_bootstrap_input")
+                DnsFormField(
+                    secondaryDohUrl, { secondaryDohUrl = it; saveError = null },
+                    stringResource(R.string.dashboard_backup_doh_label),
+                    stringResource(R.string.dashboard_backup_doh_placeholder),
+                    secondaryDohError?.let { stringResource(it) }, isSaving, "dialog_dns_secondary_doh_input", KeyboardType.Uri
+                )
+                DnsFormField(
+                    secondaryBootstrapIps, { secondaryBootstrapIps = it; saveError = null },
+                    stringResource(R.string.dashboard_backup_bootstrap_label),
+                    stringResource(R.string.dashboard_backup_bootstrap_placeholder),
+                    null, isSaving, "dialog_dns_secondary_bootstrap_input"
+                )
             }
         },
         confirmButton = {
@@ -1121,7 +1450,7 @@ fun AddDnsDialog(
                         DohEndpointConfiguration.validationError(primaryDohUrl, primaryBootstrapIps, !allowPlaintextFallback) != null ||
                         DohEndpointConfiguration.validationError(secondaryDohUrl, secondaryBootstrapIps, !allowPlaintextFallback) != null
                     ) {
-                        saveError = "請檢查標示的欄位，再試一次。"
+                        saveError = localizedResources.getString(R.string.dashboard_form_check_fields)
                         scope.launch { formScrollState.scrollTo(0) }
                         return@TextButton
                     }
@@ -1130,7 +1459,7 @@ fun AddDnsDialog(
                         primaryDohUrl.trim().takeIf(String::isNotEmpty), primaryBootstrapIps.trim(),
                         secondaryDohUrl.trim().takeIf(String::isNotEmpty), secondaryBootstrapIps.trim()
                     )) {
-                        saveError = "請設定可用的 HTTPS DoH，或開啟「允許未加密備援」。"
+                        saveError = localizedResources.getString(R.string.dashboard_form_configure_doh)
                         scope.launch { formScrollState.scrollTo(0) }
                         return@TextButton
                     }
@@ -1145,16 +1474,20 @@ fun AddDnsDialog(
                             if (saveError == null) onDismiss() else formScrollState.scrollTo(0)
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (exception: Exception) {
-                            saveError = "無法儲存 DNS 設定，請稍後再試。"
+                            saveError = localizedResources.getString(R.string.dashboard_form_save_failed)
                             formScrollState.scrollTo(0)
                         }
                         finally { isSaving = false }
                     }
                 }
-            ) { Text(if (isSaving) "儲存中…" else "新增") }
+            ) {
+                Text(if (isSaving) stringResource(R.string.dashboard_saving) else stringResource(R.string.dashboard_add))
+            }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSaving, modifier = Modifier.heightIn(min = 48.dp).testTag("dialog_cancel_button")) { Text("取消") }
+            TextButton(onClick = onDismiss, enabled = !isSaving, modifier = Modifier.heightIn(min = 48.dp).testTag("dialog_cancel_button")) {
+                Text(stringResource(R.string.dashboard_cancel))
+            }
         }
     )
 }

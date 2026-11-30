@@ -1,11 +1,12 @@
 # 文件索引
 
-使用者功能與安裝見 [README](../README.md)，版本異動見 [CHANGELOG](../CHANGELOG.md)，資料處理與授權見 [隱私說明](../PRIVACY.md)和[第三方聲明](../THIRD_PARTY_NOTICES.md)。
+功能與安裝見 [繁體中文 README](README.zh-TW.md)或 [English README](../README.md)。版本異動見 [CHANGELOG](../CHANGELOG.md)，資料處理與授權見[隱私說明](../PRIVACY.md)和[第三方聲明](../THIRD_PARTY_NOTICES.md)。
 
 ## 目前維護的文件
 
 | 要做的事 | 入口 |
 | --- | --- |
+| 依症狀處理連線問題 | [疑難排解](troubleshooting.zh-TW.md) · [Troubleshooting](troubleshooting.md) |
 | 建置、驗證、程式結構與簽章 | [開發指南](development.md) |
 | 查封鎖／允許順序、規則與降級策略 | [Blocking policy](blocking-policy.md) |
 | 更新或重建 APK 防護清單 | [Blocklist 格式與來源](blocklist-format.md) |

@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.BuildConfig
+import io.github.xiangwang2000.dnsshield.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -24,7 +25,7 @@ class AppUpdateViewModelInstrumentedTest {
             assertTrue(preferences.edit().remove(INSTALL_STARTED_VERSION_CODE).commit())
             val withoutMarker = AppUpdateViewModel(application).state.value
             assertEquals(UpdatePhase.Idle, withoutMarker.phase)
-            assertNull(withoutMarker.message)
+            assertNull(withoutMarker.messageResId)
 
             assertTrue(
                 preferences.edit()
@@ -33,7 +34,7 @@ class AppUpdateViewModelInstrumentedTest {
             )
             val markerFromPreviousVersion = AppUpdateViewModel(application).state.value
             assertEquals(UpdatePhase.Idle, markerFromPreviousVersion.phase)
-            assertNull(markerFromPreviousVersion.message)
+            assertNull(markerFromPreviousVersion.messageResId)
 
             assertTrue(
                 preferences.edit()
@@ -42,7 +43,7 @@ class AppUpdateViewModelInstrumentedTest {
             )
             val markerFromCurrentVersion = AppUpdateViewModel(application).state.value
             assertEquals(UpdatePhase.Idle, markerFromCurrentVersion.phase)
-            assertEquals(INTERRUPTED_INSTALL_MESSAGE, markerFromCurrentVersion.message)
+            assertEquals(R.string.update_interrupted, markerFromCurrentVersion.messageResId)
         } finally {
             val editor = preferences.edit()
             if (containedPreviousMarker) {
@@ -57,6 +58,5 @@ class AppUpdateViewModelInstrumentedTest {
     private companion object {
         const val PREFERENCES_NAME = "app_updates"
         const val INSTALL_STARTED_VERSION_CODE = "install_started_from_version_code"
-        const val INTERRUPTED_INSTALL_MESSAGE = "上次安裝更新已中斷，請重新檢查更新。"
     }
 }

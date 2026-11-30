@@ -1,5 +1,7 @@
 package io.github.xiangwang2000.dnsshield.service
 
+import androidx.annotation.StringRes
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.data.DnsServer
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -15,9 +17,6 @@ internal data class DnsDohEndpoint(
 }
 
 internal object DohEndpointConfiguration {
-    const val STRICT_MODE_REQUIRES_ENDPOINT_ERROR =
-        "僅加密模式至少需要一個可用的 HTTPS DoH 端點"
-
     private val defaultUrlByIp = mapOf(
         "8.8.8.8" to "https://dns.google/dns-query",
         "8.8.4.4" to "https://dns.google/dns-query",
@@ -115,23 +114,24 @@ internal object DohEndpointConfiguration {
         return DnsDohEndpoint(url, parsedUrl.host, addresses, isCustom)
     }
 
+    @StringRes
     fun validationError(
         configuredUrl: String,
         configuredBootstrapIps: String,
         strict: Boolean
-    ): String? {
+    ): Int? {
         val url = configuredUrl.trim()
         val bootstrap = configuredBootstrapIps.trim()
         if (url.isEmpty()) {
-            return if (bootstrap.isEmpty()) null else "Bootstrap 位址需要搭配 DoH URL"
+            return if (bootstrap.isEmpty()) null else R.string.resolver_bootstrap_requires_url
         }
 
         val parsedUrl = parseHttpsUrl(url)
-            ?: return "DoH URL 必須是有效的 HTTPS 網址，且不可含帳密或片段"
+            ?: return R.string.resolver_doh_url_invalid
         val bootstrapAddresses = parseBootstrapIpAddresses(bootstrap)
-            ?: return "Bootstrap 請輸入 IPv4 或 IPv6 位址，以逗號或空白分隔；不支援中括號或範圍 ID。"
+            ?: return R.string.resolver_bootstrap_ip_invalid
         if (strict && !isIpLiteral(parsedUrl.host) && bootstrapAddresses.isEmpty()) {
-            return "僅加密模式下，自訂 DoH 主機名稱需要 Bootstrap IP 位址。"
+            return R.string.resolver_doh_hostname_requires_bootstrap
         }
         return null
     }

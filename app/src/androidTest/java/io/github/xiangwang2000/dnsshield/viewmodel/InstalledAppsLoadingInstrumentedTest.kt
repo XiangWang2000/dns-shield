@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.BypassedApp
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService
@@ -159,7 +160,7 @@ class InstalledAppsLoadingInstrumentedTest {
                 viewModel.uiState.first { it.appLoadError != null && !it.isLoadingApps }
             }
             assertFalse(failure.isLoadingApps)
-            assertEquals("無法載入 App 清單，請再試一次。", failure.appLoadError)
+            assertEquals(application.getString(R.string.excluded_apps_load_error), failure.appLoadError)
             assertEquals(1, attempts.get())
 
             viewModel.refreshInstalledAppsIfNeeded()

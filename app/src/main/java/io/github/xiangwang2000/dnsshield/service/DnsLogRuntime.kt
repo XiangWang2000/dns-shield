@@ -147,6 +147,16 @@ internal object DnsLogRuntime {
         scheduleStatsFlush()
     }
 
+    internal fun recordUpstreamDnssec(
+        request: DnsDiagnosticMetrics.Request,
+        transport: DnsTransportStatus,
+        authenticatedData: Boolean
+    ) {
+        if (diagnosticMetrics.recordUpstreamDnssec(request, transport, authenticatedData)) {
+            scheduleStatsFlush()
+        }
+    }
+
     internal fun recordFallbackAttempt(request: DnsDiagnosticMetrics.Request) {
         diagnosticMetrics.recordFallbackAttempt(request)
         scheduleStatsFlush()

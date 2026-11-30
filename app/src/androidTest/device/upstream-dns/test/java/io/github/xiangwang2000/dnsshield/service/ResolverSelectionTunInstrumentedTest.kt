@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.BuildConfig
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.DnsServer
@@ -129,7 +130,7 @@ class ResolverSelectionTunInstrumentedTest {
             awaitActiveVpnNetwork(context)
             withTimeout(SERVICE_TIMEOUT_MILLIS) {
                 DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { "[網路狀態] 網路連線正常" in it }
+                    lines.any { it.startsWith(context.getString(R.string.vpn_network_online, "")) }
                 }
             }
             withTimeout(SERVICE_TIMEOUT_MILLIS) {
@@ -201,7 +202,7 @@ class ResolverSelectionTunInstrumentedTest {
             withTimeout(SERVICE_TIMEOUT_MILLIS) {
                 DnsVpnService.activeDnsFlow.first { it == barrierDisplay }
             }
-            val barrierLog = "已即時套用新 DNS 設定：$barrierName"
+            val barrierLog = context.getString(R.string.vpn_resolver_applied, barrierName)
             val barrierLogCount = withTimeout(5_000L) {
                 var previousCount = -1
                 var stableSince = SystemClock.elapsedRealtime()

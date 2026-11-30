@@ -1,5 +1,9 @@
 package io.github.xiangwang2000.dnsshield.blocking
 
+import android.content.res.Resources
+import androidx.annotation.StringRes
+import io.github.xiangwang2000.dnsshield.R
+
 enum class RuleBlocklistSource {
     NOT_LOADED,
     BUILT_IN,
@@ -26,7 +30,7 @@ data class RulePolicyStatus(
     val sourceDate: String? = null,
     val entryCount: Int? = null,
     val validation: RuleBlocklistValidation = RuleBlocklistValidation.BUILT_IN,
-    val degradationReason: String? = null,
+    val degradationReason: RulePolicyMessage? = null,
     val publicSuffixStatus: PublicSuffixResolverStatus = PublicSuffixResolverStatus.NotLoaded,
     val reloadError: String? = null
 ) {
@@ -35,54 +39,70 @@ data class RulePolicyStatus(
     }
 }
 
-/** Formats the service diagnostic emitted after publishing a runtime policy assembly. */
+/** A localized diagnostic and its data, independent of the locale in which the policy was loaded. */
+data class RulePolicyMessage(
+    @StringRes val resourceId: Int,
+    val arguments: List<Any> = emptyList()
+) {
+    fun resolve(resources: Resources): String = resources.getString(
+        resourceId,
+        *arguments.map { if (it is RulePolicyMessage) it.resolve(resources) else it }.toTypedArray()
+    )
+}
+
 internal object DomainPolicyDiagnostics {
-    fun details(status: RulePolicyStatus): List<String> = buildList {
+    fun details(status: RulePolicyStatus): List<RulePolicyMessage> = buildList {
         when (status.source) {
             RuleBlocklistSource.NOT_LOADED -> {
-                add("規則來源：尚未載入")
-                status.reloadError?.let { add("規則重新載入失敗：$it") }
+                add(RulePolicyMessage(R.string.rule_policy_source_unloaded))
+                status.reloadError?.let { add(RulePolicyMessage(R.string.rule_policy_reload_failed, listOf(it))) }
                 return@buildList
             }
-            RuleBlocklistSource.BUILT_IN -> add("規則來源：內建規則")
-            RuleBlocklistSource.APK_BUNDLED -> add("規則來源：APK 內建清單（${status.sourceName}）")
-            RuleBlocklistSource.PRIVATE_OVERRIDE -> add("規則來源：App 私有覆寫檔")
+            RuleBlocklistSource.BUILT_IN -> add(RulePolicyMessage(R.string.rule_policy_source_builtin))
+            RuleBlocklistSource.APK_BUNDLED -> add(
+                RulePolicyMessage(
+                    R.string.rule_policy_source_bundled,
+                    listOf(status.sourceName.takeIf(String::isNotBlank) ?: RulePolicyMessage(R.string.rule_policy_bundled_name))
+                )
+            )
+            RuleBlocklistSource.PRIVATE_OVERRIDE -> add(RulePolicyMessage(R.string.rule_policy_source_override))
         }
-        add("來源 revision：${status.sourceRevision ?: "未提供"}")
-        add("來源日期：${status.sourceDate ?: "未知"}")
-        status.entryCount?.let { add("規則數：${it} 筆") }
         add(
-            "驗證狀態：" + when (status.validation) {
-                RuleBlocklistValidation.BUILT_IN -> "使用內建規則"
-                RuleBlocklistValidation.APK_VERIFIED -> "APK 清單完整性驗證通過"
-                RuleBlocklistValidation.PRIVATE_STRUCTURE_CHECKED ->
-                    "格式與排序檢查通過；來源身分未驗證"
-            }
+            status.sourceRevision?.let { RulePolicyMessage(R.string.rule_policy_revision, listOf(it)) }
+                ?: RulePolicyMessage(R.string.rule_policy_revision_unknown)
         )
-        status.degradationReason?.let { add("降級原因：$it") }
+        add(
+            status.sourceDate?.let { RulePolicyMessage(R.string.rule_policy_date, listOf(it)) }
+                ?: RulePolicyMessage(R.string.rule_policy_date_unknown)
+        )
+        status.entryCount?.let { add(RulePolicyMessage(R.string.rule_policy_rule_count, listOf(it))) }
+        add(
+            RulePolicyMessage(
+                when (status.validation) {
+                    RuleBlocklistValidation.BUILT_IN -> R.string.rule_policy_builtin_status
+                    RuleBlocklistValidation.APK_VERIFIED -> R.string.rule_policy_bundle_verified
+                    RuleBlocklistValidation.PRIVATE_STRUCTURE_CHECKED -> R.string.rule_policy_override_checked
+                }
+            )
+        )
+        status.degradationReason?.let { add(RulePolicyMessage(R.string.rule_policy_degradation, listOf(it))) }
         when (val suffix = status.publicSuffixStatus) {
             PublicSuffixResolverStatus.NotLoaded -> Unit
             is PublicSuffixResolverStatus.Loaded -> add(
-                "Public Suffix List：已載入（${suffix.exactRules} 條一般、" +
-                    "${suffix.wildcardRules} 條萬用、${suffix.exceptionRules} 條例外規則）"
+                RulePolicyMessage(R.string.rule_policy_psl_loaded, listOf(suffix.exactRules, suffix.wildcardRules, suffix.exceptionRules))
             )
             is PublicSuffixResolverStatus.Rejected -> add(
-                "Public Suffix List 載入失敗；已降級為精確網域比對：${suffix.reason}"
+                RulePolicyMessage(R.string.rule_policy_psl_exact_only, listOf(suffix.reason))
             )
         }
-        status.reloadError?.let { add("規則重新載入失敗，保留前一版：$it") }
+        status.reloadError?.let { add(RulePolicyMessage(R.string.rule_policy_reload_retained, listOf(it))) }
     }
 
-    fun message(status: RulePolicyStatus): String = details(status).joinToString("；")
-
-    fun message(status: CompiledBlocklistStatus): String = when (status) {
-        CompiledBlocklistStatus.NotConfigured ->
-            "[攔截規則] 未設定 compiled blocklist，使用內建規則"
-
+    fun message(status: CompiledBlocklistStatus): RulePolicyMessage = when (status) {
+        CompiledBlocklistStatus.NotConfigured -> RulePolicyMessage(R.string.rule_policy_no_compiled_list)
         is CompiledBlocklistStatus.Loaded ->
-            "[攔截規則] 已載入 compiled blocklist：${status.entryCount} 筆"
-
+            RulePolicyMessage(R.string.rule_policy_compiled_loaded, listOf(status.entryCount))
         is CompiledBlocklistStatus.Rejected ->
-            "[攔截規則] compiled blocklist 無法載入，已回退內建規則：${status.reason}"
+            RulePolicyMessage(R.string.rule_policy_compiled_rejected, listOf(status.reason))
     }
 }

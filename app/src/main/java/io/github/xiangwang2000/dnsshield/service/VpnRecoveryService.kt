@@ -1,5 +1,6 @@
 package io.github.xiangwang2000.dnsshield.service
 
+import io.github.xiangwang2000.dnsshield.R
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
@@ -34,7 +35,7 @@ class VpnRecoveryService : Service() {
                 .firstOrNull { it.id == DnsVpnService.NOTIFICATION_ID }?.notification
         } else null
         val notification = currentNotification
-            ?: DnsVpnService.createVpnNotification(this, "DNS Shield 正在啟動防護…")
+            ?: DnsVpnService.createVpnNotification(this, getString(R.string.vpn_notification_starting))
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(

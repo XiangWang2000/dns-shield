@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DNS Shield</string>
+    <string name="quick_settings_tile_label">DNS Shield</string>
+    <string name="quick_settings_tile_running_title">DNS active</string>
+    <string name="quick_settings_tile_running_subtitle">Pause for 5 min</string>
+    <string name="quick_settings_tile_running_description">DNS Shield is filtering. Tap to pause for 5 minutes.</string>
+    <string name="quick_settings_tile_paused_title">DNS paused</string>
+    <string name="quick_settings_tile_paused_subtitle">Resume filtering</string>
+    <string name="quick_settings_tile_paused_description">DNS Shield filtering is paused. Tap to resume.</string>
+    <string name="quick_settings_tile_off_title">DNS protection</string>
+    <string name="quick_settings_tile_off_subtitle">Open app</string>
+    <string name="quick_settings_tile_off_description">DNS Shield protection is off. Tap to open the app.</string>
+    <string name="quick_settings_tile_starting_title">Starting DNS</string>
+    <string name="quick_settings_tile_starting_description">DNS Shield is starting.</string>
+    <string name="quick_settings_tile_stopping_title">Stopping DNS</string>
+    <string name="quick_settings_tile_stopping_description">DNS Shield is stopping.</string>
+    <string name="quick_settings_tile_transition_subtitle">Please wait</string>
+    <string name="resolver_system_dns">System DNS</string>
+</resources>

@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.BuildConfig
 import io.github.xiangwang2000.dnsshield.MainActivity
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.DnsResolverMode
 import io.github.xiangwang2000.dnsshield.data.DnsServer
@@ -506,7 +507,7 @@ class DohTlsFallbackInstrumentedTest {
             }
             assertEquals(null, udpServer.failure.get())
             if (allowPlaintextFallback && handshakeDelayMillis == 0L) {
-                assertTransportStatusRendered(context, expectedTransportStatus.displayText())
+                assertTransportStatusRendered(context, expectedTransportStatus.displayText(context.resources))
             }
         } finally {
             try {
@@ -549,7 +550,8 @@ class DohTlsFallbackInstrumentedTest {
             collect(automation.rootInActiveWindow)
             if (texts.any { expected in it }) return
             // The transport status sits below the protection card on short displays.
-            if (!scrolled && texts.any { it.startsWith("已選 DNS：") }) {
+            val selectedDnsPrefix = context.getString(R.string.dashboard_selected_dns, "")
+            if (!scrolled && texts.any { it.startsWith(selectedDnsPrefix) }) {
                 scrolled = dashboardList?.performAction(
                     android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
                 ) == true
@@ -749,8 +751,10 @@ class DohTlsFallbackInstrumentedTest {
         throw AssertionError("The validated physical network did not switch from $sourceTransport to $targetTransport")
     }
 
-    private fun networkFenceLogCount(): Int = DnsVpnService.liveLogsFlow.value.count {
-        "網路狀態已更新，DNS 快取已清除" in it
+    private fun networkFenceLogCount(): Int {
+        val cacheResetMessage = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.vpn_network_cache_reset)
+        return DnsVpnService.liveLogsFlow.value.count { cacheResetMessage in it }
     }
 
     private suspend fun awaitNetworkFenceLog(baselineCount: Int) {

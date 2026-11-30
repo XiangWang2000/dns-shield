@@ -64,6 +64,17 @@
         <receiver
             android:name=".update.AndroidUpdateStatusReceiver"
             android:exported="false" />
+        <!-- User adds this tile explicitly to Quick Settings. -->
+        <service
+            android:name=".service.DnsVpnTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_monochrome"
+            android:label="@string/quick_settings_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

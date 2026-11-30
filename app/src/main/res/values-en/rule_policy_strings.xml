@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rule_policy_source_unloaded">Rule source: Not loaded yet</string>
+    <string name="rule_policy_reload_failed">Could not reload the rules: %1$s</string>
+    <string name="rule_policy_source_builtin">Rule source: Built-in rules</string>
+    <string name="rule_policy_source_bundled">Rule source: List bundled with the APK (%1$s)</string>
+    <string name="rule_policy_bundled_name">Bundled list</string>
+    <string name="rule_policy_source_override">Rule source: App-private override</string>
+    <string name="rule_policy_revision">Source revision: %1$s</string>
+    <string name="rule_policy_revision_unknown">Source revision: Unavailable</string>
+    <string name="rule_policy_date">Source date: %1$s</string>
+    <string name="rule_policy_date_unknown">Source date: Unknown</string>
+    <string name="rule_policy_rule_count">Rule count: %1$d</string>
+    <string name="rule_policy_builtin_status">Using the built-in rules</string>
+    <string name="rule_policy_bundle_verified">The bundled list passed its integrity check</string>
+    <string name="rule_policy_override_checked">File format and sort order passed their checks. The source is unverified.</string>
+    <string name="rule_policy_degradation">Reason for fallback: %1$s</string>
+    <string name="rule_policy_psl_loaded">Public Suffix List loaded (Exact: %1$d, wildcard: %2$d, exceptions: %3$d)</string>
+    <string name="rule_policy_psl_exact_only">Using exact domain matches because the Public Suffix List could not load: %1$s</string>
+    <string name="rule_policy_reload_retained">Could not reload the rules. Keeping the previous rules: %1$s</string>
+    <string name="rule_policy_no_compiled_list">[Blocking rules] Using built-in rules. No compiled blocklist is configured.</string>
+    <string name="rule_policy_compiled_loaded">[Blocking rules] Compiled blocklist loaded. Rule count: %1$d.</string>
+    <string name="rule_policy_compiled_rejected">[Blocking rules] Using built-in rules after the compiled blocklist failed to load: %1$s</string>
+    <string name="rule_policy_raw_reason">%1$s</string>
+    <string name="rule_policy_private_rejected">The override failed its checks. Using built-in rules: %1$s</string>
+    <string name="rule_policy_private_uses_bundle">The override failed its checks. Using the bundled list: %1$s</string>
+    <string name="rule_policy_private_and_bundle_failed">Using built-in rules. The override failed (%1$s) and the bundled list could not load (%2$s).</string>
+    <string name="rule_policy_no_bundle">No APK list configured</string>
+</resources>

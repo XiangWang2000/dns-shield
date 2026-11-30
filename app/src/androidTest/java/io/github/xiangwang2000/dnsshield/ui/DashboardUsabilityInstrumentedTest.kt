@@ -15,15 +15,20 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.annotation.StringRes
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.DnsShieldScreen
 import io.github.xiangwang2000.dnsshield.MainActivity
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.data.DnsServer
 import io.github.xiangwang2000.dnsshield.data.UserDomainRuleEntity
 import io.github.xiangwang2000.dnsshield.service.DnsDecision
 import io.github.xiangwang2000.dnsshield.service.DnsDecisionEvent
 import io.github.xiangwang2000.dnsshield.service.DnsDecisionReason
+import io.github.xiangwang2000.dnsshield.service.DnsDiagnosticsSnapshot
+import io.github.xiangwang2000.dnsshield.service.DnsTransportStatus
+import io.github.xiangwang2000.dnsshield.service.DnsUpstreamDnssecObservation
 import io.github.xiangwang2000.dnsshield.service.UnderlyingNetworkConnectivity
 import io.github.xiangwang2000.dnsshield.service.VpnLifecycleState
 import io.github.xiangwang2000.dnsshield.blocking.RuleBlocklistSource
@@ -112,6 +117,10 @@ class DashboardUsabilityInstrumentedTest {
         val selections = AtomicInteger()
         val fallbackChanges = AtomicInteger()
         render(onSelect = { selections.incrementAndGet() }, onFallback = { fallbackChanges.incrementAndGet() })
+        assertNull("Resolver choices start collapsed", findNode("dns_server_card_1"))
+        assertTrue(textIn(requireNode("toggle_dns_resolver_list")).contains(localizedString(R.string.dashboard_change_resolver)))
+        clickVisible("toggle_dns_resolver_list", "control_center_list")
+        scrollVisible("dns_server_card_1", "control_center_list")
         clickVisible("dns_plaintext_fallback_1", "control_center_list")
         waitUntil { fallbackChanges.get() == 1 }
         assertEquals(0, selections.get())
@@ -161,7 +170,13 @@ class DashboardUsabilityInstrumentedTest {
         click("add_domain_rule_button")
         setText("domain_rule_input", "example.com")
         click("save_domain_rule_button")
-        waitUntil { countText("「example.com」已存在封鎖規則（僅此網域）。") == 1 }
+        val existingConflict = localizedString(
+            R.string.management_existing_rule_conflict,
+            "example.com",
+            localizedString(R.string.management_domain_action_block),
+            localizedString(R.string.management_domain_only)
+        )
+        waitUntil { countText(existingConflict) == 1 }
         assertEquals(1, attempts.get())
         click("confirm_replace_domain_rule_button")
         waitUntil { findNode("confirm_replace_domain_rule_button") == null }
@@ -172,12 +187,14 @@ class DashboardUsabilityInstrumentedTest {
     @Test
     fun sharedDohEndpointIsShownOnce() {
         render()
+        clickVisible("toggle_dns_resolver_list", "control_center_list")
         clickVisible("dns_endpoint_details_1", "control_center_list")
-        val endpoint = "DoH：https://dns.google/dns-query"
+        val endpointUrl = "https://dns.google/dns-query"
+        val endpoint = localizedString(R.string.dashboard_doh_endpoint, endpointUrl)
         waitUntil { countText(endpoint) == 1 }
-        assertEquals(0, countText("主要 DoH：https://dns.google/dns-query"))
-        assertEquals(0, countText("備援 DoH：https://dns.google/dns-query"))
-        assertEquals(1, countText("主要與備援共用同一個 DoH 服務。"))
+        assertEquals(0, countText(localizedString(R.string.dashboard_primary_doh_endpoint, endpointUrl)))
+        assertEquals(0, countText(localizedString(R.string.dashboard_backup_doh_endpoint, endpointUrl)))
+        assertEquals(1, countText(localizedString(R.string.dashboard_shared_doh)))
         capture("shared-doh.png")
     }
 
@@ -206,14 +223,18 @@ class DashboardUsabilityInstrumentedTest {
             }
         )
         click("tab_logs")
-        assertTrue(textIn(requireNode("decision_event_summary_7")).contains("4 次"))
+        val decisionCountSuffix = localizedString(R.string.management_decision_count_summary, "", 4L).substringAfter(" · ")
+        assertTrue(textIn(requireNode("decision_event_summary_7")).contains(decisionCountSuffix))
         capture("domain-before-allow.png")
         click("allow_blocked_7")
         waitUntil { findNode("allowed_rule_7") != null }
         assertNull(findNode("allow_blocked_7"))
-        assertTrue("The historical decision must remain a block", textIn(requireNode("decision_event_7")).contains("已封鎖"))
+        assertTrue(
+            "The historical decision must remain a block",
+            textIn(requireNode("decision_event_7")).contains(localizedString(R.string.management_decision_blocked))
+        )
         capture("domain-after-allow.png")
-        clickText("復原")
+        clickText(localizedString(R.string.management_undo))
         waitUntil { findNode("allow_blocked_7")?.isEnabled == true }
         assertNull(findNode("allowed_rule_7"))
         assertEquals(1, attempts.get())
@@ -241,6 +262,138 @@ class DashboardUsabilityInstrumentedTest {
     }
 
     @Test
+    fun upstreamFailureOffersDiagnosticsAndKeepsTechnicalStatusInAdvancedDetails() {
+        val state = mutableStateOf(DnsShieldUiState(
+            isRunning = true,
+            vpnLifecycleState = VpnLifecycleState.RUNNING,
+            networkConnectivity = UnderlyingNetworkConnectivity.ONLINE,
+            dnsTransportStatus = DnsTransportStatus.UNAVAILABLE_FALLBACK
+        ))
+        render(state = state)
+
+        scrollVisible("dns_transport_status", "control_center_list")
+        val mainStatus = textIn(requireNode("dns_transport_status"))
+        assertTrue(mainStatus.contains(localizedString(R.string.dashboard_transport_status_unavailable_fallback)))
+        assertFalse(mainStatus.contains("SERVFAIL"))
+        assertFalse(mainStatus.contains("DoH"))
+        clickVisible("view_dns_diagnostics", "control_center_list")
+        waitUntil { findNode("dns_diagnostics_card")?.isVisibleToUser == true }
+        clickVisible("toggle_advanced_diagnostics", "control_center_list")
+        val technicalStatus = localizedString(
+            R.string.dashboard_transport_latest_prefix,
+            localizedString(R.string.dashboard_transport_technical_unavailable_fallback)
+        )
+        scrollTextVisible(technicalStatus, "control_center_list")
+        assertEquals(1, countText(technicalStatus))
+        capture("upstream-failure-diagnostics.png")
+    }
+
+    @Test
+    fun failedQueryOffersDiagnosticsWhileTransportRemainsAvailable() {
+        val state = mutableStateOf(DnsShieldUiState(
+            isRunning = true,
+            vpnLifecycleState = VpnLifecycleState.RUNNING,
+            networkConnectivity = UnderlyingNetworkConnectivity.ONLINE,
+            dnsTransportStatus = DnsTransportStatus.SYSTEM
+        ))
+        render(state = state)
+
+        scrollVisible("dns_transport_status", "control_center_list")
+        assertNull(findNode("view_dns_diagnostics"))
+        instrumentation.runOnMainSync {
+            state.value = state.value.copy(diagnostics = DnsDiagnosticsSnapshot(failed = 1))
+        }
+        clickVisible("view_dns_diagnostics", "control_center_list")
+        waitUntil { findNode("dns_diagnostics_card")?.isVisibleToUser == true }
+        scrollVisible("toggle_advanced_diagnostics", "control_center_list")
+    }
+
+    @Test
+    fun dnssecObservationShowsOnlyTheUpstreamClaimAndTransport() {
+        val state = mutableStateOf(DnsShieldUiState(
+            isRunning = true,
+            vpnLifecycleState = VpnLifecycleState.RUNNING,
+            dnsTransportStatus = DnsTransportStatus.ENCRYPTED_HTTPS,
+            diagnostics = DnsDiagnosticsSnapshot(
+                upstreamDnssec = DnsUpstreamDnssecObservation(
+                    transport = DnsTransportStatus.ENCRYPTED_HTTPS,
+                    authenticatedData = true
+                )
+            )
+        ))
+        render(state = state)
+        scrollVisible("dns_diagnostics_card", "control_center_list")
+        clickVisible("dns_diagnostics_card", "control_center_list")
+        assertNull("DNSSEC details stay in advanced diagnostics", findNode("dnssec_status"))
+        clickVisible("toggle_advanced_diagnostics", "control_center_list")
+        scrollInSmallSteps("dnssec_status", "control_center_list", emptyList())
+
+        fun updateDnssecObservation(observation: DnsUpstreamDnssecObservation?) {
+            instrumentation.runOnMainSync {
+                state.value = state.value.copy(
+                    diagnostics = state.value.diagnostics.copy(upstreamDnssec = observation)
+                )
+            }
+        }
+        fun assertDnssecStatus(expected: String) {
+            waitUntil { findNode("dnssec_status")?.let(::textIn) == expected }
+            assertEquals(expected, textIn(requireNode("dnssec_status")))
+        }
+
+        assertDnssecStatus(localizedString(R.string.dashboard_dnssec_doh_ad_set))
+        updateDnssecObservation(DnsUpstreamDnssecObservation(DnsTransportStatus.PLAINTEXT_UDP, true))
+        assertDnssecStatus(localizedString(R.string.dashboard_dnssec_plain_ad_set, localizedString(R.string.dashboard_dnssec_route_udp)))
+        updateDnssecObservation(DnsUpstreamDnssecObservation(DnsTransportStatus.SYSTEM, true))
+        assertDnssecStatus(localizedString(R.string.dashboard_dnssec_system_ad_set))
+        updateDnssecObservation(DnsUpstreamDnssecObservation(DnsTransportStatus.PLAINTEXT_TCP, false))
+        assertDnssecStatus(
+            localizedString(R.string.dashboard_dnssec_ad_not_reported, localizedString(R.string.dashboard_dnssec_route_tcp))
+        )
+        updateDnssecObservation(null)
+        waitUntil { findNode("dnssec_status") == null }
+    }
+
+    @Test
+    fun runningProtectionCanPauseAndImmediatelyResumeBlocking() {
+        val state = mutableStateOf(DnsShieldUiState(
+            isRunning = true,
+            vpnLifecycleState = VpnLifecycleState.RUNNING
+        ))
+        val toggles = AtomicInteger()
+        render(state = state, onToggleBlockingPause = {
+            toggles.incrementAndGet()
+            val active = state.value.blockingPauseUntilElapsedRealtimeMillis
+                ?.let { it > SystemClock.elapsedRealtime() } == true
+            state.value = state.value.copy(
+                blockingPauseUntilElapsedRealtimeMillis = if (active) null else SystemClock.elapsedRealtime() + 300_000L
+            )
+        })
+        assertEquals(localizedString(R.string.dashboard_statistics_scope), textIn(requireNode("statistics_scope")))
+
+        clickVisible("blocking_pause_button", "control_center_list")
+        waitUntil { findNode("blocking_pause_status") != null }
+        val pauseStatus = textIn(requireNode("blocking_pause_status"))
+        val samplePauseStatus = localizedString(R.string.dashboard_pause_time_remaining, "1:23")
+        val pauseStatusPrefix = samplePauseStatus.substringBefore("1:23")
+        val pauseStatusSuffix = samplePauseStatus.substringAfter("1:23")
+        assertTrue(pauseStatus.startsWith(pauseStatusPrefix))
+        assertTrue(pauseStatus.endsWith(pauseStatusSuffix))
+        assertTrue(Regex("\\d+:\\d{2}").containsMatchIn(pauseStatus))
+        assertTrue(textIn(requireNode("protection_status_label")).contains(localizedString(R.string.dashboard_status_blocking_paused)))
+        assertTrue(textIn(requireNode("protection_header_status")).contains(localizedString(R.string.dashboard_status_blocking_paused)))
+        assertTrue(textIn(requireNode("blocking_pause_button")).contains(localizedString(R.string.dashboard_pause_resume)))
+        assertTrue(textIn(requireNode("protection_status_card")).contains(localizedString(R.string.dashboard_description_blocking_paused)))
+
+        clickVisible("blocking_pause_button", "control_center_list")
+        waitUntil {
+            findNode("blocking_pause_button")?.let(::textIn)?.contains(localizedString(R.string.dashboard_pause_five_minutes)) == true &&
+                findNode("blocking_pause_status") == null
+        }
+        assertTrue(textIn(requireNode("blocking_pause_button")).contains(localizedString(R.string.dashboard_pause_five_minutes)))
+        assertEquals(2, toggles.get())
+    }
+
+    @Test
     fun runningProtectionTracksNetworkStatusWithoutChangingToggle() {
         val state = mutableStateOf(DnsShieldUiState(
             isRunning = true,
@@ -248,11 +401,11 @@ class DashboardUsabilityInstrumentedTest {
         ))
         render(state = state)
         val states = listOf(
-            UnderlyingNetworkConnectivity.UNKNOWN to "確認網路中",
-            UnderlyingNetworkConnectivity.OFFLINE to "等待網路",
-            UnderlyingNetworkConnectivity.CONNECTING to "確認網路連線中",
-            UnderlyingNetworkConnectivity.CAPTIVE_PORTAL to "網路需要登入",
-            UnderlyingNetworkConnectivity.ONLINE to "DNS 防護中"
+            UnderlyingNetworkConnectivity.UNKNOWN to localizedString(R.string.dashboard_status_checking_network),
+            UnderlyingNetworkConnectivity.OFFLINE to localizedString(R.string.dashboard_status_waiting_network),
+            UnderlyingNetworkConnectivity.CONNECTING to localizedString(R.string.dashboard_status_connecting_network),
+            UnderlyingNetworkConnectivity.CAPTIVE_PORTAL to localizedString(R.string.dashboard_status_network_login),
+            UnderlyingNetworkConnectivity.ONLINE to localizedString(R.string.dashboard_status_protected)
         )
         for ((network, label) in states) {
             instrumentation.runOnMainSync { state.value = state.value.copy(networkConnectivity = network) }
@@ -265,15 +418,15 @@ class DashboardUsabilityInstrumentedTest {
                 )
             }
             assertEquals(label, textIn(requireNode("protection_header_status")))
-            assertTrue(textIn(requireNode("power_button")).contains("關閉防護"))
+            assertTrue(textIn(requireNode("power_button")).contains(localizedString(R.string.dashboard_action_stop_protection)))
             if (network == UnderlyingNetworkConnectivity.OFFLINE) {
-                assertTrue(textIn(requireNode("protection_status_description")).contains("防護已啟用"))
+                assertEquals(localizedString(R.string.dashboard_description_offline), textIn(requireNode("protection_status_description")))
                 capture("network-offline.png")
             }
         }
         capture("network-online.png")
         scrollVisible("open_vpn_settings", "control_center_list")
-        assertTrue(textIn(requireNode("open_vpn_settings")).contains("VPN 設定"))
+        assertTrue(textIn(requireNode("open_vpn_settings")).contains(localizedString(R.string.dashboard_vpn_settings)))
     }
 
     @Test
@@ -285,8 +438,11 @@ class DashboardUsabilityInstrumentedTest {
         ))
         render(state = state)
 
-        scrollVisible("always_on_vpn_reminder", "control_center_list")
-        assertTrue(textIn(requireNode("always_on_vpn_reminder")).contains("永久連線的 VPN 尚未開啟"))
+        scrollInSmallSteps(
+            "always_on_vpn_reminder_title", "control_center_list",
+            listOf("always_on_vpn_dismiss", "rule_status_card", "dns_diagnostics_card")
+        )
+        assertEquals(localizedString(R.string.dashboard_always_on_title), textIn(requireNode("always_on_vpn_reminder_title")))
 
         instrumentation.runOnMainSync { state.value = state.value.copy(alwaysOnVpnEnabled = true) }
         scrollVisible("open_vpn_settings", "control_center_list")
@@ -344,8 +500,8 @@ class DashboardUsabilityInstrumentedTest {
         scrollVisible("rule_status_card", "control_center_list")
         val summary = textIn(requireNode("rule_status_card"))
         assertTrue(summary.contains("102241"))
-        assertTrue(summary.contains("來源 2026-09-03"))
-        assertEquals("Source date must be in the collapsed summary", 0, countText("來源日期：2026-09-03"))
+        assertTrue(summary.contains(localizedString(R.string.dashboard_source_date, "2026-09-03")))
+        assertEquals("Source date must be in the collapsed summary", 0, countText(localizedString(R.string.rule_policy_date, "2026-09-03")))
         capture("blocklist-source-date.png")
     }
 
@@ -357,7 +513,7 @@ class DashboardUsabilityInstrumentedTest {
             entryCount = 10
         ))))
         scrollVisible("rule_status_card", "control_center_list")
-        assertTrue(textIn(requireNode("rule_status_card")).contains("來源日期未知"))
+        assertTrue(textIn(requireNode("rule_status_card")).contains(localizedString(R.string.dashboard_source_date_unknown)))
     }
 
     @Test
@@ -371,14 +527,17 @@ class DashboardUsabilityInstrumentedTest {
             dnsServers = listOf(selected)
         ))
         render(state = state)
-        scrollVisible("service_applied_dns", "control_center_list")
+        val afterSelectedDns = listOf("service_applied_dns", "rule_status_card")
+        scrollInSmallSteps("stat_active_dns", "control_center_list", afterSelectedDns)
         assertTrue(textIn(requireNode("stat_active_dns")).contains("Saved resolver"))
+        scrollInSmallSteps("service_applied_dns", "control_center_list", listOf("dns_transport_status", "rule_status_card"))
         assertTrue(textIn(requireNode("service_applied_dns")).contains("Running resolver (1.1.1.1)"))
         capture("selected-and-applied-dns.png")
         instrumentation.runOnMainSync { state.value = state.value.copy(vpnLifecycleState = VpnLifecycleState.STOPPED) }
         waitUntil { findNode("service_applied_dns") == null }
         assertNull("A retained service value is not a running resolver after stop", findNode("service_applied_dns"))
         assertNull("Last transport should not imply an active connection after stop", findNode("dns_transport_status"))
+        scrollInSmallSteps("stat_active_dns", "control_center_list", afterSelectedDns)
         assertTrue(textIn(requireNode("stat_active_dns")).contains("Saved resolver"))
     }
 
@@ -391,8 +550,8 @@ class DashboardUsabilityInstrumentedTest {
         ))))
         clickVisible("rule_status_card", "control_center_list")
         scrollVisible("rule_source_note", "control_center_list")
-        assertEquals("目前使用裝置上的自訂名單。", textIn(requireNode("rule_source_note")))
-        assertEquals(0, countText("名單隨 App 更新，不會在背景下載。"))
+        assertEquals(localizedString(R.string.dashboard_rules_private_note), textIn(requireNode("rule_source_note")))
+        assertEquals(0, countText(localizedString(R.string.dashboard_rules_apk_note)))
     }
 
     @Test
@@ -418,7 +577,10 @@ class DashboardUsabilityInstrumentedTest {
         waitUntil { findNode("checkbox_test.calendar") != null }
         assertNull(findNode("app_load_error"))
         setText("app_search_input", "Calendar")
-        assertTrue("Typed search must keep its field label", textIn(requireNode("app_search_input")).contains("搜尋 App"))
+        assertTrue(
+            "Typed search must keep its field label",
+            textIn(requireNode("app_search_input")).contains(localizedString(R.string.management_search_app_label))
+        )
     }
 
     // The Boolean accessor is needed on the supported API 24-35 devices.
@@ -430,12 +592,12 @@ class DashboardUsabilityInstrumentedTest {
         click("add_domain_rule_button")
         scrollVisible("domain_rule_include_subdomains", "domain_rule_dialog_scroll")
         val option = requireNode("domain_rule_include_subdomains")
-        assertTrue(textIn(option).contains("包含子網域"))
+        assertTrue(textIn(option).contains(localizedString(R.string.management_include_subdomains)))
         assertTrue(option.isCheckable)
         assertFalse(option.isChecked)
         click("domain_rule_include_subdomains")
         waitUntil { requireNode("domain_rule_include_subdomains").isChecked }
-        assertTrue(textIn(requireNode("domain_rule_include_subdomains")).contains("包含子網域"))
+        assertTrue(textIn(requireNode("domain_rule_include_subdomains")).contains(localizedString(R.string.management_include_subdomains)))
         capture("subdomain-labelled-switch.png")
     }
 
@@ -460,14 +622,15 @@ class DashboardUsabilityInstrumentedTest {
         scrollVisible("decision_event_summary_30", "blocked_events")
         val summary = textIn(requireNode("decision_event_summary_30"))
         assertTrue("Old events need a date, not only a clock time", summary.contains("1970/"))
-        assertTrue("The count covers all merged records", summary.contains("累計 9 次"))
+        val mergedCountSuffix = localizedString(R.string.management_decision_count_summary, "", 9L).substringAfter(" · ")
+        assertTrue("The count covers all merged records", summary.contains(mergedCountSuffix))
         capture("long-domain-metadata.png")
         clickVisible("allow_blocked_30", "blocked_events")
         scrollVisible("allowed_rule_30", "blocked_events")
         assertTrue(requireNode("allowed_rule_30").isVisibleToUser)
         assertNull(findNode("allow_blocked_30"))
         capture("long-domain-allowed.png")
-        clickText("復原")
+        clickText(localizedString(R.string.management_undo))
         waitUntil { findNode("allow_blocked_30")?.isEnabled == true }
     }
 
@@ -481,7 +644,8 @@ class DashboardUsabilityInstrumentedTest {
         onAllowDomain: suspend (String) -> DomainRuleUndoToken = { error("Unused by this scenario") },
         onUndoRule: suspend (DomainRuleUndoToken) -> Boolean = { false },
         onAcknowledgeAlwaysOnVpnReminder: () -> Unit = {},
-        onOpenVpnSettings: (() -> Unit)? = null
+        onOpenVpnSettings: (() -> Unit)? = null,
+        onToggleBlockingPause: () -> Unit = {}
     ) {
         val intent = Intent(instrumentation.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -513,6 +677,7 @@ class DashboardUsabilityInstrumentedTest {
                             onUndoDomainRule = onUndoRule,
                             onAcknowledgeAlwaysOnVpnReminder = onAcknowledgeAlwaysOnVpnReminder,
                             onOpenVpnSettings = onOpenVpnSettings,
+                            onToggleBlockingPause = onToggleBlockingPause,
                             modifier = Modifier.padding(padding)
                         )
                     }
@@ -521,6 +686,9 @@ class DashboardUsabilityInstrumentedTest {
         }
         waitUntil { findNode("tab_control") != null }
     }
+
+    private fun localizedString(@StringRes resourceId: Int, vararg formatArgs: Any): String =
+        instrumentation.targetContext.getString(resourceId, *formatArgs)
 
     private fun capture(name: String) {
         val directory = File(instrumentation.targetContext.getExternalFilesDir(null), "ui-checks-20261029")
@@ -575,6 +743,25 @@ class DashboardUsabilityInstrumentedTest {
         scrollVisible(tag, scrollTag) { node -> node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
     }
 
+    private fun scrollTextVisible(text: String, scrollTag: String) {
+        val deadline = SystemClock.uptimeMillis() + 7000
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (textVisible(text)) return
+            requireNode(scrollTag).performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            SystemClock.sleep(100)
+        }
+        dumpFailure("cannot-reach-text")
+        fail("Cannot reach text in " + scrollTag)
+    }
+
+    private fun textVisible(text: String): Boolean {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return false
+        fun find(node: AccessibilityNodeInfo): Boolean =
+            (node.text?.toString() == text && node.isVisibleToUser) ||
+                (0 until node.childCount).any { index -> node.getChild(index)?.let(::find) == true }
+        return find(root)
+    }
+
     private fun scrollVisible(
         tag: String,
         scrollTag: String,
@@ -596,10 +783,15 @@ class DashboardUsabilityInstrumentedTest {
     }
 
     private fun scrollFormFieldIntoView(tag: String, scrollTag: String) {
-        val laterFields = listOf(
-            "dialog_dns_doh_input", "dialog_dns_bootstrap_input",
-            "dialog_dns_secondary_doh_input", "dialog_dns_secondary_bootstrap_input"
+        scrollInSmallSteps(
+            tag, scrollTag, listOf(
+                "dialog_dns_doh_input", "dialog_dns_bootstrap_input",
+                "dialog_dns_secondary_doh_input", "dialog_dns_secondary_bootstrap_input"
+            )
         )
+    }
+
+    private fun scrollInSmallSteps(tag: String, scrollTag: String, followingTags: List<String>) {
         val deadline = SystemClock.uptimeMillis() + 10_000
         while (SystemClock.uptimeMillis() < deadline) {
             if (findNode(tag)?.isVisibleToUser == true) return
@@ -607,8 +799,8 @@ class DashboardUsabilityInstrumentedTest {
             val step = minOf(100, bounds.height() / 4).coerceAtLeast(1)
             val x = (bounds.left + 8).toFloat()
             val startY = bounds.centerY().toFloat()
-            // Both DNS address fields precede the DoH fields. Return if a previous drag passed them.
-            val passed = laterFields.any { findNode(it)?.isVisibleToUser == true }
+            // A later item is visible when the target has scrolled above the viewport.
+            val passed = followingTags.any { findNode(it)?.isVisibleToUser == true }
             val endY = startY + if (passed) step else -step
             val downTime = SystemClock.uptimeMillis()
             fun send(action: Int, y: Float) {
@@ -652,6 +844,8 @@ class DashboardUsabilityInstrumentedTest {
     }
 
     private fun textIn(node: AccessibilityNodeInfo): String = buildString {
+        // Refresh descendants too because the cached text can survive recomposition.
+        if (!node.refresh()) return@buildString
         node.text?.let { append(it) }
         for (index in 0 until node.childCount) node.getChild(index)?.let { append(textIn(it)) }
     }

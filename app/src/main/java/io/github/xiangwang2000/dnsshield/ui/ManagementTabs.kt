@@ -88,6 +88,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -102,6 +103,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.res.stringResource
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.blocking.DomainNameNormalizer
 import io.github.xiangwang2000.dnsshield.blocking.DomainRuleAction
 import io.github.xiangwang2000.dnsshield.blocking.UserDomainRule
@@ -151,7 +154,7 @@ fun ExemptAppsTab(
     ) {
         item(key = "exempt_apps_heading") {
             Text(
-                text = "排除 App",
+                text = stringResource(R.string.management_exempt_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = ColorTextPrimary
@@ -177,7 +180,7 @@ fun ExemptAppsTab(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "勾選後不套用 DNS 設定與網域規則。清單只列出有啟動圖示的 App。",
+                            text = stringResource(R.string.management_exempt_info),
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyMedium,
                             color = ColorTextPrimary
@@ -188,7 +191,7 @@ fun ExemptAppsTab(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "關閉說明",
+                                contentDescription = stringResource(R.string.management_close_help),
                                 tint = ColorTextSecondary
                             )
                         }
@@ -204,8 +207,8 @@ fun ExemptAppsTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("app_search_input"),
-                label = { Text("搜尋 App") },
-                placeholder = { Text("輸入名稱或套件名稱") },
+                label = { Text(stringResource(R.string.management_search_app_label)) },
+                placeholder = { Text(stringResource(R.string.management_search_app_hint)) },
                 leadingIcon = {
                     Icon(Icons.Default.Search, contentDescription = null)
                 },
@@ -215,13 +218,13 @@ fun ExemptAppsTab(
                             onClick = { onSearchChange("") },
                             modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "清除搜尋")
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.management_clear_search))
                         }
                         !infoCardVisible -> IconButton(
                             onClick = { onInfoCardVisibleChange(true) },
                             modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(Icons.Default.Info, contentDescription = "顯示說明", tint = CyberSky)
+                            Icon(Icons.Default.Info, contentDescription = stringResource(R.string.management_show_help), tint = CyberSky)
                         }
                     }
                 },
@@ -242,7 +245,7 @@ fun ExemptAppsTab(
                     ) {
                         Text(
                             text = appLoadError.takeIf { it.isNotBlank() }
-                                ?: "無法載入 App 清單，請重試。",
+                                ?: stringResource(R.string.management_app_load_error),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -258,7 +261,7 @@ fun ExemptAppsTab(
                                 .testTag("retry_load_apps_button")
                         ) {
                             Text(
-                                if (isLoading || retryRequested) "重新載入中…" else "重新載入"
+                                if (isLoading || retryRequested) stringResource(R.string.management_reload_progress) else stringResource(R.string.management_reload_apps)
                             )
                         }
                     }
@@ -268,7 +271,7 @@ fun ExemptAppsTab(
 
         when {
             isLoading && filteredApps.isEmpty() -> item(key = "exempt_apps_loading") {
-                LoadingMessage("正在載入應用程式清單")
+                LoadingMessage(stringResource(R.string.management_loading_apps))
             }
 
             appLoadError != null && filteredApps.isEmpty() -> Unit
@@ -277,14 +280,14 @@ fun ExemptAppsTab(
                 EmptyMessage(
                     icon = Icons.Default.Android,
                     title = if (appSearchQuery.isBlank()) {
-                        "目前沒有可顯示的應用程式"
+                        stringResource(R.string.management_no_visible_apps)
                     } else {
-                        "找不到符合的應用程式"
+                        stringResource(R.string.management_no_matching_apps)
                     },
                     description = if (appSearchQuery.isBlank()) {
-                        "清單只顯示有啟動圖示的 App。"
+                        stringResource(R.string.management_apps_launcher_only)
                     } else {
-                        "試試其他 App 名稱或套件名稱。"
+                        stringResource(R.string.management_apps_try_another_search)
                     }
                 )
             }
@@ -414,6 +417,7 @@ fun DomainRulesTab(
     var pendingDeleteRule by remember { mutableStateOf<UserDomainRuleEntity?>(null) }
     var deleteError by remember { mutableStateOf<String?>(null) }
     var isDeleting by remember { mutableStateOf(false) }
+    val localizedResources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val dialogScrollState = rememberScrollState()
@@ -451,7 +455,7 @@ fun DomainRulesTab(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "網域規則",
+                            text = stringResource(R.string.management_domain_rules_heading),
                             style = MaterialTheme.typography.titleLarge,
                             color = ColorTextPrimary
                         )
@@ -467,11 +471,11 @@ fun DomainRulesTab(
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("add_domain_rule_button")
                         ) {
-                            Text("新增")
+                            Text(stringResource(R.string.management_add))
                         }
                     }
                     Text(
-                        text = "使用者規則優先於防護名單；較精確的規則優先。",
+                        text = stringResource(R.string.management_domain_rules_priority),
                         style = MaterialTheme.typography.bodyMedium,
                         color = ColorTextSecondary
                     )
@@ -486,7 +490,7 @@ fun DomainRulesTab(
                         .fillMaxWidth()
                         .testTag("domain_rules_search"),
                     singleLine = true,
-                    label = { Text("搜尋網域") },
+                    label = { Text(stringResource(R.string.management_domain_search_label)) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = if (searchQuery.isNotEmpty()) {
                         {
@@ -494,7 +498,7 @@ fun DomainRulesTab(
                                 onClick = { onSearchChange("") },
                                 modifier = Modifier.size(48.dp)
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "清除搜尋")
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.management_clear_search))
                             }
                         }
                     } else {
@@ -508,14 +512,14 @@ fun DomainRulesTab(
                     EmptyMessage(
                         icon = Icons.Default.Search,
                         title = if (searchQuery.isBlank()) {
-                            "尚未建立網域規則"
+                            stringResource(R.string.management_no_domain_rules)
                         } else {
-                            "找不到符合的網域規則"
+                            stringResource(R.string.management_no_matching_domain_rules)
                         },
                         description = if (searchQuery.isBlank()) {
-                            "新增允許或封鎖規則，管理特定網域的 DNS 解析。"
+                            stringResource(R.string.management_domain_rules_empty_description)
                         } else {
-                            "清除搜尋或試試其他網域名稱。"
+                            stringResource(R.string.management_domain_rules_try_another_search)
                         }
                     )
                 }
@@ -546,14 +550,14 @@ fun DomainRulesTab(
                                 )
                                 val actionLabel = if (
                                     rule.action.equals("ALLOW", ignoreCase = true)
-                                ) "允許" else "封鎖"
+                                ) stringResource(R.string.management_domain_action_allow) else stringResource(R.string.management_domain_action_block)
                                 val scopeLabel = if (rule.includeSubdomains) {
-                                    "包含子網域"
+                                    stringResource(R.string.management_include_subdomains)
                                 } else {
-                                    "僅此網域"
+                                    stringResource(R.string.management_domain_only)
                                 }
                                 Text(
-                                    text = actionLabel + " · " + scopeLabel,
+                                    text = stringResource(R.string.management_rule_summary, actionLabel, scopeLabel),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = ColorTextSecondary
                                 )
@@ -569,7 +573,7 @@ fun DomainRulesTab(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "刪除 " + rule.domain,
+                                    contentDescription = stringResource(R.string.management_domain_rule_delete_description, rule.domain),
                                     tint = ColorTextSecondary
                                 )
                             }
@@ -599,32 +603,32 @@ fun DomainRulesTab(
                 }
             },
             title = {
-                Text(if (showRuleConflict) "確認規則變更" else "新增網域規則")
+                Text(if (showRuleConflict) stringResource(R.string.management_confirm_rule_change) else stringResource(R.string.management_add_domain_rule))
             },
             text = {
                 if (showRuleConflict) {
                     val existingRule = conflictingRule
                     val existingAction = existingRule?.action?.let {
                         when (it) {
-                            DomainRuleAction.BLOCK.name -> "封鎖"
-                            DomainRuleAction.ALLOW.name -> "允許"
+                            DomainRuleAction.BLOCK.name -> stringResource(R.string.management_domain_action_block)
+                            DomainRuleAction.ALLOW.name -> stringResource(R.string.management_domain_action_allow)
                             else -> it
                         }
                     }
                     val existingScope = if (existingRule?.includeSubdomains == true) {
-                        "包含子網域"
+                        stringResource(R.string.management_include_subdomains)
                     } else {
-                        "僅此網域"
+                        stringResource(R.string.management_domain_only)
                     }
-                    val requestedAction = if (selectedAction == DomainRuleAction.BLOCK) "封鎖" else "允許"
-                    val requestedScope = if (includeSubdomains) "包含子網域" else "僅此網域"
+                    val requestedAction = if (selectedAction == DomainRuleAction.BLOCK) stringResource(R.string.management_domain_action_block) else stringResource(R.string.management_domain_action_allow)
+                    val requestedScope = if (includeSubdomains) stringResource(R.string.management_include_subdomains) else stringResource(R.string.management_domain_only)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (existingRule == null) {
-                            Text("原規則已不存在。")
+                            Text(stringResource(R.string.management_original_rule_missing))
                         } else {
-                            Text("「" + existingRule.domain + "」已存在" + existingAction + "規則（" + existingScope + "）。")
+                            Text(stringResource(R.string.management_existing_rule_conflict, existingRule.domain, existingAction.orEmpty(), existingScope))
                         }
-                        Text("確認後會將「" + domainInput + "」設為" + requestedAction + "（" + requestedScope + "）。")
+                        Text(stringResource(R.string.management_requested_rule_confirmation, domainInput, requestedAction, requestedScope))
                     }
                 } else Column(
                     modifier = Modifier
@@ -644,7 +648,7 @@ fun DomainRulesTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("domain_rule_input"),
-                        label = { Text("網域名稱") },
+                        label = { Text(stringResource(R.string.management_domain_name)) },
                         placeholder = { Text("example.com") },
                         singleLine = true,
                         isError = validationError != null,
@@ -657,7 +661,7 @@ fun DomainRulesTab(
                     )
 
                     Text(
-                        text = "處理方式",
+                        text = stringResource(R.string.management_domain_action_label),
                         style = MaterialTheme.typography.titleSmall,
                         color = ColorTextPrimary
                     )
@@ -668,7 +672,7 @@ fun DomainRulesTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         RuleActionChoice(
-                            label = "允許",
+                            label = stringResource(R.string.management_domain_action_allow),
                             selected = selectedAction == DomainRuleAction.ALLOW,
                             selectedColor = CyberEmerald,
                             enabled = !isSaving,
@@ -679,7 +683,7 @@ fun DomainRulesTab(
                             }
                         )
                         RuleActionChoice(
-                            label = "封鎖",
+                            label = stringResource(R.string.management_domain_action_block),
                             selected = selectedAction == DomainRuleAction.BLOCK,
                             selectedColor = MaterialTheme.colorScheme.error,
                             enabled = !isSaving,
@@ -712,12 +716,12 @@ fun DomainRulesTab(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = "包含子網域",
+                                text = stringResource(R.string.management_include_subdomains),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = ColorTextPrimary
                             )
                             Text(
-                                text = "套用至此網域及其子網域",
+                                text = stringResource(R.string.management_subdomains_help),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = ColorTextSecondary
                             )
@@ -766,8 +770,10 @@ fun DomainRulesTab(
                             } catch (exception: CancellationException) {
                                 throw exception
                             } catch (exception: Exception) {
-                                validationError = "儲存失敗：" +
-                                    (exception.localizedMessage ?: "請稍後再試")
+                                validationError = localizedResources.getString(
+                                    R.string.management_save_rule_failed,
+                                    exception.localizedMessage ?: localizedResources.getString(R.string.management_try_again_later)
+                                )
                                 showRuleConflict = false
                             } finally {
                                 isSaving = false
@@ -786,13 +792,13 @@ fun DomainRulesTab(
                             strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(if (showRuleConflict) "套用中" else "儲存中")
+                        Text(if (showRuleConflict) stringResource(R.string.management_applying_rule) else stringResource(R.string.management_saving_rule))
                     } else {
                         Text(
                             when {
-                                !showRuleConflict -> "儲存"
-                                conflictingRule == null -> "新增規則"
-                                else -> "確認取代"
+                                !showRuleConflict -> stringResource(R.string.management_save)
+                                conflictingRule == null -> stringResource(R.string.management_add_rule)
+                                else -> stringResource(R.string.management_replace_rule)
                             }
                         )
                     }
@@ -813,7 +819,7 @@ fun DomainRulesTab(
                     },
                     enabled = !isSaving
                 ) {
-                    Text(if (showRuleConflict) "返回修改" else "取消")
+                    Text(if (showRuleConflict) stringResource(R.string.management_back_to_edit) else stringResource(R.string.management_cancel))
                 }
             }
         )
@@ -829,7 +835,7 @@ fun DomainRulesTab(
                     deleteError = null
                 }
             },
-            title = { Text("刪除網域規則？") },
+            title = { Text(stringResource(R.string.management_delete_domain_rule_title)) },
             text = {
                 Column(
                     modifier = Modifier
@@ -838,7 +844,7 @@ fun DomainRulesTab(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("確定要刪除 " + rule.domain + "？")
+                    Text(stringResource(R.string.management_delete_domain_rule_confirmation, rule.domain))
                     deleteError?.let {
                         Text(
                             text = it,
@@ -858,12 +864,14 @@ fun DomainRulesTab(
                             try {
                                 onDeleteRule(rule)
                                 pendingDeleteRule = null
-                                snackbarHostState.showSnackbar("已刪除網域規則")
+                                snackbarHostState.showSnackbar(localizedResources.getString(R.string.management_domain_rule_deleted))
                             } catch (exception: CancellationException) {
                                 throw exception
                             } catch (exception: Exception) {
-                                deleteError = "刪除失敗：" +
-                                    (exception.localizedMessage ?: "請稍後再試")
+                                deleteError = localizedResources.getString(
+                                    R.string.management_delete_rule_failed,
+                                    exception.localizedMessage ?: localizedResources.getString(R.string.management_try_again_later)
+                                )
                             } finally {
                                 isDeleting = false
                             }
@@ -877,9 +885,9 @@ fun DomainRulesTab(
                             strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("刪除中")
+                        Text(stringResource(R.string.management_deleting_rule))
                     } else {
-                        Text("刪除")
+                        Text(stringResource(R.string.management_delete_rule))
                     }
                 }
             },
@@ -893,7 +901,7 @@ fun DomainRulesTab(
                     },
                     enabled = !isDeleting
                 ) {
-                    Text("取消")
+                    Text(stringResource(R.string.management_cancel))
                 }
             }
         )
@@ -955,6 +963,7 @@ fun LogsTab(
     var selectedDomainFilter by rememberSaveable { mutableStateOf(DomainLogFilter.ALL) }
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
+    val localizedResources = LocalResources.current
     val searchTerm = domainSearchQuery.trim()
     val filteredEvents = remember(blockedEvents, searchTerm, selectedDomainFilter) {
         blockedEvents.filter { event ->
@@ -995,7 +1004,7 @@ fun LogsTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "運作記錄",
+                        text = stringResource(R.string.management_logs_heading),
                         style = MaterialTheme.typography.titleLarge,
                         color = ColorTextPrimary
                     )
@@ -1008,7 +1017,7 @@ fun LogsTab(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteSweep,
-                                contentDescription = "清除技術記錄",
+                                contentDescription = stringResource(R.string.management_clear_technical_logs),
                                 tint = ColorTextSecondary
                             )
                         }
@@ -1024,13 +1033,13 @@ fun LogsTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     LogModeChoice(
-                        label = "網域判斷",
+                        label = stringResource(R.string.management_domain_decisions_tab),
                         selected = !showTechnicalLogs,
                         modifier = Modifier.weight(1f),
                         onClick = { showTechnicalLogs = false }
                     )
                     LogModeChoice(
-                        label = "技術記錄",
+                        label = stringResource(R.string.management_technical_logs_tab),
                         selected = showTechnicalLogs,
                         modifier = Modifier.weight(1f),
                         onClick = { showTechnicalLogs = true }
@@ -1041,7 +1050,7 @@ fun LogsTab(
             if (showTechnicalLogs) {
                 item(key = "technical_logs_description") {
                     Text(
-                        text = "App 在背景時，部分 DNS 記錄會合併為摘要。",
+                        text = stringResource(R.string.management_technical_logs_background_summary),
                         style = MaterialTheme.typography.bodyMedium,
                         color = ColorTextSecondary
                     )
@@ -1050,8 +1059,8 @@ fun LogsTab(
                     item(key = "technical_logs_empty") {
                         EmptyMessage(
                             icon = Icons.Default.Code,
-                            title = "目前沒有技術記錄",
-                            description = "服務產生新的事件後，記錄會顯示在這裡。"
+                            title = stringResource(R.string.management_no_technical_logs),
+                            description = stringResource(R.string.management_no_technical_logs_description)
                         )
                     }
                 } else {
@@ -1070,7 +1079,7 @@ fun LogsTab(
             } else {
                 item(key = "decision_events_description") {
                     Text(
-                        text = "同網域合併顯示最新判斷、時間與記錄次數，最多 100 個網域。只記錄封鎖與自訂允許判斷，App 程序結束後會清除。",
+                        text = stringResource(R.string.management_domain_decisions_description),
                         style = MaterialTheme.typography.bodyMedium,
                         color = ColorTextSecondary
                     )
@@ -1081,8 +1090,8 @@ fun LogsTab(
                             value = domainSearchQuery,
                             onValueChange = { domainSearchQuery = it },
                             modifier = Modifier.fillMaxWidth().testTag("domain_log_search"),
-                            label = { Text("搜尋網域") },
-                            placeholder = { Text("輸入完整或部分網域") },
+                            label = { Text(stringResource(R.string.management_domain_search_label)) },
+                            placeholder = { Text(stringResource(R.string.management_domain_search_hint)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                             trailingIcon = {
@@ -1093,7 +1102,7 @@ fun LogsTab(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Close,
-                                            contentDescription = "清除網域搜尋",
+                                            contentDescription = stringResource(R.string.management_clear_domain_search),
                                             tint = ColorTextSecondary
                                         )
                                     }
@@ -1108,19 +1117,19 @@ fun LogsTab(
                             FilterChip(
                                 selected = selectedDomainFilter == DomainLogFilter.ALL,
                                 onClick = { selectedDomainFilter = DomainLogFilter.ALL },
-                                label = { Text("全部") },
+                                label = { Text(stringResource(R.string.management_filter_all)) },
                                 modifier = Modifier.testTag("domain_filter_all")
                             )
                             FilterChip(
                                 selected = selectedDomainFilter == DomainLogFilter.BLOCKED,
                                 onClick = { selectedDomainFilter = DomainLogFilter.BLOCKED },
-                                label = { Text("已封鎖") },
+                                label = { Text(stringResource(R.string.management_filter_blocked)) },
                                 modifier = Modifier.testTag("domain_filter_blocked")
                             )
                             FilterChip(
                                 selected = selectedDomainFilter == DomainLogFilter.ALLOWED,
                                 onClick = { selectedDomainFilter = DomainLogFilter.ALLOWED },
-                                label = { Text("已允許") },
+                                label = { Text(stringResource(R.string.management_filter_allowed)) },
                                 modifier = Modifier.testTag("domain_filter_allowed")
                             )
                         }
@@ -1130,8 +1139,8 @@ fun LogsTab(
                     item(key = "decision_events_empty") {
                         EmptyMessage(
                             icon = Icons.Default.Search,
-                            title = "目前沒有近期網域判斷",
-                            description = "網域被封鎖，或符合自訂允許規則時，結果會顯示在這裡。"
+                            title = stringResource(R.string.management_no_recent_domain_decisions),
+                            description = stringResource(R.string.management_no_recent_domain_decisions_description)
                         )
                     }
                 } else if (filteredEvents.isEmpty()) {
@@ -1139,8 +1148,8 @@ fun LogsTab(
                         Column(modifier = Modifier.fillMaxWidth().testTag("domain_log_no_results")) {
                             EmptyMessage(
                                 icon = Icons.Default.Search,
-                                title = "找不到符合條件的網域",
-                                description = "請修改搜尋文字或切換篩選條件後再試。"
+                                title = stringResource(R.string.management_no_matching_domain_decisions),
+                                description = stringResource(R.string.management_domain_decisions_try_again)
                             )
                         }
                     }
@@ -1182,15 +1191,15 @@ fun LogsTab(
                                             scope.launch {
                                                 try {
                                                     clipboard.setClipEntry(
-                                                        ClipEntry(ClipData.newPlainText("完整網域", event.domain))
+                                                        ClipEntry(ClipData.newPlainText(localizedResources.getString(R.string.management_clipboard_full_domain), event.domain))
                                                     )
                                                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                                                        Toast.makeText(context, "已複製完整網域", Toast.LENGTH_SHORT).show()
+                                                        Toast.makeText(context, localizedResources.getString(R.string.management_domain_copied), Toast.LENGTH_SHORT).show()
                                                     }
                                                 } catch (exception: CancellationException) {
                                                     throw exception
                                                 } catch (exception: Exception) {
-                                                    Toast.makeText(context, "複製失敗，請再試一次。", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, localizedResources.getString(R.string.management_domain_copy_failed), Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                         },
@@ -1198,7 +1207,7 @@ fun LogsTab(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.ContentCopy,
-                                            contentDescription = "複製完整網域 " + event.domain,
+                                            contentDescription = stringResource(R.string.management_copy_domain_description, event.domain),
                                             tint = ColorTextSecondary
                                         )
                                     }
@@ -1208,25 +1217,25 @@ fun LogsTab(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     val decisionLabel = if (event.decision == DnsDecision.BLOCK) {
-                                        "已封鎖"
+                                        stringResource(R.string.management_filter_blocked)
                                     } else {
-                                        "已允許"
+                                        stringResource(R.string.management_decision_allowed)
                                     }
                                     val reasonLabel = when (event.reason) {
-                                        DnsDecisionReason.USER_RULE -> "使用者規則"
-                                        DnsDecisionReason.PROTECTION_LIST -> "防護名單"
+                                        DnsDecisionReason.USER_RULE -> stringResource(R.string.management_reason_user_rule)
+                                        DnsDecisionReason.PROTECTION_LIST -> stringResource(R.string.management_reason_blocklist)
                                     }
                                     val time = java.text.SimpleDateFormat(
                                         "yyyy/MM/dd HH:mm:ss",
                                         locale
                                     ).format(java.util.Date(event.occurredAtMillis))
                                     Text(
-                                        text = "最新：$decisionLabel · $reasonLabel",
+                                        text = stringResource(R.string.management_decision_latest_summary, decisionLabel, reasonLabel),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = ColorTextSecondary
                                     )
                                     Text(
-                                        text = "最後記錄 " + time + " · 累計 " + event.recordCount + " 次",
+                                        text = stringResource(R.string.management_decision_count_summary, time, event.recordCount),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = ColorTextSecondary,
                                         modifier = Modifier.testTag("decision_event_summary_" + event.id)
@@ -1240,7 +1249,7 @@ fun LogsTab(
                                         horizontalArrangement = Arrangement.End
                                     ) {
                                         Text(
-                                            text = "目前規則：允許",
+                                            text = stringResource(R.string.management_rule_currently_allows),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = CyberEmerald,
                                             modifier = Modifier.testTag("allowed_rule_" + event.id)
@@ -1264,15 +1273,17 @@ fun LogsTab(
                                                             throw exception
                                                         } catch (exception: Exception) {
                                                             snackbarHostState.showSnackbar(
-                                                                "允許失敗：" +
-                                                                    (exception.localizedMessage ?: "請稍後再試")
+                                                                localizedResources.getString(
+                                                                    R.string.management_allow_rule_failed,
+                                                                    exception.localizedMessage ?: localizedResources.getString(R.string.management_try_again_later)
+                                                                )
                                                             )
                                                             return@launch
                                                         }
 
                                                         val result = snackbarHostState.showSnackbar(
-                                                            message = "已精確允許 " + event.domain,
-                                                            actionLabel = "復原",
+                                                            message = localizedResources.getString(R.string.management_exact_domain_allowed, event.domain),
+                                                            actionLabel = localizedResources.getString(R.string.management_undo),
                                                             withDismissAction = true
                                                         )
                                                         if (result == SnackbarResult.ActionPerformed) {
@@ -1280,17 +1291,19 @@ fun LogsTab(
                                                                 val restored = onUndoDomainRule(token)
                                                                 snackbarHostState.showSnackbar(
                                                                     if (restored) {
-                                                                        "已復原規則變更"
+                                                                        localizedResources.getString(R.string.management_rule_change_undone)
                                                                     } else {
-                                                                        "規則已再度變更，無法復原"
+                                                                        localizedResources.getString(R.string.management_rule_changed_cannot_undo)
                                                                     }
                                                                 )
                                                             } catch (exception: CancellationException) {
                                                                 throw exception
                                                             } catch (exception: Exception) {
                                                                 snackbarHostState.showSnackbar(
-                                                                    "復原失敗：" +
-                                                                        (exception.localizedMessage ?: "請稍後再試")
+                                                                    localizedResources.getString(
+                                                                        R.string.management_undo_rule_failed,
+                                                                        exception.localizedMessage ?: localizedResources.getString(R.string.management_try_again_later)
+                                                                    )
                                                                 )
                                                             }
                                                         }
@@ -1309,9 +1322,9 @@ fun LogsTab(
                                                     strokeWidth = 2.dp
                                                 )
                                                 Spacer(Modifier.width(6.dp))
-                                                Text("處理中")
+                                                Text(stringResource(R.string.management_processing))
                                             } else {
-                                                Text("一鍵允許")
+                                                Text(stringResource(R.string.management_allow_once))
                                             }
                                         }
                                     }
@@ -1342,7 +1355,7 @@ fun LogsTab(
                     dismissAction = if (data.visuals.withDismissAction) {
                         {
                             IconButton(onClick = { data.dismiss() }) {
-                                Icon(Icons.Default.Close, contentDescription = "關閉通知")
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.management_dismiss_notification))
                             }
                         }
                     } else null
@@ -1436,9 +1449,10 @@ private fun EmptyMessage(
 
 private fun getLogColor(log: String): Color {
     return when {
-        log.contains("🛡️") || log.contains("攔截") -> CyberAmber
-        log.contains("✓") || log.contains("成功") -> CyberEmeraldGlow
-        log.contains("✗") || log.contains("Err") || log.contains("失敗") -> CyberCrimson
+        log.contains("🛡️") || log.contains("攔截") || log.contains("[Blocked]", ignoreCase = true) -> CyberAmber
+        log.contains("✓") || log.contains("成功") || log.contains("Resolved", ignoreCase = true) -> CyberEmeraldGlow
+        log.contains("✗") || log.contains("Err", ignoreCase = true) || log.contains("失敗") ||
+            log.contains("failed", ignoreCase = true) || log.contains("Could not", ignoreCase = true) -> CyberCrimson
         else -> ColorTextPrimary
     }
 }

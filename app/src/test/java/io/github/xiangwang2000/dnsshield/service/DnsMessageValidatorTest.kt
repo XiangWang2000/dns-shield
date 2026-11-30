@@ -750,7 +750,9 @@ class DnsMessageValidatorTest {
 
     @Test
     fun syntheticNxDomainAndServFailHaveConsistentCountsAndDropUncopiedEdnsData() {
-        val queryBytes = DnsTestMessages.query(edns = true)
+        val queryBytes = DnsTestMessages.query(edns = true).apply {
+            this[3] = (this[3].toInt() or 0x20).toByte()
+        }
         val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(queryBytes)).query
         listOf(
             DnsMessageValidator.buildNxDomainResponse(query) to 3,
@@ -761,6 +763,7 @@ class DnsMessageValidatorTest {
             assertEquals(0, readUnsignedShort(response, 6))
             assertEquals(0, readUnsignedShort(response, 8))
             assertEquals(0, readUnsignedShort(response, 10))
+            assertEquals(0, response[3].toInt() and 0x20)
             assertEquals(expectedRcode, response[3].toInt() and 0x0F)
             assertTrue(DnsMessageValidator.isValidResponse(response, query))
             val independentlyParsed = DnsTestMessages.parseSimpleResponseIndependently(response)

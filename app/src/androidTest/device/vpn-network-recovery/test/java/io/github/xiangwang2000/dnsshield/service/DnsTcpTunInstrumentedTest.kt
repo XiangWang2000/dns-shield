@@ -5,6 +5,7 @@ import android.net.VpnService
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.xiangwang2000.dnsshield.R
 import java.net.Socket
 import java.net.InetSocketAddress
 import java.net.SocketException
@@ -265,12 +266,17 @@ class DnsTcpTunInstrumentedTest {
             val paddedAnswer = try {
                 tcpQuery("10.0.0.1", paddedWire).also {
                     val transaction = DnsLogFormatting.transactionId(paddedWire)
+                    val expectedTcpLog = context.getString(
+                        R.string.vpn_log_tcp_plaintext,
+                        transaction,
+                        "d11-large.example.test"
+                    )
                     val lines = withTimeout(5_000) {
-                        DnsVpnService.liveLogsFlow.first { logs -> logs.any { "[DNS 明文] [ID=$transaction]" in it } }
+                        DnsVpnService.liveLogsFlow.first { logs -> logs.any { expectedTcpLog in it } }
                     }
-                    val log = lines.first { "[DNS 明文] [ID=$transaction]" in it }
-                    assertTrue("The direct TCP attempt should report its actual route: $log", "使用 TCP/53" in log)
-                    assertFalse("The direct TCP attempt should not claim UDP truncation: $log", "UDP 回應遭截短" in log)
+                    val log = lines.first { expectedTcpLog in it }
+                    assertTrue("The direct TCP attempt should report its actual route: $log", expectedTcpLog in log)
+                    assertFalse("The direct TCP attempt should not claim a UDP route: $log", "UDP" in log)
                 }
             } finally {
                 DnsVpnService.setUiForeground(false)
