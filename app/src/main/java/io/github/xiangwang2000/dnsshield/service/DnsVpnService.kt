@@ -929,9 +929,12 @@ class DnsVpnService : VpnService() {
             _underlyingNetworkConnectivityFlow.value = transition.current.connectivity
             testHooks.recordD14NetworkSnapshot(transition.current, countChange = true)
             networkRecoveryTracker.observe(transition, System.nanoTime())
-            var currentGeneration = currentUnderlyingNetworkGeneration()
-            dnsStateFenced = transition.runIfDnsStateFenceRequired {
-                currentGeneration = synchronized(dnsStateLock) {
+            val currentGeneration: Long
+            dnsStateFenced = synchronized(dnsStateLock) {
+                val boundSystemNetworkId = systemDnsNetwork?.networkHandle?.takeIf {
+                    upstreamDnsServer.resolverMode == DnsResolverMode.SYSTEM
+                }
+                val fenced = transition.runIfDnsStateFenceRequired(boundSystemNetworkId) {
                     underlyingNetworkGeneration++
                     systemDnsNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         when (transition.current.connectivity) {
@@ -944,8 +947,11 @@ class DnsVpnService : VpnService() {
                     networkReadiness.signalChange()
                     clearDnsAnswerCacheLocked()
                     upstreamResolver.resetBackoff(resolverGeneration, underlyingNetworkGeneration)
-                    underlyingNetworkGeneration
                 }
+                currentGeneration = underlyingNetworkGeneration
+                fenced
+            }
+            if (dnsStateFenced) {
                 activeDnsLeaders.forEach { (job, state) ->
                     if (state.underlyingNetworkGeneration != currentGeneration) {
                         job.cancel(CancellationException("Underlying network changed"))
@@ -959,7 +965,8 @@ class DnsVpnService : VpnService() {
             state = transition.current,
             generation = generation,
             dnsStateFenced = dnsStateFenced,
-            startupRouteConfirmed = startupRouteConfirmed
+            startupRouteConfirmed = startupRouteConfirmed,
+            hasNewValidatedRoute = transition.hasNewValidatedRoute
         )
     }
 
@@ -972,7 +979,8 @@ class DnsVpnService : VpnService() {
         state: UnderlyingNetworkSnapshot,
         generation: Long,
         dnsStateFenced: Boolean,
-        startupRouteConfirmed: Boolean = false
+        startupRouteConfirmed: Boolean = false,
+        hasNewValidatedRoute: Boolean = false
     ) {
         synchronized(networkCallbackLock) {
             val registration = networkCallbackRegistration ?: return
@@ -984,7 +992,12 @@ class DnsVpnService : VpnService() {
             if (!shouldReplaceNetworkStatusDebounce(routeChangePending, dnsStateFenced)) return
             networkStatusDebounceJob?.cancel()
             networkStatusDebounceJob = serviceScope.launch {
-                if (!startupRouteConfirmed) delay(NETWORK_CHANGE_DEBOUNCE_MS)
+                // System DNS binds to the selected network Android has just validated.
+                val systemRouteConfirmed = dnsStateFenced && hasNewValidatedRoute && synchronized(dnsStateLock) {
+                    upstreamDnsServer.resolverMode == DnsResolverMode.SYSTEM &&
+                        systemDnsNetwork?.networkHandle == state.selectedNetworkId
+                }
+                if (!startupRouteConfirmed && !systemRouteConfirmed) delay(NETWORK_CHANGE_DEBOUNCE_MS)
                 if (token != networkCallbackToken || !isVpnRunning) return@launch
                 if (generation != currentUnderlyingNetworkGeneration()) return@launch
                 val currentState = underlyingNetworkReducer.snapshot()
