@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">App update</string>
+    <string name="update_available_accessibility">App update available</string>
+    <string name="update_current_version">Current version v%1$s</string>
+    <string name="update_automatic">Check for updates automatically</string>
+    <string name="update_automatic_summary">Checks at most once a day when you open the app.</string>
+    <string name="update_available_version">New version v%1$s · %2$s</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_permission">Allow DNS Shield to install apps in Android settings.</string>
+    <string name="update_downloading">Downloading and checking the update…</string>
+    <string name="update_installing">Confirm the update in the Android installer.</string>
+    <string name="update_check_again">Check again</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_download_install">Download and install</string>
+    <string name="update_cancel_download">Cancel download</string>
+    <string name="update_close">Close</string>
+    <string name="update_interrupted">The previous installation was interrupted. Check for updates again.</string>
+    <string name="update_no_new_version">You have the latest version.</string>
+    <string name="update_check_failed">Could not check for updates. Check your connection and try again.</string>
+    <string name="update_permission_required">Allow DNS Shield to install apps and try again.</string>
+    <string name="update_permission_settings_failed">Could not open Android\'s app installation settings.</string>
+    <string name="update_installer_open_failed">Could not open the Android installer. Try again.</string>
+    <string name="update_installed">Update installed.</string>
+    <string name="update_install_cancelled">Installation was canceled. You can download and install it again.</string>
+    <string name="update_install_failed">Android could not install this update. Try again later.</string>
+    <string name="update_download_cancelled">Download canceled.</string>
+    <string name="update_download_failed">Could not download or check the update. Check your connection and try again.</string>
+    <string name="update_verify_failed">Could not verify or install the update. Check for updates again.</string>
+</resources>

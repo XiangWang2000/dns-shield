@@ -4,9 +4,11 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.BuildConfig
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -28,7 +30,7 @@ internal data class AppUpdateUiState(
     val autoCheck: Boolean,
     val phase: UpdatePhase = UpdatePhase.Idle,
     val available: AppUpdate? = null,
-    val message: String? = null
+    @StringRes val messageResId: Int? = null
 )
 
 internal class AppUpdateViewModel(
@@ -44,8 +46,8 @@ internal class AppUpdateViewModel(
     private val _state = MutableStateFlow(
         AppUpdateUiState(
             autoCheck = prefs.getBoolean(AUTO_CHECK, false),
-            message = if (prefs.getInt(INSTALL_STARTED_FROM_VERSION_CODE, -1) == BuildConfig.VERSION_CODE) {
-                "上次安裝更新已中斷，請重新檢查更新。"
+            messageResId = if (prefs.getInt(INSTALL_STARTED_FROM_VERSION_CODE, -1) == BuildConfig.VERSION_CODE) {
+                R.string.update_interrupted
             } else {
                 null
             }
@@ -78,20 +80,20 @@ internal class AppUpdateViewModel(
             putLong(LAST_CHECK, System.currentTimeMillis())
             remove(INSTALL_STARTED_FROM_VERSION_CODE)
         }
-        _state.update { it.copy(phase = UpdatePhase.Checking, available = null, message = null) }
+        _state.update { it.copy(phase = UpdatePhase.Checking, available = null, messageResId = null) }
         operation = viewModelScope.launch {
             try {
                 val update = releases.check(BuildConfig.VERSION_NAME)
                 if (update != null) {
                     showAvailable(update)
                 } else {
-                    _state.update { it.copy(phase = UpdatePhase.Idle, message = "目前沒有可用的更新。") }
+                    _state.update { it.copy(phase = UpdatePhase.Idle, messageResId = R.string.update_no_new_version) }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 Log.w(TAG, "Update check failed: " + error.javaClass.simpleName)
-                _state.update { it.copy(phase = UpdatePhase.Idle, message = "無法檢查更新，請確認網路連線後再試。") }
+                _state.update { it.copy(phase = UpdatePhase.Idle, messageResId = R.string.update_check_failed) }
             }
         }
     }
@@ -101,7 +103,7 @@ internal class AppUpdateViewModel(
         val update = current.available ?: return null
         if (operationRunning || current.phase != UpdatePhase.Available) return null
         if (!installer.canInstall()) {
-            _state.update { it.copy(phase = UpdatePhase.InstallPermission, message = null) }
+            _state.update { it.copy(phase = UpdatePhase.InstallPermission, messageResId = null) }
             return installer.permissionIntent()
         }
         downloadAndInstall(update)
@@ -115,18 +117,18 @@ internal class AppUpdateViewModel(
         if (installer.canInstall()) {
             downloadAndInstall(update)
         } else {
-            showAvailable(update, "請允許 DNS Shield 安裝應用程式，再試一次。")
+            showAvailable(update, R.string.update_permission_required)
         }
     }
 
     fun onInstallPermissionLaunchFailed() {
-        _state.value.available?.let { showAvailable(it, "無法開啟 Android 的安裝來源設定。") }
+        _state.value.available?.let { showAvailable(it, R.string.update_permission_settings_failed) }
     }
 
     fun takeInstallConfirmation(): Intent? = _confirmation.getAndUpdate { null }
 
     fun onInstallConfirmationLaunchFailed() {
-        _state.value.available?.let { showAvailable(it, "無法開啟 Android 安裝畫面，請再試一次。") }
+        _state.value.available?.let { showAvailable(it, R.string.update_installer_open_failed) }
         operation?.cancel()
     }
 
@@ -135,7 +137,7 @@ internal class AppUpdateViewModel(
     }
 
     private fun downloadAndInstall(update: AppUpdate) {
-        _state.update { it.copy(phase = UpdatePhase.Downloading, message = null) }
+        _state.update { it.copy(phase = UpdatePhase.Downloading, messageResId = null) }
         operation = viewModelScope.launch {
             var downloaded: File? = null
             try {
@@ -150,22 +152,22 @@ internal class AppUpdateViewModel(
                 }
                 when (installer.install(apk, update.versionName) { _confirmation.value = it }) {
                     InstallOutcome.Installed -> _state.update {
-                        it.copy(phase = UpdatePhase.Idle, available = null, message = "更新已安裝。")
+                        it.copy(phase = UpdatePhase.Idle, available = null, messageResId = R.string.update_installed)
                     }
-                    InstallOutcome.Cancelled -> showAvailable(update, "已取消安裝，可再次下載並安裝。")
-                    InstallOutcome.Failed -> showAvailable(update, "Android 無法安裝這個更新，請稍後再試。")
+                    InstallOutcome.Cancelled -> showAvailable(update, R.string.update_install_cancelled)
+                    InstallOutcome.Failed -> showAvailable(update, R.string.update_install_failed)
                 }
             } catch (error: CancellationException) {
-                if (_state.value.phase == UpdatePhase.Downloading) showAvailable(update, "已取消下載。")
+                if (_state.value.phase == UpdatePhase.Downloading) showAvailable(update, R.string.update_download_cancelled)
                 throw error
             } catch (error: Exception) {
                 Log.w(TAG, "Update failed: " + error.javaClass.simpleName)
-                val message = if (_state.value.phase == UpdatePhase.Downloading) {
-                    "無法下載或核對更新檔，請確認網路連線後再試。"
+                val messageResId = if (_state.value.phase == UpdatePhase.Downloading) {
+                    R.string.update_download_failed
                 } else {
-                    "無法驗證或安裝更新，請重新檢查新版。"
+                    R.string.update_verify_failed
                 }
-                showAvailable(update, message)
+                showAvailable(update, messageResId)
             } finally {
                 _confirmation.value = null
                 downloaded?.let { apk ->
@@ -178,8 +180,8 @@ internal class AppUpdateViewModel(
         }
     }
 
-    private fun showAvailable(update: AppUpdate, message: String? = null) {
-        _state.update { it.copy(phase = UpdatePhase.Available, available = update, message = message) }
+    private fun showAvailable(update: AppUpdate, @StringRes messageResId: Int? = null) {
+        _state.update { it.copy(phase = UpdatePhase.Available, available = update, messageResId = messageResId) }
     }
 
     private companion object {

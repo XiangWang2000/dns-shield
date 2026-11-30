@@ -12,7 +12,7 @@ DNS Shield 是在使用者 Android 裝置上執行的 DNS 防護工具。本專�
 - 選用 App 內設定的第三方解析器時，可選擇「允許未加密備援」或「僅加密」。新安裝的內建第三方解析器與新增的自訂解析器預設僅加密。升級會沿用已儲存的設定，從尚未提供加密選項的版本升級時，會沿用原有允許明文備援的行為。
 - 僅加密模式使用設定的 HTTPS DoH 端點。所有端點都無法使用時會回覆 SERVFAIL。若已允許未加密備援，App 可改用 UDP 或 TCP 向解析器查詢。
 - 使用者可以設定主要及備援 HTTPS DoH URL。自訂 hostname 以使用者輸入的 bootstrap IP 連線，不會用系統 DNS 解析該 hostname；HTTPS 仍使用平台預設的憑證鏈與 hostname 驗證。
-- DoH 只代表 DNS 查詢以 HTTPS 傳輸；DNS Shield 不在本機驗證 DNSSEC。
+- DoH 以 HTTPS 傳輸 DNS 查詢，DNSSEC 驗證由選用的上游解析器決定。進階連線診斷會顯示最近一次收到的上游回覆 AD 位元與傳輸方式。透過 DoH 收到 `AD=1` 時，畫面會標明是上游回報。明文 DNS 或從 Android 系統解析器取得的回覆會顯示旗標與來源。`AD=0` 表示該次回覆未宣告驗證。DNS Shield 不在本機驗證 DNSSEC。
 - 第三方解析器會依其各自的隱私政策處理收到的 DNS 查詢；DNS Shield 無法控制其保存或使用方式。
 
 DNS Shield 不會把一般網頁內容、訊息、影音或其他非 DNS 流量傳送至開發者伺服器。

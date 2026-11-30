@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.blocking.DomainNameNormalizer
 import io.github.xiangwang2000.dnsshield.blocking.DomainRuleAction
 import io.github.xiangwang2000.dnsshield.blocking.PublicSuffixResolverOwner
@@ -69,7 +70,8 @@ data class DnsShieldUiState(
     val networkConnectivity: UnderlyingNetworkConnectivity = UnderlyingNetworkConnectivity.UNKNOWN,
     val appLoadError: String? = null,
     val alwaysOnVpnEnabled: Boolean? = null,
-    val alwaysOnVpnReminderAcknowledged: Boolean = false
+    val alwaysOnVpnReminderAcknowledged: Boolean = false,
+    val blockingPauseUntilElapsedRealtimeMillis: Long? = null
 ) {
     val queryCount: Long get() = diagnostics.received
     val blockedAds: Long get() = diagnostics.blocked
@@ -143,7 +145,7 @@ object AppIconCache {
     }
 }
 
-class DnsVpnViewModel(application: Application) : AndroidViewModel(application) {
+class DnsVpnViewModel(private val application: Application) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getDatabase(application)
     private val dnsDao = db.dnsDao()
@@ -397,6 +399,8 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
             alwaysOnVpnEnabled = alwaysOnVpnEnabled,
             alwaysOnVpnReminderAcknowledged = reminderAcknowledged
         )
+    }.combine(DnsVpnService.blockingPauseUntilElapsedRealtimeFlow) { state, pauseUntil ->
+        state.copy(blockingPauseUntilElapsedRealtimeMillis = pauseUntil)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -422,7 +426,8 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
             networkConnectivity = _networkConnectivity.value,
             appLoadError = _appLoadError.value,
             alwaysOnVpnEnabled = _alwaysOnVpnEnabled.value,
-            alwaysOnVpnReminderAcknowledged = _alwaysOnVpnReminderAcknowledged.value
+            alwaysOnVpnReminderAcknowledged = _alwaysOnVpnReminderAcknowledged.value,
+            blockingPauseUntilElapsedRealtimeMillis = DnsVpnService.blockingPauseUntilElapsedRealtimeFlow.value
         )
     )
 
@@ -466,11 +471,11 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
             is UserDomainRuleValidation.Valid -> validation.rule
             is UserDomainRuleValidation.Invalid -> return@withContext DomainRuleSaveResult.ValidationError(
                 when (validation.reason) {
-                    UserDomainRuleValidation.Reason.INVALID_DOMAIN -> "請輸入有效的網域名稱。"
+                    UserDomainRuleValidation.Reason.INVALID_DOMAIN -> application.getString(R.string.rule_invalid_domain)
                     UserDomainRuleValidation.Reason.PUBLIC_SUFFIX_RESOLVER_UNAVAILABLE ->
-                        "目前無法驗證公共後綴，請稍後再試。"
+                        application.getString(R.string.rule_suffix_unavailable)
                     UserDomainRuleValidation.Reason.PUBLIC_SUFFIX_DOMAIN ->
-                        "公共後綴不能套用到所有子網域。"
+                        application.getString(R.string.rule_public_suffix_subdomains)
                 }
             )
         }
@@ -486,7 +491,7 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                     dnsDao.getUserDomainRule(rule.domain, rule.includeSubdomains)
                 )
             }
-            addLog("[網域規則] 已儲存 ${rule.domain}（${rule.action.name}）。")
+            addLog(application.getString(R.string.rule_saved_log, rule.domain, rule.action.name))
             requestDomainPolicyReloadIfRunning()
             DomainRuleSaveResult.Saved
         } catch (exception: CancellationException) {
@@ -494,7 +499,7 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
         } catch (exception: Exception) {
             Log.e("DnsVpnViewModel", "Failed to save user domain rule", exception)
             DomainRuleSaveResult.ValidationError(
-                "儲存規則失敗：${exception.localizedMessage ?: "資料庫錯誤"}"
+                application.getString(R.string.rule_save_error, exception.localizedMessage ?: application.getString(R.string.database_error))
             )
         }
     }
@@ -502,13 +507,13 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
     suspend fun deleteDomainRule(rule: UserDomainRuleEntity) = withContext(Dispatchers.IO) {
         try {
             dnsDao.deleteUserDomainRule(rule.domain, rule.includeSubdomains)
-            addLog("[網域規則] 已刪除 ${rule.domain}。")
+            addLog(application.getString(R.string.rule_deleted_log, rule.domain))
             requestDomainPolicyReloadIfRunning()
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
             Log.e("DnsVpnViewModel", "Failed to delete user domain rule", exception)
-            addLog("[網域規則] 刪除 ${rule.domain} 失敗：${exception.localizedMessage ?: "資料庫錯誤"}")
+            addLog(application.getString(R.string.rule_delete_error, rule.domain, exception.localizedMessage ?: application.getString(R.string.database_error)))
             throw exception
         }
     }
@@ -519,14 +524,14 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
             action = DomainRuleAction.ALLOW,
             includeSubdomains = false
         ) as? UserDomainRuleValidation.Valid
-            ?: throw IllegalArgumentException("攔截事件中的網域格式無效")
+            ?: throw IllegalArgumentException(application.getString(R.string.rule_blocked_event_invalid))
         val rule = UserDomainRuleEntity(
             domain = validated.rule.domain,
             action = DomainRuleAction.ALLOW.name,
             includeSubdomains = false
         )
         val previous = dnsDao.replaceUserDomainRule(rule)
-        addLog("[網域規則] 已為 ${rule.domain} 新增精確允許規則。")
+        addLog(application.getString(R.string.rule_allowed_log, rule.domain))
         requestDomainPolicyReloadIfRunning()
         DomainRuleUndoToken(
             domain = rule.domain,
@@ -544,7 +549,7 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
             previous = token.previous
         )
         if (restored) {
-            addLog("[網域規則] 已復原 ${token.domain} 的規則變更。")
+            addLog(application.getString(R.string.rule_undone_log, token.domain))
             requestDomainPolicyReloadIfRunning()
         }
         restored
@@ -559,7 +564,7 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
             getApplication<Application>().startService(intent)
         } catch (exception: Exception) {
             Log.e("DnsVpnViewModel", "Failed to request active domain policy reload", exception)
-            addLog("[網域規則] 新設定已儲存，VPN 規則同步失敗；請重新啟動防護服務。")
+            addLog(application.getString(R.string.rule_restart_required_log))
         }
     }
 
@@ -610,7 +615,7 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                 throw exception
             } catch (exception: Exception) {
                 Log.e("DnsVpnViewModel", "Failed to load installed apps", exception)
-                _appLoadError.value = "無法載入 App 清單，請再試一次。"
+                _appLoadError.value = application.getString(R.string.excluded_apps_load_error)
             } finally {
                 _isLoadingApps.value = false
             }
@@ -657,15 +662,15 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch(Dispatchers.IO) {
             if (shouldBypass) {
                 dnsDao.insertBypassedApp(BypassedApp(packageName, appName, isBypassed = true))
-                addLog("新增排除應用: $appName ($packageName)")
+                addLog(application.getString(R.string.excluded_app_added_log, appName, packageName))
             } else {
                 dnsDao.deleteBypassedAppByPackage(packageName)
-                addLog("將排除名單中移除: $appName")
+                addLog(application.getString(R.string.excluded_app_removed_log, appName))
             }
 
             // If VPN is running, warn that a restart will capture the new split tunnel
             if (_vpnLifecycleState.value == VpnLifecycleState.RUNNING) {
-                addLog("提示：排除規則已更新。請點擊「立即重啟」以套用新設定。")
+                addLog(application.getString(R.string.excluded_apps_restart_log))
             }
         }
     }
@@ -699,15 +704,15 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                     when (result.value) {
                         ResolverCommandApplyStatus.NOT_SAVED ->
                             showResolverCommandMessage(
-                                if (unsupportedSystemResolver.get()) "需要 Android 10 以上"
-                                else "找不到這組 DNS，請重新選擇。",
+                                if (unsupportedSystemResolver.get()) application.getString(R.string.resolver_system_android_required)
+                                else application.getString(R.string.resolver_missing),
                                 resolverNoticeCommand
                             )
                         ResolverCommandApplyStatus.SAVED_UNSYNCED -> {
-                            addLog(ResolverCommandFailureMessages.SELECT_SAVED_UNSYNCED)
+                            addLog(application.getString(R.string.resolver_select_saved_unsynced))
                             publishResolverNotice(
                                 resolverNoticeCommand,
-                                ResolverCommandFailureMessages.SELECT_SAVED_UNSYNCED
+                                application.getString(R.string.resolver_select_saved_unsynced)
                             )
                         }
                         ResolverCommandApplyStatus.APPLIED -> publishResolverNotice(resolverNoticeCommand, null)
@@ -718,9 +723,9 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                         "DNS selection command failed",
                         result.cause,
                         if (result.persisted) {
-                            ResolverCommandFailureMessages.SELECT_SAVED_UNSYNCED
+                            application.getString(R.string.resolver_select_saved_unsynced)
                         } else {
-                            ResolverCommandFailureMessages.SELECT_NOT_SAVED
+                            application.getString(R.string.resolver_select_not_saved)
                         },
                         resolverNoticeCommand
                     )
@@ -742,8 +747,8 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
 
         val resolverNoticeCommand = beginResolverCommandNotice()
         if (!allow && !DohEndpointConfiguration.hasUsableEncryptedEndpoint(server)) {
-            val message = DohEndpointConfiguration.STRICT_MODE_REQUIRES_ENDPOINT_ERROR
-            addLog("無法啟用僅加密模式：$message")
+            val message = application.getString(R.string.resolver_requires_encrypted_endpoint)
+            addLog(application.getString(R.string.resolver_strict_failed_log, message))
             publishResolverNotice(resolverNoticeCommand, message)
             Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
             return
@@ -800,21 +805,21 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                         ResolverCommandApplyStatus.APPLIED -> {
                             publishResolverNotice(resolverNoticeCommand, null)
                             addLog(
-                                if (allow) "DNS 傳輸政策已設為加密優先，可在 DoH 失敗時降級 UDP/53"
-                                else "DNS 傳輸政策已設為僅加密；DoH 無法使用時將回覆 SERVFAIL"
+                                if (allow) application.getString(R.string.resolver_fallback_enabled_log)
+                                else application.getString(R.string.resolver_fallback_disabled_log)
                             )
                         }
                         ResolverCommandApplyStatus.NOT_SAVED ->
                             showResolverCommandMessage(
-                                if (allow) ResolverCommandFailureMessages.FALLBACK_ALLOW_NOT_SAVED
-                                else ResolverCommandFailureMessages.FALLBACK_STRICT_NOT_SAVED,
+                                if (allow) application.getString(R.string.resolver_fallback_not_saved)
+                                else application.getString(R.string.resolver_strict_not_saved),
                                 resolverNoticeCommand
                             )
                         ResolverCommandApplyStatus.SAVED_UNSYNCED -> {
-                            addLog(ResolverCommandFailureMessages.FALLBACK_SAVED_UNSYNCED)
+                            addLog(application.getString(R.string.resolver_transport_saved_unsynced))
                             publishResolverNotice(
                                 resolverNoticeCommand,
-                                ResolverCommandFailureMessages.FALLBACK_SAVED_UNSYNCED
+                                application.getString(R.string.resolver_transport_saved_unsynced)
                             )
                         }
                     }
@@ -824,11 +829,11 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                         "DNS fallback policy command failed",
                         result.cause,
                         if (result.persisted) {
-                            if (allow) ResolverCommandFailureMessages.FALLBACK_ALLOW_SAVED_UNSYNCED
-                            else ResolverCommandFailureMessages.FALLBACK_STRICT_SAVED_UNSYNCED
+                            if (allow) application.getString(R.string.resolver_fallback_saved_unsynced)
+                            else application.getString(R.string.resolver_strict_saved_unsynced)
                         } else {
-                            if (allow) ResolverCommandFailureMessages.FALLBACK_ALLOW_NOT_SAVED
-                            else ResolverCommandFailureMessages.FALLBACK_STRICT_NOT_SAVED
+                            if (allow) application.getString(R.string.resolver_fallback_not_saved)
+                            else application.getString(R.string.resolver_strict_not_saved)
                         },
                         resolverNoticeCommand
                     )
@@ -858,13 +863,13 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
             val trimmedSecondaryBootstrap = secondaryDohBootstrapIps?.trim().orEmpty()
 
             if (trimmedName.isEmpty()) {
-                return@withContext "請輸入伺服器名稱。"
+                return@withContext application.getString(R.string.resolver_name_required)
             }
             if (trimmedPrimary == null) {
-                return@withContext "主要 DNS 請輸入有效的 IPv4 或 IPv6 位址。"
+                return@withContext application.getString(R.string.resolver_primary_ip_invalid)
             }
             if (enteredSecondary != null && trimmedSec == null) {
-                return@withContext "備援 DNS 請輸入有效的 IPv4 或 IPv6 位址。"
+                return@withContext application.getString(R.string.resolver_secondary_ip_invalid)
             }
 
             val dohError = sequenceOf(
@@ -880,7 +885,7 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                 )
             ).filterNotNull().firstOrNull()
             if (dohError != null) {
-                return@withContext dohError
+                return@withContext application.getString(dohError)
             }
             if (!allowPlaintextFallback && !DohEndpointConfiguration.hasUsableEncryptedEndpoint(
                     trimmedPrimary,
@@ -891,12 +896,12 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                     trimmedSecondaryBootstrap
                 )
             ) {
-                return@withContext DohEndpointConfiguration.STRICT_MODE_REQUIRES_ENDPOINT_ERROR
+                return@withContext application.getString(R.string.resolver_requires_encrypted_endpoint)
             }
 
             val currentServers = dnsDao.getDnsServersList()
             if (currentServers.any { it.name.equals(trimmedName, ignoreCase = true) }) {
-                return@withContext "DNS 伺服器名稱「$trimmedName」已存在"
+                return@withContext application.getString(R.string.resolver_duplicate_name, trimmedName)
             }
             fun canonicalOrOriginalIp(value: String?): String? {
                 val normalized = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
@@ -907,10 +912,10 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                         canonicalOrOriginalIp(it.secondaryIp) == trimmedSec
                 }
             ) {
-                return@withContext "相同的主要與次要 IP 組合已存在於其他伺服器中"
+                return@withContext application.getString(R.string.resolver_duplicate_addresses)
             }
             if (currentServers.any { canonicalOrOriginalIp(it.primaryIp) == trimmedPrimary }) {
-                return@withContext "DNS 主要 IP「$trimmedPrimary」已存在"
+                return@withContext application.getString(R.string.resolver_duplicate_primary_ip, trimmedPrimary)
             }
 
             val newDns = DnsServer(
@@ -933,13 +938,13 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
             )
             try {
                 dnsDao.insertDnsServer(newDns)
-                addLog("新增自訂 DNS：${newDns.name} (${newDns.primaryIp})")
+                addLog(application.getString(R.string.resolver_custom_added_log, newDns.name, newDns.primaryIp))
                 null
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
                 Log.e("DnsVpnViewModel", "Failed to add custom DNS server", exception)
-                "新增 DNS 伺服器失敗，請稍後再試。"
+                application.getString(R.string.resolver_add_failed)
             }
         }
     }
@@ -966,23 +971,23 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                 is ResolverCommandResult.Completed -> {
                     when (result.value) {
                         ResolverCommandApplyStatus.NOT_SAVED -> {
-                            addLog("無法刪除 DNS：至少需要保留一組 DNS Server")
+                            addLog(application.getString(R.string.resolver_delete_last_log))
                             showResolverCommandToast(
                                 resolverNoticeCommand,
-                                "不可刪除！至少需要保留一組 DNS 伺服器",
+                                application.getString(R.string.resolver_delete_last),
                                 Toast.LENGTH_SHORT
                             )
                         }
                         ResolverCommandApplyStatus.SAVED_UNSYNCED -> {
-                            addLog(ResolverCommandFailureMessages.DELETE_SAVED_UNSYNCED)
+                            addLog(application.getString(R.string.resolver_delete_saved_unsynced))
                             publishResolverNotice(
                                 resolverNoticeCommand,
-                                ResolverCommandFailureMessages.DELETE_SAVED_UNSYNCED
+                                application.getString(R.string.resolver_delete_saved_unsynced)
                             )
                         }
                         ResolverCommandApplyStatus.APPLIED -> {
                             publishResolverNotice(resolverNoticeCommand, null)
-                            addLog("刪除 DNS 設定：" + server.name)
+                            addLog(application.getString(R.string.resolver_deleted_log, server.name))
                         }
                     }
                 }
@@ -991,9 +996,9 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                         "DNS deletion command failed",
                         result.cause,
                         if (result.persisted) {
-                            ResolverCommandFailureMessages.DELETE_SAVED_UNSYNCED
+                            application.getString(R.string.resolver_delete_saved_unsynced)
                         } else {
-                            ResolverCommandFailureMessages.DELETE_NOT_SAVED
+                            application.getString(R.string.resolver_delete_not_saved)
                         },
                         resolverNoticeCommand
                     )
@@ -1008,6 +1013,10 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun toggleBlockingPause() {
+        DnsVpnService.requestToggleBlockingPause()
+    }
+
     fun toggleVpn(context: Context) {
         requestVpnAction(context, _vpnLifecycleState.value.toggleAction())
     }
@@ -1017,7 +1026,7 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
             when (requestedAction) {
                 VpnToggleAction.NONE -> return
                 VpnToggleAction.STOP -> {
-                    addLog("[安全防護] 已送出關閉防護服務的要求…")
+                    addLog(application.getString(R.string.vpn_stop_requested_log))
                     val intent = Intent(context, DnsVpnService::class.java).apply {
                         action = DnsVpnService.ACTION_STOP
                     }
@@ -1032,7 +1041,7 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
             }
         } catch (e: Exception) {
             Log.e("DnsVpnViewModel", "Failed to start/stop VPN service", e)
-            addLog("無法啟動/關閉安全偵測服務：${e.localizedMessage}")
+            addLog(application.getString(R.string.vpn_toggle_failed_log, e.localizedMessage.orEmpty()))
         }
     }
 
@@ -1046,7 +1055,7 @@ class DnsVpnViewModel(application: Application) : AndroidViewModel(application) 
                 ContextCompat.startForegroundService(context, restartIntent)
             } catch (e: Exception) {
                 Log.e("DnsVpnViewModel", "Failed to restart VPN", e)
-                addLog("無法重新啟動防護服務：${e.message}")
+                addLog(application.getString(R.string.vpn_restart_failed_log, e.message.orEmpty()))
             }
         }
     }

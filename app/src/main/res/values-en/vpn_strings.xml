@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vpn_notification_title">DNS Shield VPN</string>
+    <string name="vpn_notification_stop">Stop service</string>
+    <string name="vpn_channel_description">Shows when the DNS VPN is running.</string>
+    <string name="vpn_cache_cleared">🧹 [Memory] Cleared the DNS response cache.</string>
+    <string name="vpn_system_android_required">System DNS requires Android 10 or later. Choose another resolver.</string>
+    <string name="vpn_rejected_rules">[Domain rules] Rules skipped because they are invalid or could not be checked against the Public Suffix List: %1$d.</string>
+    <string name="vpn_policy_reload_failed">[Blocking rules] Could not reload the rules. Keeping the current rules: %1$s</string>
+    <string name="vpn_network_monitor_failed">[Network] Could not monitor network changes. DNS settings are unchanged.</string>
+    <string name="vpn_network_cache_reset">The network changed. The DNS cache was cleared, old queries canceled, and DoH backoff reset.</string>
+    <string name="vpn_network_resolver_retained">" The selected DNS resolver (%1$s) is unchanged."</string>
+    <string name="vpn_network_offline">[Network] No network is available. DNS lookups may fail. %1$s%2$s</string>
+    <string name="vpn_network_confirming">[Network] Checking the selected non-VPN network. %1$s%2$s</string>
+    <string name="vpn_network_connecting">[Network] Connecting or checking connectivity. %1$s%2$s</string>
+    <string name="vpn_network_portal">[Network] Sign in to the Wi-Fi or current network. %1$s%2$s</string>
+    <string name="vpn_network_recovery_duration">"Recovery took %1$d ms. "</string>
+    <string name="vpn_network_failures_during_recovery">"%1$sDNS lookups that failed during recovery: %2$d. "</string>
+    <string name="vpn_network_recovered">[Network recovery] The non-VPN network is ready (generation %1$d). %2$s%3$s%4$s</string>
+    <string name="vpn_network_online">[Network] Online. %1$s</string>
+    <string name="vpn_resolver_applied">[DNS settings] Applied the new resolver: %1$s</string>
+    <string name="vpn_active_resolver_missing">[DNS settings] Could not find the active resolver.</string>
+    <string name="vpn_ipv6_address_conflict">The virtual IPv6 DNS address conflicts with this network. Switch networks and restart protection.</string>
+    <string name="vpn_protection_error_log">[Protection error] %1$s</string>
+    <string name="vpn_protection_started_log">[Protection] The DNS VPN is connected.</string>
+    <string name="vpn_admission_overloaded">✗ DNS request limit reached [ID=%1$s]. Returned SERVFAIL.</string>
+    <string name="vpn_cached_answer">⚡ [Cache hit] [ID=%1$s] %2$s (bytes: %3$d)</string>
+    <string name="vpn_query_blocked">🛡️ [Blocked] %1$s → NXDOMAIN</string>
+    <string name="vpn_query_answered">✓ Resolved [ID=%1$s] %2$s (bytes: %3$d)</string>
+    <string name="vpn_query_failed">✗ Lookup failed [ID=%1$s] %2$s. The resolver timed out, was overloaded, or did not reply.</string>
+    <string name="vpn_log_doh">🌐 [DoH] [ID=%1$s] Resolved %2$s over HTTPS.</string>
+    <string name="vpn_log_udp_plaintext">🌐 [Unencrypted DNS] [ID=%1$s] Resolved %2$s over UDP/53.</string>
+    <string name="vpn_log_udp_fallback">⚠️ [DNS fallback] [ID=%1$s] DoH did not return a usable reply. Resolved %2$s over UDP/53.</string>
+    <string name="vpn_log_tcp_plaintext">⚠️ [Unencrypted DNS] [ID=%1$s] Resolved %2$s over TCP/53.</string>
+    <string name="vpn_log_system_dns">🌐 [System DNS] [ID=%1$s] Resolved %2$s through Android.</string>
+    <string name="vpn_transport_doh">Encrypted DoH</string>
+    <string name="vpn_transport_udp">Unencrypted UDP/53</string>
+    <string name="vpn_transport_tcp">Unencrypted TCP/53</string>
+    <string name="vpn_transport_summary">📋 [DNS transport] Background unencrypted lookups and transport or resolver changes grouped since the last notice: %1$d. Resolver #%2$d: %3$s.</string>
+    <string name="vpn_notification_stopped">DNS Shield protection is off</string>
+    <string name="vpn_notification_starting">DNS Shield is starting…</string>
+    <string name="vpn_notification_paused">DNS Shield filtering is paused</string>
+    <string name="vpn_notification_running">DNS Shield protection is on</string>
+    <string name="vpn_notification_offline">DNS Shield is on. The network is offline.</string>
+    <string name="vpn_notification_confirming">DNS Shield is on. Checking the selected network.</string>
+    <string name="vpn_notification_connecting">DNS Shield is on. Checking connectivity.</string>
+    <string name="vpn_notification_portal">DNS Shield is on. The network requires sign-in.</string>
+    <string name="vpn_notification_stopping">DNS Shield is stopping…</string>
+    <string name="vpn_notification_failed">DNS Shield protection failed</string>
+    <string name="vpn_restarting_log">[Protection] Restarting the DNS VPN to apply the new exclusions.</string>
+    <string name="vpn_stopping_log">Stopping the DNS VPN and releasing resources…</string>
+</resources>

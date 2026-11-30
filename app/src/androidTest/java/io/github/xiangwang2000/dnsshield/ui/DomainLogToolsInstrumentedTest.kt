@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.MainActivity
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.service.DnsDecision
 import io.github.xiangwang2000.dnsshield.service.DnsDecisionEvent
 import io.github.xiangwang2000.dnsshield.service.DnsDecisionReason
@@ -39,6 +40,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DomainLogToolsInstrumentedTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private fun localizedString(resourceId: Int): String = instrumentation.targetContext.getString(resourceId)
     private var activity: MainActivity? = null
 
     @After
@@ -53,8 +55,8 @@ class DomainLogToolsInstrumentedTest {
         val clipboard = clipboardManager()
         val originalClip = clipboard.primaryClip
         try {
-            assertTrue(hasText("目前沒有近期網域判斷"))
-            assertTrue(hasText("網域被封鎖，或符合自訂允許規則時，結果會顯示在這裡。"))
+            assertTrue(hasText(localizedString(R.string.management_no_recent_domain_decisions)))
+            assertTrue(hasText(localizedString(R.string.management_no_recent_domain_decisions_description)))
             capture("domain-no-events.png")
 
             val events = listOf(
@@ -86,8 +88,8 @@ class DomainLogToolsInstrumentedTest {
 
             setText("domain_log_search", "missing")
             hideKeyboardIfOpen()
-            waitUntil { hasText("找不到符合條件的網域") }
-            assertFalse("A non-empty event list with no matches has its own state", hasText("目前沒有近期網域判斷"))
+            waitUntil { hasText(localizedString(R.string.management_no_matching_domain_decisions)) }
+            assertFalse("A non-empty event list with no matches has its own state", hasText(localizedString(R.string.management_no_recent_domain_decisions)))
 
             click("clear_domain_search")
             hideKeyboardIfOpen()

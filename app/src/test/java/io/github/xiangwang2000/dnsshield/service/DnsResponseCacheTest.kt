@@ -83,6 +83,46 @@ class DnsResponseCacheTest {
     }
 
     @Test
+    fun authenticatedDataSurvivesTransactionIdRestoreAndCacheTtlRewrite() {
+        val queryBytes = DnsTestMessages.query(transactionId = 0x2013)
+        val query = parsedQuery(queryBytes)
+        val upstreamQueryBytes = queryBytes.copyOf().apply {
+            this[0] = 0x67
+            this[1] = 0x89.toByte()
+        }
+        val upstreamResponse = DnsTestMessages.responseWithRecords(
+            upstreamQueryBytes,
+            flags = 0x81A0,
+            answers = listOf(
+                DnsTestResourceRecord(
+                    type = 1,
+                    ttl = 30,
+                    data = byteArrayOf(192.toByte(), 0, 2, 83)
+                )
+            )
+        )
+
+        val restored = assertNotNull(finishPlaintextDnsResponse(
+            response = upstreamResponse,
+            query = query,
+            sentQuery = upstreamQueryBytes,
+            hasSig0 = false,
+            requireSig0Response = false,
+            retryRequired = { error("A SIG(0) retry was not expected") }
+        ))
+        assertEquals(0x2013, readUnsignedShort(restored, 0))
+        assertTrue((restored[3].toInt() and 0x20) != 0)
+
+        var monotonicMillis = 10_000L
+        val entry = assertNotNull(DnsResponseCacheEntry.create(restored, query) { monotonicMillis })
+        monotonicMillis += 1_000L
+        val cached = assertNotNull(entry.responseAtCurrentTime())
+
+        assertTrue((cached[3].toInt() and 0x20) != 0)
+        assertEquals(29L, onlyRecord(cached).ttl)
+    }
+
+    @Test
     fun expiresTtlThreeHundredAtItsBoundaryAndCapsLongerResidency() {
         val queryBytes = DnsTestMessages.query(transactionId = 0x2013)
         val query = parsedQuery(queryBytes)

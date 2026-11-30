@@ -1,3 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DNS Shield</string>
+    <string name="quick_settings_tile_label">DNS Shield</string>
+    <string name="quick_settings_tile_running_title">DNS 攔截中</string>
+    <string name="quick_settings_tile_running_subtitle">暫停 5 分鐘</string>
+    <string name="quick_settings_tile_running_description">DNS Shield 攔截已開啟。點擊暫停 5 分鐘。</string>
+    <string name="quick_settings_tile_paused_title">DNS 已暫停</string>
+    <string name="quick_settings_tile_paused_subtitle">立即恢復攔截</string>
+    <string name="quick_settings_tile_paused_description">DNS Shield 已暫停攔截。點擊立即恢復。</string>
+    <string name="quick_settings_tile_off_title">DNS 防護</string>
+    <string name="quick_settings_tile_off_subtitle">開啟 App</string>
+    <string name="quick_settings_tile_off_description">DNS Shield 防護已關閉。點擊開啟 App。</string>
+    <string name="quick_settings_tile_starting_title">DNS 啟動中</string>
+    <string name="quick_settings_tile_starting_description">DNS Shield 正在啟動，請稍候。</string>
+    <string name="quick_settings_tile_stopping_title">DNS 停止中</string>
+    <string name="quick_settings_tile_stopping_description">DNS Shield 正在停止，請稍候。</string>
+    <string name="quick_settings_tile_transition_subtitle">請稍候</string>
+    <string name="resolver_system_dns">系統 DNS</string>
 </resources>

@@ -1,13 +1,17 @@
 package io.github.xiangwang2000.dnsshield.service
 
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.BuildConfig
 
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -22,6 +26,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import io.github.xiangwang2000.dnsshield.MainActivity
 import io.github.xiangwang2000.dnsshield.blocking.DomainPolicyAssembly
 import io.github.xiangwang2000.dnsshield.blocking.DomainPolicyCacheKey
@@ -86,12 +91,12 @@ class DnsVpnService : VpnService() {
 
             return NotificationCompat.Builder(context, VPN_NOTIFICATION_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_lock_lock) // Standard lock icon
-                .setContentTitle("DNS Shield VPN")
+                .setContentTitle(context.getString(R.string.vpn_notification_title))
                 .setContentText(content)
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setContentIntent(mainPendingIntent)
-                .addAction(android.R.drawable.ic_media_pause, "停止服務", stopPendingIntent)
+                .addAction(android.R.drawable.ic_media_pause, context.getString(R.string.vpn_notification_stop), stopPendingIntent)
                 .build()
         }
 
@@ -99,10 +104,10 @@ class DnsVpnService : VpnService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     VPN_NOTIFICATION_CHANNEL_ID,
-                    "DNS Shield ",
+                    context.getString(R.string.app_name),
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "通知使用者 DNS VPN 正在運作中"
+                    description = context.getString(R.string.vpn_channel_description)
                 }
                 val manager = context.getSystemService(NotificationManager::class.java)
                 manager?.createNotificationChannel(channel)
@@ -119,9 +124,14 @@ class DnsVpnService : VpnService() {
 
         // Publish one lifecycle state for the UI and service notification.
         val lifecycleStateFlow = MutableStateFlow(VpnLifecycleState.STOPPED)
+        private val _blockingPauseUntilElapsedRealtimeFlow = MutableStateFlow<Long?>(null)
+        internal val blockingPauseUntilElapsedRealtimeFlow = _blockingPauseUntilElapsedRealtimeFlow.asStateFlow()
         private val _alwaysOnVpnEnabledFlow = MutableStateFlow<Boolean?>(null)
         internal val alwaysOnVpnEnabledFlow = _alwaysOnVpnEnabledFlow.asStateFlow()
         @Volatile private var activeService: WeakReference<DnsVpnService>? = null
+
+        internal fun requestToggleBlockingPause(): Boolean =
+            activeService?.get()?.toggleBlockingPause() == true
 
         internal fun refreshAlwaysOnVpnStatus() {
             val service = activeService?.get()
@@ -310,10 +320,10 @@ class DnsVpnService : VpnService() {
             return response
         }
 
-        fun clearMemoryCache() {
+        private fun clearMemoryCache(context: Context) {
             synchronized(dnsCache) { dnsCache.evictAll() }
             blockDecisionCache.evictAll()
-            addLog("🧹 [記憶體釋放] 已清空 DNS LruCache 解析快取")
+            addLog(context.getString(R.string.vpn_cache_cleared))
         }
 
         fun setUiForeground(isForeground: Boolean) = DnsLogRuntime.setUiForeground(isForeground)
@@ -496,6 +506,15 @@ class DnsVpnService : VpnService() {
     }
 
     @Volatile private var isVpnRunning = false
+    // Both pause fields are guarded by dnsStateLock.
+    private var blockingPause: DnsBlockingPause? = null
+    private var blockingPauseExpiryJob: Job? = null
+    private val pauseWakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (blockingPauseUntilElapsedRealtimeFlow.value == null) return
+            synchronized(dnsStateLock) { currentDomainPolicyLocked() }
+        }
+    }
 
     private var upstreamDnsServer = DnsServer(
         name = "Google DNS",
@@ -512,7 +531,7 @@ class DnsVpnService : VpnService() {
         udpPort: Int = testHooks.upstreamOverride(this@DnsVpnService)?.second ?: BuildConfig.DNS_UPSTREAM_PORT
     ) {
         check(server.resolverMode != DnsResolverMode.SYSTEM || Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            "系統 DNS 需要 Android 10 以上，請選擇其他 DNS。"
+            getString(R.string.vpn_system_android_required)
         }
         val endpoints = DohEndpointConfiguration.endpoints(server)
         val udpEndpoints = udpEndpoints(server, udpPort)
@@ -596,7 +615,7 @@ class DnsVpnService : VpnService() {
                 // Notify after publication so waiting queries observe the new policy identity.
                 synchronized(dnsStateLock) { networkReadiness.signalChange() }
                 if (rejectedRuleCount > 0) {
-                    addLog("[網域規則] 有 $rejectedRuleCount 條無效或無法通過 PSL 驗證的規則未套用。")
+                    addLog(getString(R.string.vpn_rejected_rules, rejectedRuleCount))
                 }
                 rulePolicyStatusFlow.value = assembly.displayStatus.copy(
                     publicSuffixStatus = if (assembly.displayStatus.source == RuleBlocklistSource.BUILT_IN) {
@@ -618,11 +637,11 @@ class DnsVpnService : VpnService() {
             withContext(Dispatchers.Main.immediate) {
                 rulePolicyStatusFlow.value = rulePolicyStatusFlow.value.copy(reloadError = reason)
             }
-            addLog("[攔截規則] 重新載入失敗，保留目前規則：$reason")
+            addLog(getString(R.string.vpn_policy_reload_failed, reason))
             return
         }
 
-        addLog(DomainPolicyDiagnostics.message(rulePolicyStatusFlow.value))
+        addLog(DomainPolicyDiagnostics.details(rulePolicyStatusFlow.value).joinToString(" · ") { it.resolve(resources) })
     }
 
     private fun clearDnsStateLocked() {
@@ -634,6 +653,58 @@ class DnsVpnService : VpnService() {
         synchronized(dnsCache) { dnsCache.evictAll() }
     }
 
+    private fun toggleBlockingPause(): Boolean = synchronized(dnsStateLock) {
+        if (activeService?.get() !== this || lifecycleStateFlow.value != VpnLifecycleState.RUNNING) return false
+        val now = SystemClock.elapsedRealtime()
+        setBlockingPauseLocked(
+            if (blockingPause?.isActiveAt(now) == true) null else DnsBlockingPause(now)
+        )
+        true
+    }
+
+    private fun setBlockingPauseLocked(pause: DnsBlockingPause?) {
+        if (blockingPause === pause) return
+        blockingPause = pause
+        blockingPauseExpiryJob?.cancel()
+        blockingPauseExpiryJob = pause?.let { session ->
+            serviceScope.launch {
+                var remaining = session.untilElapsedRealtimeMillis - SystemClock.elapsedRealtime()
+                while (remaining > 0) {
+                    delay(remaining)
+                    remaining = session.untilElapsedRealtimeMillis - SystemClock.elapsedRealtime()
+                }
+                synchronized(dnsStateLock) {
+                    if (blockingPause === session) setBlockingPauseLocked(null)
+                }
+            }
+        }
+        _blockingPauseUntilElapsedRealtimeFlow.value = pause?.untilElapsedRealtimeMillis
+        networkReadiness.signalChange()
+        serviceScope.launch(Dispatchers.Main) {
+            refreshRunningNotification()
+        }
+    }
+
+    private fun refreshRunningNotification() {
+        if (activeService?.get() !== this || lifecycleStateFlow.value != VpnLifecycleState.RUNNING) return
+        runCatching {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.notify(NOTIFICATION_ID, createNotification(notificationText(VpnLifecycleState.RUNNING)))
+        }.onFailure { exception ->
+            Log.w(TAG, "Unable to refresh protection notification", exception)
+        }
+    }
+
+    private fun currentDomainPolicyLocked(): DomainPolicyAssembly {
+        val pause = blockingPause
+        if (pause != null) {
+            if (pause.isActiveAt(SystemClock.elapsedRealtime())) return pause.policy
+            // A sleeping device may deliver the timer late. The next query still uses the current policy.
+            setBlockingPauseLocked(null)
+        }
+        return domainPolicy.snapshot()
+    }
+
     private fun snapshotDnsState(): DnsStateSnapshot = synchronized(dnsStateLock) {
         DnsStateSnapshot(
             server = upstreamDnsServer,
@@ -643,7 +714,7 @@ class DnsVpnService : VpnService() {
             resolverGeneration = resolverGeneration,
             underlyingNetworkGeneration = underlyingNetworkGeneration,
             systemDnsNetwork = systemDnsNetwork,
-            policyAssembly = domainPolicy.snapshot()
+            policyAssembly = currentDomainPolicyLocked()
         )
     }
 
@@ -654,7 +725,7 @@ class DnsVpnService : VpnService() {
     private fun isCurrentDnsStateLocked(state: DnsStateSnapshot): Boolean {
         return resolverGeneration == state.resolverGeneration &&
             underlyingNetworkGeneration == state.underlyingNetworkGeneration &&
-            domainPolicy.snapshot() === state.policyAssembly
+            currentDomainPolicyLocked() === state.policyAssembly
     }
 
     // A startup snapshot is needed before the network callbacks are registered (min API 24).
@@ -696,7 +767,7 @@ class DnsVpnService : VpnService() {
     private fun registerUnderlyingNetworkCallback(startupValidatedNetworkId: Long?): Deferred<Unit>? {
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (manager == null) {
-            addLog("[網路狀態] 無法監看網路變更；DNS 伺服器設定維持不變。")
+            addLog(getString(R.string.vpn_network_monitor_failed))
             return null
         }
 
@@ -863,7 +934,7 @@ class DnsVpnService : VpnService() {
         } catch (exception: Exception) {
             unregisterUnderlyingNetworkCallback()
             Log.w(TAG, "Unable to register the underlying network callback", exception)
-            addLog("[網路狀態] 無法監看網路變更；DNS 伺服器設定維持不變。")
+            addLog(getString(R.string.vpn_network_monitor_failed))
             return null
         }
         return registration.startupNetworkReady
@@ -1056,29 +1127,29 @@ class DnsVpnService : VpnService() {
     ): String {
         val primary = synchronized(dnsStateLock) { upstreamDnsServer.primaryIp }
         val recovery = if (dnsStateFenced) {
-            "網路狀態已更新，DNS 快取已清除、舊狀態查詢已取消並重設 DoH 退避。"
+            getString(R.string.vpn_network_cache_reset)
         } else {
             ""
         }
-        val retainedResolver = "目前選用的 DNS $primary 維持不變。"
+        val retainedResolver = getString(R.string.vpn_network_resolver_retained, primary.ifBlank { getString(R.string.resolver_system_dns) })
         return when (state.connectivity) {
             UnderlyingNetworkConnectivity.OFFLINE ->
-                "[網路狀態] 目前沒有可用網路，DNS 查詢會暫時失敗。$recovery$retainedResolver"
+                getString(R.string.vpn_network_offline, recovery, retainedResolver)
             UnderlyingNetworkConnectivity.UNKNOWN ->
-                "[網路狀態] 正在確認目前選用的非 VPN 網路；暫不判定離線或連線正常。$recovery$retainedResolver"
+                getString(R.string.vpn_network_confirming, recovery, retainedResolver)
             UnderlyingNetworkConnectivity.CONNECTING ->
-                "[網路狀態] 網路正在連線或檢查可用性。$recovery$retainedResolver"
+                getString(R.string.vpn_network_connecting, recovery, retainedResolver)
             UnderlyingNetworkConnectivity.CAPTIVE_PORTAL ->
-                "[網路狀態] 偵測到需要登入的網路入口，請先完成 Wi-Fi 或網路登入。$recovery$retainedResolver"
+                getString(R.string.vpn_network_portal, recovery, retainedResolver)
             UnderlyingNetworkConnectivity.ONLINE ->
                 if (recoveryMeasurement != null) {
                     val measurement = recoveryMeasurement.let { result ->
-                        val duration = result.durationMillis?.let { "恢復耗時 ${it} ms，" } ?: ""
-                        "${duration}恢復期間失敗的 DNS 查詢有 ${result.failedQueryCount} 筆。"
+                        val duration = result.durationMillis?.let { getString(R.string.vpn_network_recovery_duration, it) } ?: ""
+                        getString(R.string.vpn_network_failures_during_recovery, duration, result.failedQueryCount)
                     }
-                    "[網路恢復] 非 VPN 網路已就緒（generation $generation）。$measurement$recovery$retainedResolver"
+                    getString(R.string.vpn_network_recovered, generation, measurement, recovery, retainedResolver)
                 } else {
-                    "[網路狀態] 網路連線正常。$retainedResolver"
+                    getString(R.string.vpn_network_online, retainedResolver)
                 }
         }
     }
@@ -1141,6 +1212,12 @@ class DnsVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         activeService = WeakReference(this)
+        ContextCompat.registerReceiver(
+            this,
+            pauseWakeReceiver,
+            IntentFilter(Intent.ACTION_SCREEN_ON),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         createNotificationChannel()
         serviceScope.launch(Dispatchers.Main.immediate) {
             for (command in lifecycleCommands) {
@@ -1196,11 +1273,11 @@ class DnsVpnService : VpnService() {
                                         if (upstreamDnsServer != server) updateResolverState(server)
                                         val label = resolverDisplayName(server)
                                         activeDnsFlow.value = label
-                                        addLog("[DNS 變更同步] 已即時套用新 DNS 設定：$label")
+                                        addLog(getString(R.string.vpn_resolver_applied, label))
                                     }
                                 )
                                 if (applied == false) {
-                                    addLog("[DNS 變更同步] 找不到目前啟用的 DNS 設定")
+                                    addLog(getString(R.string.vpn_active_resolver_missing))
                                 }
                             } catch (exception: CancellationException) {
                                 throw exception
@@ -1220,7 +1297,7 @@ class DnsVpnService : VpnService() {
                             }
                             if (current && hasUnderlyingIpv6AddressConflict()) {
                                 stopVpn(VpnLifecycleState.FAILED)
-                                addLog("[防護異常] 虛擬 IPv6 DNS 位址與目前網路衝突，請切換網路後重新啟動防護。")
+                                addLog(getString(R.string.vpn_protection_error_log, getString(R.string.vpn_ipv6_address_conflict)))
                             }
                         }
                     }
@@ -1341,6 +1418,7 @@ class DnsVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(pauseWakeReceiver)
         if (activeService?.get() === this) {
             activeService = null
             refreshAlwaysOnVpnStatus()
@@ -1405,16 +1483,25 @@ class DnsVpnService : VpnService() {
         return persisted
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        synchronized(dnsStateLock) {
+            if (activeService?.get() !== this || lifecycleStateFlow.value != VpnLifecycleState.RUNNING) return
+            activeDnsFlow.value = resolverDisplayName(upstreamDnsServer)
+        }
+        refreshRunningNotification()
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= MEMORY_TRIM_CLEAR_CACHE_LEVEL) {
-            clearMemoryCache()
+            clearMemoryCache(this)
         }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        clearMemoryCache()
+        clearMemoryCache(this)
     }
 
     private suspend fun startVpn(requestGeneration: Long) {
@@ -1487,7 +1574,7 @@ class DnsVpnService : VpnService() {
             }
 
             check(!hasUnderlyingIpv6AddressConflict()) {
-                "虛擬 IPv6 DNS 位址與目前網路衝突，請切換網路後重新啟動防護。"
+                getString(R.string.vpn_ipv6_address_conflict)
             }
             // Keep establish() on the service dispatcher so destruction cannot race descriptor ownership.
             val builder = Builder()
@@ -1567,7 +1654,7 @@ class DnsVpnService : VpnService() {
             _appliedBypassedAppPackageNamesFlow.value = appliedBypassedAppPackageNames.toSet()
             updateLifecycleState(VpnLifecycleState.RUNNING)
             val startupNetworkReady = registerUnderlyingNetworkCallback(startupValidatedNetworkId)
-            addLog("[防護成功] 安全 DNS 防護已成功啟動並建立通道。")
+            addLog(getString(R.string.vpn_protection_started_log))
 
             val activeNotification = createNotification(notificationText(VpnLifecycleState.RUNNING))
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
@@ -1799,7 +1886,7 @@ class DnsVpnService : VpnService() {
                     synchronized(dnsStateLock) {
                         when {
                             resolverGeneration != dnsState.resolverGeneration ||
-                                domainPolicy.snapshot() !== dnsState.policyAssembly ->
+                                currentDomainPolicyLocked() !== dnsState.policyAssembly ->
                                 DnsNetworkReadiness.State.STALE
                             systemDnsNetwork == null || underlyingNetworkChangePending ->
                                 DnsNetworkReadiness.State.WAITING
@@ -1905,7 +1992,7 @@ class DnsVpnService : VpnService() {
         failDnsQuery(packet, responseWriter, request)
         if (DnsLogRuntime.isUiForeground || backgroundFailureLogLimiter.tryAcquire()) {
             DnsLogRuntime.addDnsQueryLog(important = true) {
-                "✗ 有界請求容量已滿 [ID=${DnsLogFormatting.transactionId(packet.payload)}]，已立即回覆 SERVFAIL"
+                getString(R.string.vpn_admission_overloaded, DnsLogFormatting.transactionId(packet.payload))
             }
         }
     }
@@ -1936,7 +2023,7 @@ class DnsVpnService : VpnService() {
             DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.RESOLVED)
             recordUserAllowedDomain(domain, dnsState)
             DnsLogRuntime.addDnsQueryLog {
-                "⚡ [快取解析] [ID=${DnsLogFormatting.transactionId(dnsPacket.payload)}]: $domain (記憶體命中, ${cachedResponse.size} bytes)"
+                getString(R.string.vpn_cached_answer, DnsLogFormatting.transactionId(dnsPacket.payload), domain, cachedResponse.size)
             }
             return true
         }
@@ -1962,7 +2049,7 @@ class DnsVpnService : VpnService() {
             dnsState.policyAssembly.userRuleMatcher.decisionFor(domain) == DomainRuleAction.BLOCK
         ) DnsDecisionReason.USER_RULE else DnsDecisionReason.PROTECTION_LIST
         DnsLogRuntime.recordDomainDecision(domain, reason)
-        DnsLogRuntime.addDnsQueryLog { "🛡️ [真正攔截] $domain -> NXDOMAIN" }
+        DnsLogRuntime.addDnsQueryLog { getString(R.string.vpn_query_blocked, domain) }
         return true
     }
 
@@ -2085,8 +2172,8 @@ class DnsVpnService : VpnService() {
                     null
                 } else {
                     withTimeoutOrNull(remainingMillis) {
-                        val response = resolveUpstreamQuery(dnsPayload, query, domain, dnsState, deadline, request)
-                        val validatedResponse = response?.takeIf {
+                        val upstreamOutcome = resolveUpstreamQuery(dnsPayload, query, domain, dnsState, deadline, request)
+                        val validatedResponse = upstreamOutcome?.response?.takeIf {
                             DnsMessageValidator.isValidResponse(it, query)
                         }
                         if (validatedResponse != null &&
@@ -2094,9 +2181,17 @@ class DnsVpnService : VpnService() {
                         ) {
                             return@withTimeoutOrNull null
                         }
-                        validatedResponse?.takeIf {
+                        val acceptedResponse = validatedResponse?.takeIf {
                             deadline.remainingMillis() > 0L && isCurrentDnsState(dnsState)
                         }
+                        if (acceptedResponse != null) {
+                            val transport = upstreamOutcome.transport.diagnosticStatus()
+                            if (transport != null) {
+                                val authenticatedData = (acceptedResponse[3].toInt() and 0x20) != 0
+                                DnsLogRuntime.recordUpstreamDnssec(request, transport, authenticatedData)
+                            }
+                        }
+                        acceptedResponse
                     }
                 }
             } catch (exception: CancellationException) {
@@ -2121,14 +2216,14 @@ class DnsVpnService : VpnService() {
                 return DnsClientTerminalOutcome.FAILED
             }
             DnsLogRuntime.addDnsQueryLog {
-                "✓ 解析成功 [ID=${DnsLogFormatting.transactionId(dnsPayload)}]: $domain (${sharedResponse.size} bytes)"
+                getString(R.string.vpn_query_answered, DnsLogFormatting.transactionId(dnsPayload), domain, sharedResponse.size)
             }
             return DnsClientTerminalOutcome.RESOLVED
         } else {
             sendServFailResponse(dnsPacket, responseWriter)
             if (DnsLogRuntime.isUiForeground || backgroundFailureLogLimiter.tryAcquire()) {
                 DnsLogRuntime.addDnsQueryLog(important = true) {
-                    "✗ 請求失敗 [ID=${DnsLogFormatting.transactionId(dnsPayload)}]: $domain 伺服器逾時、超載或無回應"
+                    getString(R.string.vpn_query_failed, DnsLogFormatting.transactionId(dnsPayload), domain)
                 }
             }
             return DnsClientTerminalOutcome.FAILED
@@ -2136,7 +2231,8 @@ class DnsVpnService : VpnService() {
     }
 
     private fun resolverDisplayName(server: DnsServer): String =
-        if (server.resolverMode == DnsResolverMode.SYSTEM) server.name else "${server.name} (${server.primaryIp})"
+        if (server.resolverMode == DnsResolverMode.SYSTEM) getString(R.string.resolver_system_dns)
+        else "${server.name} (${server.primaryIp})"
 
     private fun udpEndpoints(server: DnsServer, port: Int): List<DnsUdpUpstreamEndpoint> =
         listOfNotNull(server.primaryIp, server.secondaryIp).map { address ->
@@ -2151,7 +2247,7 @@ class DnsVpnService : VpnService() {
         dnsState: DnsStateSnapshot,
         deadline: DnsRequestDeadline,
         request: DnsDiagnosticMetrics.Request
-    ): ByteArray? {
+    ): DnsResolutionOutcome? {
         val usesSystemDns = dnsState.server.resolverMode == DnsResolverMode.SYSTEM
         val outcome = upstreamResolver.resolve(query, dnsState, deadline, request)
 
@@ -2179,33 +2275,34 @@ class DnsVpnService : VpnService() {
             BackgroundDnsLogPolicy.Decision.Detail -> {
                 when (outcome.transport) {
                     DnsTransport.ENCRYPTED_HTTPS ->
-                        "🌐 [DoH 解析] [ID=${DnsLogFormatting.transactionId(dnsPayload)}]: 透過 HTTPS 解析 $domain"
+                        getString(R.string.vpn_log_doh, DnsLogFormatting.transactionId(dnsPayload), domain)
                     DnsTransport.PLAINTEXT_UDP -> if (dnsState.dohEndpoints.isEmpty()) {
-                        "🌐 [DNS 明文] [ID=${DnsLogFormatting.transactionId(dnsPayload)}]: 此解析器使用傳統 DNS，以 UDP/53 解析 $domain"
+                        getString(R.string.vpn_log_udp_plaintext, DnsLogFormatting.transactionId(dnsPayload), domain)
                     } else {
-                        "⚠️ [DNS 降級] [ID=${DnsLogFormatting.transactionId(dnsPayload)}]: 本次 DoH 未取得可用回應，改用 UDP/53 解析 $domain"
+                        getString(R.string.vpn_log_udp_fallback, DnsLogFormatting.transactionId(dnsPayload), domain)
                     }
                     DnsTransport.PLAINTEXT_TCP ->
-                        "⚠️ [DNS 明文] [ID=${DnsLogFormatting.transactionId(dnsPayload)}]: 使用 TCP/53 解析 $domain"
+                        getString(R.string.vpn_log_tcp_plaintext, DnsLogFormatting.transactionId(dnsPayload), domain)
                     DnsTransport.SYSTEM ->
-                        "🌐 [系統 DNS] [ID=${DnsLogFormatting.transactionId(dnsPayload)}]: 透過 Android 解析 $domain"
+                        getString(R.string.vpn_log_system_dns, DnsLogFormatting.transactionId(dnsPayload), domain)
                     DnsTransport.UNAVAILABLE -> error("Unavailable outcomes are not successful resolution logs")
                 }
             }
             is BackgroundDnsLogPolicy.Decision.Summary -> {
                 val summary = logDecision.summary
                 val transport = when (summary.latestTransport) {
-                    DnsTransport.ENCRYPTED_HTTPS -> "DoH 加密"
-                    DnsTransport.PLAINTEXT_UDP -> "UDP/53 明文"
-                    DnsTransport.PLAINTEXT_TCP -> "TCP/53 明文"
-                    DnsTransport.SYSTEM -> "系統 DNS"
+                    DnsTransport.ENCRYPTED_HTTPS -> getString(R.string.vpn_transport_doh)
+                    DnsTransport.PLAINTEXT_UDP -> getString(R.string.vpn_transport_udp)
+                    DnsTransport.PLAINTEXT_TCP -> getString(R.string.vpn_transport_tcp)
+                    DnsTransport.SYSTEM -> getString(R.string.resolver_system_dns)
                     DnsTransport.UNAVAILABLE -> error("Unavailable outcomes cannot produce a success summary")
                 }
-                "📋 [DNS 傳輸摘要] 上次通知後合併了 ${summary.coalescedEventCount} 筆背景明文查詢或傳輸／解析器變更；本次解析器 #${summary.latestResolverId} 使用 $transport。"
+                getString(R.string.vpn_transport_summary, summary.coalescedEventCount, summary.latestResolverId, transport)
             }
         }
         if (successMessage != null) addLog(successMessage)
-        return outcome.response?.takeIf { deadline.remainingMillis() > 0L && isCurrentDnsState(dnsState) }
+        if (outcome.response == null || deadline.remainingMillis() <= 0L || !isCurrentDnsState(dnsState)) return null
+        return outcome
     }
 
     private suspend fun handleTunnelEnded(command: LifecycleCommand.TunnelEnded) {
@@ -2223,8 +2320,11 @@ class DnsVpnService : VpnService() {
     }
 
     private fun updateLifecycleState(state: VpnLifecycleState) {
-        lifecycleStateFlow.value = state
-        isVpnRunning = state.isRunning
+        synchronized(dnsStateLock) {
+            lifecycleStateFlow.value = state
+            isVpnRunning = state.isRunning
+            if (state != VpnLifecycleState.RUNNING) setBlockingPauseLocked(null)
+        }
         refreshAlwaysOnVpnStatus()
     }
 
@@ -2248,20 +2348,22 @@ class DnsVpnService : VpnService() {
     }
 
     private fun notificationText(state: VpnLifecycleState): String = when (state) {
-        VpnLifecycleState.STOPPED -> "DNS Shield 防護已關閉"
-        VpnLifecycleState.STARTING -> "DNS Shield 正在啟動防護…"
+        VpnLifecycleState.STOPPED -> getString(R.string.vpn_notification_stopped)
+        VpnLifecycleState.STARTING -> getString(R.string.vpn_notification_starting)
         VpnLifecycleState.RUNNING -> when {
-            networkCallbackRegistration == null -> "DNS Shield 防護中"
+            _blockingPauseUntilElapsedRealtimeFlow.value?.let { it > SystemClock.elapsedRealtime() } == true ->
+                getString(R.string.vpn_notification_paused)
+            networkCallbackRegistration == null -> getString(R.string.vpn_notification_running)
             else -> when (underlyingNetworkReducer.snapshot().connectivity) {
-                UnderlyingNetworkConnectivity.OFFLINE -> "DNS Shield 防護中，目前離線"
-                UnderlyingNetworkConnectivity.UNKNOWN -> "DNS Shield 防護中，正在確認目前選用的網路"
-                UnderlyingNetworkConnectivity.CONNECTING -> "DNS Shield 防護中，正在確認網路連線"
-                UnderlyingNetworkConnectivity.CAPTIVE_PORTAL -> "DNS Shield 防護中，網路需要登入"
-                UnderlyingNetworkConnectivity.ONLINE -> "DNS Shield 防護中"
+                UnderlyingNetworkConnectivity.OFFLINE -> getString(R.string.vpn_notification_offline)
+                UnderlyingNetworkConnectivity.UNKNOWN -> getString(R.string.vpn_notification_confirming)
+                UnderlyingNetworkConnectivity.CONNECTING -> getString(R.string.vpn_notification_connecting)
+                UnderlyingNetworkConnectivity.CAPTIVE_PORTAL -> getString(R.string.vpn_notification_portal)
+                UnderlyingNetworkConnectivity.ONLINE -> getString(R.string.vpn_notification_running)
             }
         }
-        VpnLifecycleState.STOPPING -> "DNS Shield 正在停止防護…"
-        VpnLifecycleState.FAILED -> "DNS Shield 防護異常"
+        VpnLifecycleState.STOPPING -> getString(R.string.vpn_notification_stopping)
+        VpnLifecycleState.FAILED -> getString(R.string.vpn_notification_failed)
     }
 
     // Destruction cannot suspend; the cancelled session closes its PFD on completion.
@@ -2300,7 +2402,7 @@ class DnsVpnService : VpnService() {
 
     private suspend fun restartTunnel(requestGeneration: Long) {
         if (!isCurrentStartRequest(requestGeneration)) return
-        addLog("[安全防護] 正在重新啟動 DNS 隧道以套用新名單…")
+        addLog(getString(R.string.vpn_restarting_log))
         stopVpn()
         startVpn(requestGeneration)
     }
@@ -2309,7 +2411,7 @@ class DnsVpnService : VpnService() {
         stopService(Intent(this, VpnRecoveryService::class.java))
         unregisterUnderlyingNetworkCallback()
         rulePolicyStatusFlow.value = RulePolicyStatus.NotLoaded
-        addLog("正在關閉安全 DNS 防護隧道並釋放資源…")
+        addLog(getString(R.string.vpn_stopping_log))
         if (lifecycleStateFlow.value != VpnLifecycleState.STOPPED) {
             updateLifecycleState(VpnLifecycleState.STOPPING)
             val notification = createNotification(notificationText(VpnLifecycleState.STOPPING))

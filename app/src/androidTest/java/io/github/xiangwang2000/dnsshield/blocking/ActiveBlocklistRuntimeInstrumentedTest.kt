@@ -2,8 +2,10 @@ package io.github.xiangwang2000.dnsshield.blocking
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.xiangwang2000.dnsshield.R
 import java.io.File
 import java.util.Base64
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,10 +18,10 @@ class ActiveBlocklistRuntimeInstrumentedTest {
     @Test
     fun activeBlocklistLifecycleUsesBuiltInAndParentAwarePolicies() {
         val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
-        val filesDirectory = targetContext.filesDir
+        val filesDirectory = File(targetContext.cacheDir, "blocklist-fixture-" + UUID.randomUUID())
+        check(filesDirectory.mkdir())
         val activeFile = RuntimeDomainPolicy.activeBlocklistFile(filesDirectory)
 
-        removeActiveFile(activeFile)
         try {
             var resolverProviderCalls = 0
             val missingResolverOwner = PublicSuffixResolverOwner.fromAssets(targetContext.assets)
@@ -33,7 +35,7 @@ class ActiveBlocklistRuntimeInstrumentedTest {
             assertEquals(CompiledBlocklistStatus.NotConfigured, missing.compiledBlocklistStatus)
             assertEquals(0, resolverProviderCalls)
             assertEquals(PublicSuffixResolverStatus.NotLoaded, missingResolverOwner.status())
-            assertDiagnosticContains(missing.compiledBlocklistStatus, "compiled blocklist")
+            assertDiagnosticEquals(targetContext, missing.compiledBlocklistStatus, R.string.rule_policy_no_compiled_list)
             assertBuiltInPolicy(missing)
 
             writeFixture(activeFile)
@@ -48,8 +50,12 @@ class ActiveBlocklistRuntimeInstrumentedTest {
             )
             assertEquals(CompiledBlocklistStatus.Loaded(entryCount = 4), loaded.compiledBlocklistStatus)
             assertEquals(1, resolverProviderCalls)
-            assertDiagnosticContains(loaded.compiledBlocklistStatus, "compiled blocklist")
-            assertTrue(DomainPolicyDiagnostics.message(loaded.compiledBlocklistStatus).contains("4"))
+            assertDiagnosticEquals(
+                targetContext,
+                loaded.compiledBlocklistStatus,
+                R.string.rule_policy_compiled_loaded,
+                4
+            )
             assertEquals(
                 PublicSuffixResolverStatus.Loaded(
                     exactRules = 10_076,
@@ -76,7 +82,12 @@ class ActiveBlocklistRuntimeInstrumentedTest {
             assertTrue(rejected.compiledBlocklistStatus is CompiledBlocklistStatus.Rejected)
             assertEquals(0, resolverProviderCalls)
             assertEquals(PublicSuffixResolverStatus.NotLoaded, rejectedResolverOwner.status())
-            assertDiagnosticContains(rejected.compiledBlocklistStatus, "compiled blocklist")
+            assertDiagnosticEquals(
+                targetContext,
+                rejected.compiledBlocklistStatus,
+                R.string.rule_policy_compiled_rejected,
+                (rejected.compiledBlocklistStatus as CompiledBlocklistStatus.Rejected).reason
+            )
             assertBuiltInPolicy(rejected)
 
             removeActiveFile(activeFile)
@@ -92,15 +103,23 @@ class ActiveBlocklistRuntimeInstrumentedTest {
             assertEquals(CompiledBlocklistStatus.NotConfigured, removed.compiledBlocklistStatus)
             assertEquals(0, resolverProviderCalls)
             assertEquals(PublicSuffixResolverStatus.NotLoaded, removedResolverOwner.status())
-            assertDiagnosticContains(removed.compiledBlocklistStatus, "compiled blocklist")
+            assertDiagnosticEquals(targetContext, removed.compiledBlocklistStatus, R.string.rule_policy_no_compiled_list)
             assertBuiltInPolicy(removed)
         } finally {
-            removeActiveFile(activeFile)
+            check(filesDirectory.deleteRecursively())
         }
     }
 
-    private fun assertDiagnosticContains(status: CompiledBlocklistStatus, expectedText: String) {
-        assertTrue(DomainPolicyDiagnostics.message(status).contains(expectedText))
+    private fun assertDiagnosticEquals(
+        context: android.content.Context,
+        status: CompiledBlocklistStatus,
+        expectedResourceId: Int,
+        vararg expectedArguments: Any
+    ) {
+        assertEquals(
+            context.getString(expectedResourceId, *expectedArguments),
+            DomainPolicyDiagnostics.message(status).resolve(context.resources)
+        )
     }
 
     private fun assertBuiltInPolicy(assembly: DomainPolicyAssembly) {
@@ -110,7 +129,8 @@ class ActiveBlocklistRuntimeInstrumentedTest {
     }
 
     private fun writeFixture(activeFile: File) {
-        check(activeFile.parentFile?.mkdirs() != false)
+        val directory = checkNotNull(activeFile.parentFile)
+        check(directory.isDirectory || directory.mkdirs())
         activeFile.writeBytes(
             Base64.getDecoder().decode(
                 "RE5TSEJMMDEBAAAAAQAAAAQAAAAAAAAAWV11x9vzG2vNdXcSzQSM3HjfSXkCaJ7dZDit/w2/NO0="
@@ -126,4 +146,3 @@ class ActiveBlocklistRuntimeInstrumentedTest {
         }
     }
 }
-

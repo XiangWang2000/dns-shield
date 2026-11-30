@@ -14,6 +14,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.BuildConfig
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.DnsServer
@@ -138,9 +139,11 @@ class DohFailureBackoffTunInstrumentedTest {
             )
 
             if (retransmit) {
+                val transaction = DnsLogFormatting.transactionId(buildDnsQuery(domain, transactionId))
+                val overloadedMessage = context.getString(R.string.vpn_admission_overloaded, transaction)
                 withTimeout(SERVICE_TIMEOUT_MILLIS) {
                     DnsVpnService.liveLogsFlow.first { lines ->
-                        lines.any { "有界請求容量已滿" in it }
+                        lines.any { overloadedMessage in it }
                     }
                 }
                 val response = withTimeout(QUERY_TIMEOUT_MILLIS.toLong()) { requireNotNull(queryTask).await() }
@@ -295,7 +298,7 @@ class DohFailureBackoffTunInstrumentedTest {
             assertTrue(withTimeout(COMMAND_TIMEOUT_MILLIS) { gate.result.await() })
             withTimeout(SERVICE_TIMEOUT_MILLIS) {
                 DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { "[DNS 變更同步] 已即時套用新 DNS 設定：$resolverName" in it }
+                    lines.any { context.getString(R.string.vpn_resolver_applied, resolverName) in it }
                 }
             }
             assertTrue(dao.getDnsServerById(resolver.id)?.allowPlaintextFallback == true)
@@ -428,7 +431,7 @@ class DohFailureBackoffTunInstrumentedTest {
             assertTrue(withTimeout(COMMAND_TIMEOUT_MILLIS) { gate.result.await() })
             withTimeout(SERVICE_TIMEOUT_MILLIS) {
                 DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { "[DNS 變更同步] 已即時套用新 DNS 設定：$resolverAName" in it }
+                    lines.any { context.getString(R.string.vpn_resolver_applied, resolverAName) in it }
                 }
             }
             assertTrue(dao.getDnsServerById(resolverA.id)?.allowPlaintextFallback == true)
@@ -465,8 +468,8 @@ class DohFailureBackoffTunInstrumentedTest {
             assertTrue(withTimeout(COMMAND_TIMEOUT_MILLIS) { strictGate.result.await() })
             withTimeout(SERVICE_TIMEOUT_MILLIS) {
                 DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { "DNS 傳輸政策已設為僅加密" in it } &&
-                        lines.any { "[DNS 變更同步] 已即時套用新 DNS 設定：$resolverAName" in it }
+                    lines.any { context.getString(R.string.resolver_fallback_disabled_log) in it } &&
+                        lines.any { context.getString(R.string.vpn_resolver_applied, resolverAName) in it }
                 }
             }
             assertFalse(dao.getDnsServerById(resolverA.id)?.allowPlaintextFallback ?: true)
@@ -477,7 +480,7 @@ class DohFailureBackoffTunInstrumentedTest {
             context.startService(updateDnsIntent(context, resolverA.id, strictRevision))
             withTimeout(SERVICE_TIMEOUT_MILLIS) {
                 DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { "[DNS 變更同步] 已即時套用新 DNS 設定：$resolverAName" in it }
+                    lines.any { context.getString(R.string.vpn_resolver_applied, resolverAName) in it }
                 }
             }
             val strictResponse = sendQueryThroughTun(buildDnsQuery(strictDomain, 0x8603))
@@ -1002,9 +1005,11 @@ class DohFailureBackoffTunInstrumentedTest {
     }
 
     private suspend fun awaitServiceNetworkReady() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val onlinePrefix = context.getString(R.string.vpn_network_online, "")
         withTimeout(SERVICE_TIMEOUT_MILLIS) {
             DnsVpnService.liveLogsFlow.first { lines ->
-                lines.any { "[網路狀態] 網路連線正常" in it }
+                lines.any { it.startsWith(onlinePrefix) }
             }
         }
     }

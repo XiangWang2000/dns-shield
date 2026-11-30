@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rule_policy_source_unloaded">規則來源：尚未載入</string>
+    <string name="rule_policy_reload_failed">規則重新載入失敗：%1$s</string>
+    <string name="rule_policy_source_builtin">規則來源：內建規則</string>
+    <string name="rule_policy_source_bundled">規則來源：APK 內建清單（%1$s）</string>
+    <string name="rule_policy_bundled_name">APK 內建清單</string>
+    <string name="rule_policy_source_override">規則來源：App 私有覆寫檔</string>
+    <string name="rule_policy_revision">來源 revision：%1$s</string>
+    <string name="rule_policy_revision_unknown">來源 revision：未提供</string>
+    <string name="rule_policy_date">來源日期：%1$s</string>
+    <string name="rule_policy_date_unknown">來源日期：未知</string>
+    <string name="rule_policy_rule_count">規則數：%1$d 筆</string>
+    <string name="rule_policy_builtin_status">驗證狀態：使用內建規則</string>
+    <string name="rule_policy_bundle_verified">驗證狀態：APK 清單完整性驗證通過</string>
+    <string name="rule_policy_override_checked">驗證狀態：格式與排序檢查通過；來源身分未驗證</string>
+    <string name="rule_policy_degradation">降級原因：%1$s</string>
+    <string name="rule_policy_psl_loaded">Public Suffix List：已載入（%1$d 條一般、%2$d 條萬用、%3$d 條例外規則）</string>
+    <string name="rule_policy_psl_exact_only">Public Suffix List 載入失敗；已降級為精確網域比對：%1$s</string>
+    <string name="rule_policy_reload_retained">規則重新載入失敗，保留前一版：%1$s</string>
+    <string name="rule_policy_no_compiled_list">[攔截規則] 未設定 compiled blocklist，使用內建規則</string>
+    <string name="rule_policy_compiled_loaded">[攔截規則] 已載入 compiled blocklist：%1$d 筆</string>
+    <string name="rule_policy_compiled_rejected">[攔截規則] compiled blocklist 無法載入，已回退內建規則：%1$s</string>
+    <string name="rule_policy_raw_reason">%1$s</string>
+    <string name="rule_policy_private_rejected">本機覆寫檔未通過檢查，目前使用內建規則。原因：%1$s</string>
+    <string name="rule_policy_private_uses_bundle">本機覆寫檔未通過檢查，已改用 APK 清單：%1$s</string>
+    <string name="rule_policy_private_and_bundle_failed">本機覆寫檔未通過檢查（%1$s）。APK 清單也無法載入（%2$s）。目前使用內建規則。</string>
+    <string name="rule_policy_no_bundle">APK 清單未設定</string>
+</resources>

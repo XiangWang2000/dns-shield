@@ -99,6 +99,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/benchmark-runtime-doma
 
 若只有一台裝置，Android 命令可省略 -Serial。PSL runners 另支援指定 Normalized、Artifact 與 report paths；其他 runner 可用 BenchmarkReport 改變輸出檔路徑。
 
+## v1.5.0 實機解析器比較
+
+在同一支 ASUS Zenfone 5Z（Android 10）連上同一個 Wi-Fi，使用相同合併清單，開啟 Chrome、YouTube 和 Google Play 進行比較。測試時 Android 私人 DNS 關閉。每輪收滿 128 筆查詢後，系統 DNS 兩輪的 P95 峰值分別是 60 ms、86 ms，Cloudflare DoH 那輪是 133 ms。
+
+「連線診斷」統計最近 128 筆查詢，包含本機封鎖、快取命中和失敗。要比較自己的網路，可在同一個 Wi-Fi 打開相同的 App 和頁面，再比對 P95 與失敗數。測試條件及其他結果詳見 [v1.5.0 發布說明](https://github.com/XiangWang2000/dns-shield/releases/tag/v1.5.0)。
+
 ## 結果解讀與證據界線
 
 先看 JSON 的輸入識別、裝置/API/ABI 或 JBR 資訊，再比較相同 runner 的同環境重跑結果。更換 artifact、runtime、OS、電源或熱狀態時，建立新的比較基準。

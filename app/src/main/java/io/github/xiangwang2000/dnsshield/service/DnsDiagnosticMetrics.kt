@@ -28,6 +28,19 @@ data class DnsCoalescedWaitSummary(
     val p99Millis: Long? = null
 )
 
+data class DnsUpstreamDnssecObservation(
+    val transport: DnsTransportStatus,
+    val authenticatedData: Boolean
+)
+
+internal fun DnsTransport.diagnosticStatus(): DnsTransportStatus? = when (this) {
+    DnsTransport.ENCRYPTED_HTTPS -> DnsTransportStatus.ENCRYPTED_HTTPS
+    DnsTransport.PLAINTEXT_UDP -> DnsTransportStatus.PLAINTEXT_UDP
+    DnsTransport.PLAINTEXT_TCP -> DnsTransportStatus.PLAINTEXT_TCP
+    DnsTransport.SYSTEM -> DnsTransportStatus.SYSTEM
+    DnsTransport.UNAVAILABLE -> null
+}
+
 data class DnsDiagnosticsSnapshot(
     val received: Long = 0,
     val resolved: Long = 0,
@@ -51,7 +64,8 @@ data class DnsDiagnosticsSnapshot(
     val peakPending: Long = 0,
     val latency: DnsLatencySummary = DnsLatencySummary(),
     val coalescedWait: DnsCoalescedWaitSummary = DnsCoalescedWaitSummary(),
-    val systemAttempts: Long = 0
+    val systemAttempts: Long = 0,
+    val upstreamDnssec: DnsUpstreamDnssecObservation? = null
 ) {
     val terminalCount: Long get() = resolved + blocked + failed + rejected
 }
@@ -97,6 +111,7 @@ internal class DnsDiagnosticMetrics(
     private var primaryUdpDeferredToBackup = 0L
     private var pending = 0L
     private var peakPending = 0L
+    private var upstreamDnssec: DnsUpstreamDnssecObservation? = null
 
     init {
         require(latencyWindowSize > 0)
@@ -138,6 +153,21 @@ internal class DnsDiagnosticMetrics(
     }
 
     fun recordUdpPrimaryDeferred(request: Request) = updateActive(request) { primaryUdpDeferredToBackup++ }
+
+    fun recordUpstreamDnssec(
+        request: Request,
+        transport: DnsTransportStatus,
+        authenticatedData: Boolean
+    ): Boolean = synchronized(lock) {
+        if (request.generation != generation || request.completed) return@synchronized false
+
+        val current = upstreamDnssec
+        if (current?.transport == transport && current.authenticatedData == authenticatedData) {
+            return@synchronized false
+        }
+        upstreamDnssec = DnsUpstreamDnssecObservation(transport, authenticatedData)
+        true
+    }
 
     fun recordCoalescedWait(request: Request, elapsedNanos: Long) = updateActive(request) {
         queueWaitSamplesNanos[nextQueueWaitSample] = elapsedNanos.coerceAtLeast(0L)
@@ -203,7 +233,8 @@ internal class DnsDiagnosticMetrics(
                 p95Millis = percentileMillis(sortedQueueWaitSamples, 95),
                 p99Millis = percentileMillis(sortedQueueWaitSamples, 99)
             ),
-            systemAttempts = systemAttempts
+            systemAttempts = systemAttempts,
+            upstreamDnssec = upstreamDnssec
         )
     }
 
@@ -231,6 +262,7 @@ internal class DnsDiagnosticMetrics(
         primaryUdpDeferredToBackup = 0L
         pending = 0L
         peakPending = 0L
+        upstreamDnssec = null
         latencySampleCount = 0
         nextLatencySample = 0
         queueWaitSampleCount = 0

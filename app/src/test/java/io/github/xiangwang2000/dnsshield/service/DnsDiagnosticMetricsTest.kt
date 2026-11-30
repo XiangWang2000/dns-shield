@@ -3,6 +3,7 @@ package io.github.xiangwang2000.dnsshield.service
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,6 +89,43 @@ class DnsDiagnosticMetricsTest {
         metrics.reset()
         metrics.recordUdpTimeout(primary, isPrimary = true)
         assertEquals(DnsDiagnosticsSnapshot(), metrics.snapshot())
+    }
+
+    @Test
+    fun upstreamDnssecObservationKeepsItsTransportAndIgnoresCacheAndStaleRequests() {
+        val metrics = DnsDiagnosticMetrics()
+        val dohRequest = metrics.begin(0L)
+        val encrypted = checkNotNull(DnsTransport.ENCRYPTED_HTTPS.diagnosticStatus())
+        assertEquals(DnsTransportStatus.ENCRYPTED_HTTPS, encrypted)
+        assertTrue(metrics.recordUpstreamDnssec(dohRequest, encrypted, authenticatedData = true))
+        assertTrue(metrics.complete(dohRequest, DnsClientTerminalOutcome.RESOLVED, completedAtNanos = 1L))
+
+        val firstObservation = metrics.snapshot().upstreamDnssec
+        val repeatedDohRequest = metrics.begin(2L)
+        assertFalse(metrics.recordUpstreamDnssec(repeatedDohRequest, encrypted, authenticatedData = true))
+        assertSame(firstObservation, metrics.snapshot().upstreamDnssec)
+        assertTrue(metrics.complete(repeatedDohRequest, DnsClientTerminalOutcome.RESOLVED, completedAtNanos = 3L))
+
+        val systemRequest = metrics.begin(4L)
+        val system = checkNotNull(DnsTransport.SYSTEM.diagnosticStatus())
+        assertEquals(DnsTransportStatus.SYSTEM, system)
+        assertTrue(metrics.recordUpstreamDnssec(systemRequest, system, authenticatedData = false))
+        assertTrue(metrics.complete(systemRequest, DnsClientTerminalOutcome.RESOLVED, completedAtNanos = 5L))
+        assertEquals(DnsUpstreamDnssecObservation(DnsTransportStatus.SYSTEM, false), metrics.snapshot().upstreamDnssec)
+
+        val staleRequest = metrics.begin(6L)
+        metrics.reset()
+        assertFalse(metrics.recordUpstreamDnssec(staleRequest, DnsTransportStatus.PLAINTEXT_UDP, true))
+        assertNull(metrics.snapshot().upstreamDnssec)
+    }
+
+    @Test
+    fun diagnosticDnssecTransportMapsResolverPathsAndOmitsUnavailableTransport() {
+        assertEquals(DnsTransportStatus.ENCRYPTED_HTTPS, DnsTransport.ENCRYPTED_HTTPS.diagnosticStatus())
+        assertEquals(DnsTransportStatus.PLAINTEXT_UDP, DnsTransport.PLAINTEXT_UDP.diagnosticStatus())
+        assertEquals(DnsTransportStatus.PLAINTEXT_TCP, DnsTransport.PLAINTEXT_TCP.diagnosticStatus())
+        assertEquals(DnsTransportStatus.SYSTEM, DnsTransport.SYSTEM.diagnosticStatus())
+        assertNull(DnsTransport.UNAVAILABLE.diagnosticStatus())
     }
 
     @Test

@@ -16,6 +16,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import io.github.xiangwang2000.dnsshield.viewmodel.DnsVpnViewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.xiangwang2000.dnsshield.R
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -89,7 +90,8 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
                 DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING }
             }
             withTimeout(10_000) {
-                while (DnsVpnService.liveLogsFlow.value.none { it.contains("[網路狀態] 網路連線正常") }) {
+                val onlinePrefix = context.getString(R.string.vpn_network_online, "")
+                while (DnsVpnService.liveLogsFlow.value.none { it.startsWith(onlinePrefix) }) {
                     delay(50)
                 }
             }
@@ -114,8 +116,9 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
                 while (!wifi.hasMatchingNetwork()) delay(250)
             }
             withTimeout(20_000) {
+                val recoveredPattern = recoveryMessagePattern()
                 DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { it.contains("[網路恢復] 非 VPN 網路已就緒") }
+                    lines.any { recoveredPattern.matches(it) }
                 }
             }
             assertNetworkUi(requireNotNull(viewModel), UnderlyingNetworkConnectivity.ONLINE)
@@ -242,7 +245,7 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
             }
             withTimeout(10_000) {
                 DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { it.contains("[網路狀態] 網路連線正常") }
+                    lines.any { it.startsWith(context.getString(R.string.vpn_network_online, "")) }
                 }
             }
 
@@ -364,9 +367,11 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
         }
     }
 
-    private fun isUnavailableNetworkStatus(message: String): Boolean =
-        message.contains("[網路狀態] 目前沒有可用網路") ||
-            message.contains("[網路狀態] 正在確認目前選用的非 VPN 網路")
+    private fun isUnavailableNetworkStatus(message: String): Boolean {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        return message.startsWith(context.getString(R.string.vpn_network_offline, "", "")) ||
+            message.startsWith(context.getString(R.string.vpn_network_confirming, "", ""))
+    }
 
     private fun unavailableStatusCount(): Int =
         DnsVpnService.liveLogsFlow.value.count { isUnavailableNetworkStatus(it) }
@@ -393,12 +398,36 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
         return requireNotNull(latestRecoveryGeneration(lines))
     }
 
-    private fun recoveryLogCount(lines: List<String>): Int =
-        lines.count { it.contains("[網路恢復] 非 VPN 網路已就緒（generation ") }
+    private fun recoveryLogCount(lines: List<String>): Int {
+        val pattern = recoveryMessagePattern()
+        return lines.count { pattern.matches(it) }
+    }
 
     private fun latestRecoveryGeneration(lines: List<String>): Long? {
-        val pattern = Regex("\\[網路恢復\\] 非 VPN 網路已就緒（generation (\\d+)）")
-        return lines.mapNotNull { pattern.find(it)?.groupValues?.get(1)?.toLongOrNull() }.maxOrNull()
+        val pattern = recoveryMessagePattern()
+        return lines.mapNotNull { line ->
+            val localizedDigits = pattern.matchEntire(line)?.groupValues?.getOrNull(1) ?: return@mapNotNull null
+            val digits = localizedDigits.map { Character.digit(it, 10) }
+            if (digits.any { it < 0 }) null else digits.joinToString("").toLongOrNull()
+        }.maxOrNull()
+    }
+
+    private fun recoveryMessagePattern(): Regex {
+        val template = InstrumentationRegistry.getInstrumentation().targetContext
+            .resources.getString(R.string.vpn_network_recovered)
+        val placeholders = Regex("%([1-9])\\$([ds])")
+        var cursor = 0
+        val pattern = buildString {
+            append('^')
+            for (placeholder in placeholders.findAll(template)) {
+                append(Regex.escape(template.substring(cursor, placeholder.range.first)))
+                append(if (placeholder.groupValues[1] == "1") "([\\p{Nd}]+)" else ".*?")
+                cursor = placeholder.range.last + 1
+            }
+            append(Regex.escape(template.substring(cursor)))
+            append('$')
+        }
+        return Regex(pattern, RegexOption.DOT_MATCHES_ALL)
     }
 
     private fun setAirplaneMode(automation: UiAutomation, enabled: Boolean) {

@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.MainActivity
+import io.github.xiangwang2000.dnsshield.R
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlinx.coroutines.delay
@@ -105,42 +106,40 @@ class DnsDiagnosticsInstrumentedTest {
 
     private fun waitForDiagnosticsTotals(): Boolean {
         val deadline = SystemClock.elapsedRealtime() + 5_000
-        val summaryPattern = Regex("解析 (\\d+) · 攔截 (\\d+) · 失敗 (\\d+)")
-        val advancedPattern = Regex("收到 (\\d+) · 拒絕 (\\d+) · 超載 (\\d+)")
         val diagnosticsCard = scrollToVisibleNode("dns_diagnostics_card", deadline) ?: return false
         while (SystemClock.elapsedRealtime() < deadline) {
             val snapshot = DnsVpnService.diagnosticsFlow.value
-            val summary = visibleTexts().firstNotNullOfOrNull { summaryPattern.find(it) }
-            if (summary != null) {
-                val (resolved, blocked, failed) = summary.destructured
-                if (resolved.toLong() == snapshot.resolved &&
-                    blocked.toLong() == snapshot.blocked &&
-                    failed.toLong() == snapshot.failed
-                ) {
-                    if (!diagnosticsCard.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
-                    val advancedToggle = scrollToVisibleNode("toggle_advanced_diagnostics", deadline) ?: return false
-                    if (!advancedToggle.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
+            val expectedSummary = targetContext().getString(
+                R.string.dashboard_diag_summary,
+                snapshot.resolved,
+                snapshot.blocked,
+                snapshot.failed
+            )
+            if (expectedSummary in visibleTexts()) {
+                if (!diagnosticsCard.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
+                val advancedToggle = scrollToVisibleNode("toggle_advanced_diagnostics", deadline) ?: return false
+                if (!advancedToggle.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
 
-                    while (SystemClock.elapsedRealtime() < deadline) {
-                        val current = DnsVpnService.diagnosticsFlow.value
-                        val advanced = visibleTexts().firstNotNullOfOrNull { advancedPattern.find(it) }
-                        if (advanced != null) {
-                            val (received, rejected, overloaded) = advanced.destructured
-                            if (received.toLong() == current.received &&
-                                rejected.toLong() == current.rejected &&
-                                overloaded.toLong() == current.overloaded
-                            ) return true
-                        }
-                        scrollDiagnosticsForward()
-                        Thread.sleep(150)
-                    }
-                    return false
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    val current = DnsVpnService.diagnosticsFlow.value
+                    val expectedAdvanced = targetContext().getString(
+                        R.string.dashboard_diag_advanced_received,
+                        current.received,
+                        current.rejected,
+                        current.overloaded
+                    )
+                    if (expectedAdvanced in visibleTexts()) return true
+                    scrollDiagnosticsForward()
+                    Thread.sleep(150)
                 }
+                return false
             }
             Thread.sleep(200)
         }
         return false
     }
+
+    private fun targetContext() = InstrumentationRegistry.getInstrumentation().targetContext
 
     private fun scrollToVisibleNode(tag: String, deadline: Long): AccessibilityNodeInfo? {
         while (SystemClock.elapsedRealtime() < deadline) {

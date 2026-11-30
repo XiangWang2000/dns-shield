@@ -1,5 +1,6 @@
 package io.github.xiangwang2000.dnsshield.blocking
 
+import io.github.xiangwang2000.dnsshield.R
 import java.io.File
 
 /**
@@ -40,11 +41,11 @@ object RuntimeDomainPolicy {
 
         fun bundledStatus(
             assembly: DomainPolicyAssembly,
-            degradationReason: String? = null
+            degradationReason: RulePolicyMessage? = null
         ): RulePolicyStatus = if (assembly.compiledBlocklistStatus is CompiledBlocklistStatus.Loaded) {
             RulePolicyStatus(
                 source = RuleBlocklistSource.APK_BUNDLED,
-                sourceName = bundledSourceMetadata?.name ?: "APK 內建清單",
+                sourceName = bundledSourceMetadata?.name.orEmpty(),
                 sourceRevision = bundledSourceMetadata?.revision,
                 sourceDate = bundledSourceMetadata?.sourceDate,
                 entryCount = assembly.compiledBlocklistStatus.entryCount,
@@ -54,8 +55,9 @@ object RuntimeDomainPolicy {
         } else {
             RulePolicyStatus(
                 degradationReason = degradationReason
-                    ?: (assembly.compiledBlocklistStatus as? CompiledBlocklistStatus.Rejected)
-                        ?.reason
+                    ?: (assembly.compiledBlocklistStatus as? CompiledBlocklistStatus.Rejected)?.let {
+                        RulePolicyMessage(R.string.rule_policy_raw_reason, listOf(it.reason))
+                    }
             )
         }
 
@@ -75,7 +77,6 @@ object RuntimeDomainPolicy {
                 is CompiledBlocklistStatus.Loaded -> return privateAssembly.copy(
                     displayStatus = RulePolicyStatus(
                         source = RuleBlocklistSource.PRIVATE_OVERRIDE,
-                        sourceName = "App 私有 override",
                         entryCount = status.entryCount,
                         validation = RuleBlocklistValidation.PRIVATE_STRUCTURE_CHECKED
                     )
@@ -83,7 +84,7 @@ object RuntimeDomainPolicy {
                 is CompiledBlocklistStatus.Rejected -> {
                     if (loadBundledBlocklist == null) return privateAssembly.copy(
                         displayStatus = RulePolicyStatus(
-                        degradationReason = "本機覆寫檔未通過檢查；目前僅使用內建規則：${status.reason}"
+                            degradationReason = RulePolicyMessage(R.string.rule_policy_private_rejected, listOf(status.reason))
                         )
                     )
 
@@ -92,21 +93,23 @@ object RuntimeDomainPolicy {
                         bundledAssembly.copy(
                             displayStatus = bundledStatus(
                                 bundledAssembly,
-                                "本機覆寫檔未通過檢查，已改用 APK 清單：${status.reason}"
+                                RulePolicyMessage(R.string.rule_policy_private_uses_bundle, listOf(status.reason))
                             )
                         )
                     } else {
                         val bundledFailure =
                             (bundledAssembly.compiledBlocklistStatus as? CompiledBlocklistStatus.Rejected)
-                                ?.reason ?: "APK 清單未設定"
+                                ?.reason
                         bundledAssembly.copy(
                             compiledBlocklistStatus = CompiledBlocklistStatus.Rejected(
-                                "本機 override 驗證失敗：${status.reason}；APK 清單回退失敗：$bundledFailure"
+                                "Private override rejected: ${status.reason}. Bundled fallback rejected: ${bundledFailure ?: "No APK list configured"}."
                             ),
                             displayStatus = bundledStatus(
                                 bundledAssembly,
-                                "本機覆寫檔未通過檢查：${status.reason}；" +
-                                    "APK 清單回退失敗：$bundledFailure；目前僅使用內建規則。"
+                                RulePolicyMessage(
+                                    R.string.rule_policy_private_and_bundle_failed,
+                                    listOf(status.reason, bundledFailure ?: RulePolicyMessage(R.string.rule_policy_no_bundle))
+                                )
                             )
                         )
                     }

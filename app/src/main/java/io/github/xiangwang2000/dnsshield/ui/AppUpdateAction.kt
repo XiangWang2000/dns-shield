@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -47,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.xiangwang2000.dnsshield.BuildConfig
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.update.AppUpdateViewModel
 import io.github.xiangwang2000.dnsshield.update.UpdatePhase
 import kotlinx.coroutines.flow.filterNotNull
@@ -82,7 +84,7 @@ internal fun AppUpdateAction(model: AppUpdateViewModel = viewModel()) {
         BadgedBox(badge = { if (updateAvailable) Badge() }) {
             Icon(
                 Icons.Default.SystemUpdate,
-                contentDescription = if (updateAvailable) "App 更新，有新版可下載" else "App 更新"
+                contentDescription = if (updateAvailable) stringResource(R.string.update_available_accessibility) else stringResource(R.string.update_title)
             )
         }
     }
@@ -94,13 +96,13 @@ internal fun AppUpdateAction(model: AppUpdateViewModel = viewModel()) {
         modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("app_update_dialog"),
         onDismissRequest = { if (!downloading) showDialog = false },
         properties = DialogProperties(dismissOnBackPress = !downloading, dismissOnClickOutside = !downloading),
-        title = { Text("App 更新") },
+        title = { Text(stringResource(R.string.update_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("目前版本 v" + BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.update_current_version, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -111,9 +113,9 @@ internal fun AppUpdateAction(model: AppUpdateViewModel = viewModel()) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("自動檢查更新", style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.update_automatic), style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "開啟 App 時，每天最多檢查一次。",
+                            stringResource(R.string.update_automatic_summary),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -121,14 +123,14 @@ internal fun AppUpdateAction(model: AppUpdateViewModel = viewModel()) {
                 }
                 state.available?.let { update ->
                     val size = Formatter.formatShortFileSize(context, update.sizeBytes)
-                    Text("新版 v" + update.versionName + " · " + size, style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.update_available_version, update.versionName, size), style = MaterialTheme.typography.bodyMedium)
                 }
                 val status = when (phase) {
-                    UpdatePhase.Checking -> "正在檢查更新…"
-                    UpdatePhase.InstallPermission -> "請在 Android 設定允許 DNS Shield 安裝應用程式。"
-                    UpdatePhase.Downloading -> "正在下載並核對更新檔…"
-                    UpdatePhase.Installing -> "請在 Android 的安裝畫面確認更新。"
-                    else -> state.message
+                    UpdatePhase.Checking -> stringResource(R.string.update_checking)
+                    UpdatePhase.InstallPermission -> stringResource(R.string.update_permission)
+                    UpdatePhase.Downloading -> stringResource(R.string.update_downloading)
+                    UpdatePhase.Installing -> stringResource(R.string.update_installing)
+                    else -> state.messageResId?.let { stringResource(it) }
                 }
                 if (phase == UpdatePhase.Checking || downloading || phase == UpdatePhase.Installing) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -140,9 +142,9 @@ internal fun AppUpdateAction(model: AppUpdateViewModel = viewModel()) {
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
-                if (phase == UpdatePhase.Available && state.message != null) {
+                if (phase == UpdatePhase.Available && state.messageResId != null) {
                     TextButton(onClick = model::checkForUpdate, modifier = Modifier.testTag("app_update_check")) {
-                        Text("重新檢查")
+                        Text(stringResource(R.string.update_check_again))
                     }
                 }
             }
@@ -150,7 +152,7 @@ internal fun AppUpdateAction(model: AppUpdateViewModel = viewModel()) {
         confirmButton = {
             when (phase) {
                 UpdatePhase.Idle -> TextButton(onClick = model::checkForUpdate, modifier = Modifier.testTag("app_update_check")) {
-                    Text("檢查更新")
+                    Text(stringResource(R.string.update_check))
                 }
                 UpdatePhase.Available -> TextButton(
                     onClick = {
@@ -167,14 +169,14 @@ internal fun AppUpdateAction(model: AppUpdateViewModel = viewModel()) {
                     },
                     modifier = Modifier.testTag("app_update_install")
                 ) {
-                    Text("下載並安裝")
+                    Text(stringResource(R.string.update_download_install))
                 }
-                UpdatePhase.Downloading -> TextButton(onClick = model::cancelDownload) { Text("取消下載") }
+                UpdatePhase.Downloading -> TextButton(onClick = model::cancelDownload) { Text(stringResource(R.string.update_cancel_download)) }
                 else -> Unit
             }
         },
         dismissButton = {
-            if (!downloading) TextButton(onClick = { showDialog = false }) { Text("關閉") }
+            if (!downloading) TextButton(onClick = { showDialog = false }) { Text(stringResource(R.string.update_close)) }
         }
     )
 }

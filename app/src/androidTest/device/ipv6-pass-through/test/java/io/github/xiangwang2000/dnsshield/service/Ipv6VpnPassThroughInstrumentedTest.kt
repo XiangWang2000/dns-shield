@@ -5,6 +5,7 @@ import android.net.VpnService
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.xiangwang2000.dnsshield.R
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -46,7 +47,7 @@ class Ipv6VpnPassThroughInstrumentedTest {
             withTimeout(30_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING } }
             withTimeout(15_000) {
                 DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { "[網路狀態] 網路連線正常" in it }
+                    lines.any { it.startsWith(context.getString(R.string.vpn_network_online, "")) }
                 }
             }
             probe("vpn-on", includeIpv6)
