@@ -1,5 +1,6 @@
 package io.github.xiangwang2000.dnsshield.service
 
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -28,6 +29,113 @@ class DnsMessageValidatorTest {
         val binaryLabel = DnsTestMessages.query(name = "binary.example").also { it[13] = 0xFF.toByte() }
         val parsedBinaryLabel = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(binaryLabel)).query
         assertNull(parsedBinaryLabel.question.domainName)
+    }
+
+    @Test
+    fun preservesQueryInvariantsAcrossBoundedValidVariationsAndRejectsTruncations() {
+        val variations = listOf(
+            Triple("example.com", 1, false),
+            Triple("Ads.Example", 28, false),
+            Triple("one.two.example", 16, true)
+        )
+        val payloadSizes = listOf(0, 512, 1_232, 65_535)
+
+        variations.forEachIndexed { variationIndex, (name, type, edns) ->
+            val sizes = if (edns) payloadSizes else listOf(512)
+            sizes.forEachIndexed { sizeIndex, payloadSize ->
+                val wire = DnsTestMessages.query(
+                    name = name,
+                    type = type,
+                    transactionId = 0x4000 + variationIndex * 16 + sizeIndex,
+                    edns = edns,
+                    udpPayloadSize = payloadSize
+                )
+                val parsed = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(wire)).query
+
+                assertEquals(readUnsignedShort(wire, 0), parsed.transactionId)
+                assertEquals(name.lowercase(), parsed.question.domainName)
+                assertEquals(type, parsed.question.type)
+                assertContentEquals(wire, parsed.wire)
+                val expectedMaxUdpResponseBytes = if (edns) {
+                    payloadSize.coerceAtLeast(512).coerceAtMost(DnsMessageValidator.MAX_UDP_RESPONSE_BYTES)
+                } else {
+                    512
+                }
+                assertEquals(expectedMaxUdpResponseBytes, parsed.maxUdpResponseBytes)
+
+                for (length in 0 until wire.size) {
+                    assertIs<DnsQueryParseResult.Rejected>(DnsMessageValidator.parseQuery(wire.copyOf(length)))
+                }
+
+                val changedIdWire = wire.copyOf().also {
+                    it[0] = (it[0].toInt() xor 0x5A).toByte()
+                    it[1] = (it[1].toInt() xor 0xA5).toByte()
+                }
+                val changedIdQuery = assertIs<DnsQueryParseResult.Valid>(
+                    DnsMessageValidator.parseQuery(changedIdWire)
+                ).query
+                assertEquals(readUnsignedShort(changedIdWire, 0), changedIdQuery.transactionId)
+                assertContentEquals(changedIdWire, changedIdQuery.wire)
+            }
+        }
+    }
+
+    @Test
+    fun preservesInvariantsAcrossFixedSeedProtocolValidQueryCorpus() {
+        val random = Random(0x5EED)
+        val names = listOf(
+            "example.com",
+            "Ads.Example",
+            "one.two.example",
+            "a",
+            "xn--bcher-kva.example",
+            listOf("a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(61)).joinToString(".")
+        )
+        val types = intArrayOf(1, 2, 16, 28, 65, 255)
+        val classes = intArrayOf(1, 3, 4, 255)
+        val udpPayloadSizes = intArrayOf(512, 1_232, 1_400, 4_096, 65_535)
+
+        repeat(320) { caseIndex ->
+            val name = names[random.nextInt(names.size)]
+            val type = types[random.nextInt(types.size)]
+            val clazz = classes[random.nextInt(classes.size)]
+            val transactionId = random.nextInt(0x1_0000)
+            val edns = random.nextBoolean()
+            val udpPayloadSize = udpPayloadSizes[random.nextInt(udpPayloadSizes.size)]
+            val context = "case=$caseIndex name=$name type=$type class=$clazz edns=$edns payload=$udpPayloadSize"
+            val wire = DnsTestMessages.query(
+                name = name,
+                type = type,
+                clazz = clazz,
+                transactionId = transactionId,
+                edns = edns,
+                udpPayloadSize = udpPayloadSize
+            )
+            val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(wire), context).query
+
+            assertEquals(transactionId, query.transactionId, context)
+            assertEquals(name.lowercase(), query.question.domainName, context)
+            assertEquals(name.split('.').size, query.question.labels.size, context)
+            assertEquals(type, query.question.type, context)
+            assertEquals(clazz, query.question.clazz, context)
+            assertEquals(0, query.opcode, context)
+            assertEquals(DnsTestMessages.queryQuestionEnd(wire), query.questionEndOffset, context)
+            assertContentEquals(wire, query.wire, context)
+            assertFalse(query.hasSig0, context)
+            val expectedMaxUdpResponseBytes = if (edns) {
+                udpPayloadSize.coerceAtLeast(512).coerceAtMost(DnsMessageValidator.MAX_UDP_RESPONSE_BYTES)
+            } else {
+                512
+            }
+            assertEquals(expectedMaxUdpResponseBytes, query.maxUdpResponseBytes, context)
+
+            for (length in 0 until wire.size) {
+                assertIs<DnsQueryParseResult.Rejected>(
+                    DnsMessageValidator.parseQuery(wire.copyOf(length)),
+                    "$context truncatedLength=$length"
+                )
+            }
+        }
     }
 
     @Test
@@ -94,38 +202,47 @@ class DnsMessageValidatorTest {
 
     @Test
     fun preservesSig0QueryBytesForPlaintextUpstream() {
-        val queryWithEdns = DnsTestMessages.query(edns = true, udpPayloadSize = 8_192)
         val signer = byteArrayOf(4, 't'.code.toByte(), 'e'.code.toByte(), 's'.code.toByte(), 't'.code.toByte(), 0)
         val signature = ByteArray(64) // Opaque signature bytes for the wire-preservation check.
-        val sigDataSize = 18 + signer.size + signature.size
-        val signedWire = java.nio.ByteBuffer.allocate(queryWithEdns.size + 11 + sigDataSize)
-            .put(queryWithEdns)
-            .put(0)
-            .putShort(24)
-            .putShort(255)
-            .putInt(0)
-            .putShort(sigDataSize.toShort())
-            .putShort(0) // SIG(0) covers the transaction.
-            .put(15)
-            .put(0)
-            .putInt(0)
-            .putInt(0)
-            .putInt(0)
-            .putShort(0)
-            .put(signer)
-            .put(signature)
-            .array()
-            .also { it[11] = 2 }
-        val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(signedWire)).query
-        assertTrue(query.hasSig0)
-        assertEquals(DnsMessageValidator.MAX_UDP_RESPONSE_BYTES, query.maxUdpResponseBytes)
-
-        val upstreamWire = DnsMessageValidator.prepareUpstreamQuery(query)
-        val upstreamId = DnsMessageValidator.assignPlaintextTransactionId(upstreamWire, query) {
-            error("A SIG(0) query must keep its client ID")
+        fun signedQuery(queryWire: ByteArray): ByteArray {
+            val sigDataSize = 18 + signer.size + signature.size
+            return java.nio.ByteBuffer.allocate(queryWire.size + 11 + sigDataSize)
+                .put(queryWire)
+                .put(0)
+                .putShort(24)
+                .putShort(255)
+                .putInt(0)
+                .putShort(sigDataSize.toShort())
+                .putShort(0) // SIG(0) covers the transaction.
+                .put(15)
+                .put(0)
+                .putInt(0)
+                .putInt(0)
+                .putInt(0)
+                .putShort(0)
+                .put(signer)
+                .put(signature)
+                .array()
+                .also { it[11] = (readUnsignedShort(queryWire, 10) + 1).toByte() }
         }
-        assertEquals(query.transactionId, upstreamId)
-        assertContentEquals(signedWire, upstreamWire)
+
+        listOf(
+            DnsTestMessages.query(edns = true, udpPayloadSize = 8_192) to DnsMessageValidator.MAX_UDP_RESPONSE_BYTES,
+            DnsTestMessages.query(transactionId = 0xBEEF) to 512
+        ).forEach { (queryWire, expectedUdpSize) ->
+            val signedWire = signedQuery(queryWire)
+            val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(signedWire)).query
+            assertTrue(query.hasSig0)
+            assertEquals(expectedUdpSize, query.maxUdpResponseBytes)
+            assertNull(DnsMessageValidator.withEdnsForSystemRetry(query))
+
+            val upstreamWire = DnsMessageValidator.prepareUpstreamQuery(query)
+            val upstreamId = DnsMessageValidator.assignPlaintextTransactionId(upstreamWire, query) {
+                error("A SIG(0) query must keep its client ID")
+            }
+            assertEquals(query.transactionId, upstreamId)
+            assertContentEquals(signedWire, upstreamWire)
+        }
     }
 
     @Test

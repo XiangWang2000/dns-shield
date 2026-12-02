@@ -49,7 +49,7 @@ internal suspend fun OkHttpClient.lookupDoh(
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 if (continuation.isActive) {
-                    logFailure("DoH request failed for ${request.url.host}: ${e.javaClass.simpleName}")
+                    logFailure("DoH request failed: ${e.javaClass.simpleName}")
                     continuation.resume(null)
                 }
             }
@@ -67,14 +67,14 @@ internal suspend fun OkHttpClient.lookupDoh(
                             )
                             continuation.resume(bytes)
                         } else {
-                            logFailure("DoH HTTP ${response.code} from ${request.url.host}")
+                            logFailure("DoH HTTP ${response.code}")
                             continuation.resume(null)
                         }
                     } else {
                         response.close()
                     }
                 } catch (e: Exception) {
-                    logFailure("DoH response read failed for ${request.url.host}: ${e.javaClass.simpleName}")
+                    logFailure("DoH response read failed: ${e.javaClass.simpleName}")
                     if (continuation.isActive) continuation.resume(null)
                 } finally {
                     try {

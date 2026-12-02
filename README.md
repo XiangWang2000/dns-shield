@@ -29,6 +29,10 @@ Protection · Domain rules · Activity log. Screenshots show the Traditional Chi
 
 To update from within the app, open **App update** (App 更新) in the top-right corner and tap **Check for updates** (檢查更新). Choose whether to download and confirm installation in Android. On Android 8 and later, allow DNS Shield to install apps if Android asks. **Check for updates automatically** (自動檢查更新) is off by default. When enabled, the app checks at most once every 24 hours when you open or return to it. An in-place upgrade requires an APK signed with the same certificate.
 
+## Settings backup
+
+Open **Settings backup** on the Protection tab to export your domain rules, custom resolvers, and excluded apps as JSON. Before importing, the app shows how many entries it will add or skip. It keeps your existing settings when there is a conflict. A backup can include private resolver addresses.
+
 ## Troubleshooting
 
 Starting in v1.7.0, you can pause blocking for five minutes from the app or Quick Settings while keeping the VPN connected.

@@ -51,11 +51,11 @@ class DnsDohHttpClientTest {
         ) { message -> synchronized(logged) { logged += message } }
         try {
             assertNull(lookup())
-            assertEquals(listOf("DoH HTTP 503 from dns.example.test"), logged.toList())
+            assertEquals(listOf("DoH HTTP 503"), logged.toList())
 
             status.set(0)
             assertNull(lookup())
-            assertEquals("DoH request failed for dns.example.test: IOException", logged.last())
+            assertEquals("DoH request failed: IOException", logged.last())
 
             status.set(200)
             body.set(DnsTestMessages.response(queryBytes, name = "wrong.example"))

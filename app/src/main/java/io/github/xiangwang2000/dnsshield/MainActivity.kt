@@ -84,6 +84,7 @@ import io.github.xiangwang2000.dnsshield.service.DohEndpointConfiguration
 import io.github.xiangwang2000.dnsshield.service.VpnLifecycleState
 import io.github.xiangwang2000.dnsshield.service.isIpLiteral
 import io.github.xiangwang2000.dnsshield.ui.AppUpdateAction
+import io.github.xiangwang2000.dnsshield.ui.DnsBackupDialog
 import io.github.xiangwang2000.dnsshield.ui.DomainRulesTab
 import io.github.xiangwang2000.dnsshield.ui.ExemptAppsTab
 import io.github.xiangwang2000.dnsshield.ui.LogsTab
@@ -160,6 +161,7 @@ fun DnsShieldDashboard(
     val context = LocalContext.current
     val localizedResources = LocalResources.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showBackup by rememberSaveable { mutableStateOf(false) }
 
     // Register Launcher for VpnService Intent confirmation (System Permission Interceptor)
     val vpnPrepareLauncher = rememberLauncherForActivityResult(
@@ -267,8 +269,12 @@ fun DnsShieldDashboard(
         onAcknowledgeAlwaysOnVpnReminder = viewModel::acknowledgeAlwaysOnVpnReminder,
         onOpenVpnSettings = { openVpnSettings(context) },
         headerAction = headerAction,
+        onOpenBackup = { showBackup = true },
         modifier = modifier
     )
+    if (showBackup) {
+        DnsBackupDialog(viewModel.backupController, onClose = { showBackup = false })
+    }
 }
 
 @Composable
@@ -297,7 +303,8 @@ fun DnsShieldScreen(
     onAcknowledgeAlwaysOnVpnReminder: () -> Unit = {},
     onOpenVpnSettings: (() -> Unit)? = null,
     headerAction: (@Composable () -> Unit)? = null,
-    onToggleBlockingPause: () -> Unit = {}
+    onToggleBlockingPause: () -> Unit = {},
+    onOpenBackup: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val openVpnSettingsAction = onOpenVpnSettings ?: { openVpnSettings(context) }
@@ -333,7 +340,8 @@ fun DnsShieldScreen(
                             onDismissResolverNotice = onDismissResolverNotice,
                             onAcknowledgeAlwaysOnVpnReminder = onAcknowledgeAlwaysOnVpnReminder,
                             onOpenVpnSettings = openVpnSettingsAction,
-                            onToggleBlockingPause = onToggleBlockingPause
+                            onToggleBlockingPause = onToggleBlockingPause,
+                            onOpenBackup = onOpenBackup
                         )
                         1 -> {
                             LaunchedEffect(Unit) { onLoadAppsIfNeeded() }
@@ -754,7 +762,8 @@ fun ControlCenterTab(
     onDismissResolverNotice: () -> Unit,
     onAcknowledgeAlwaysOnVpnReminder: () -> Unit,
     onOpenVpnSettings: () -> Unit,
-    onToggleBlockingPause: () -> Unit = {}
+    onToggleBlockingPause: () -> Unit = {},
+    onOpenBackup: (() -> Unit)? = null
 ) {
     var deleteCandidate by remember { mutableStateOf<DnsServer?>(null) }
     val localizedResources = LocalResources.current
@@ -938,6 +947,12 @@ fun ControlCenterTab(
                 server, isActive = server.id == uiState.activeDnsServer?.id, onSelect = { onSelectDns(server.id) },
                 onSetPlaintextFallback = { onSetPlaintextFallback(server, it) }, onDelete = { deleteCandidate = server }
             )
+        }
+        if (onOpenBackup != null) item(key = "settings_backup") {
+            TextButton(
+                onClick = onOpenBackup,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("dns_backup_open")
+            ) { Text(stringResource(R.string.backup_title)) }
         }
         item { RuleStatusCard(uiState.rulePolicyStatus) }
         item(key = "dns_diagnostics") {

@@ -212,7 +212,7 @@ jobs:
       # Consent-free coverage that must pass on a freshly booted emulator.
       # VPN-consent variants (D04, D14, D15 smoke) stay manual.
       DEVICE_TEST_CLASSES: >-
-        io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest,io.github.xiangwang2000.dnsshield.data.UserDomainRuleSaveInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionBlocklistAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionPublicSuffixMainAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.service.Ipv6ResolverSettingsInstrumentedTest,io.github.xiangwang2000.dnsshield.service.NativeDnsTcpRuntimeInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.InstalledAppsLoadingInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.VpnStartAuthorizationInstrumentedTest,io.github.xiangwang2000.dnsshield.update.GitHubAppUpdatesInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AndroidUpdateArchiveInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AppUpdateViewModelInstrumentedTest
+        io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsBackupInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest,io.github.xiangwang2000.dnsshield.data.UserDomainRuleSaveInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionBlocklistAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionPublicSuffixMainAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.service.Ipv6ResolverSettingsInstrumentedTest,io.github.xiangwang2000.dnsshield.service.NativeDnsTcpRuntimeInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.InstalledAppsLoadingInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.VpnStartAuthorizationInstrumentedTest,io.github.xiangwang2000.dnsshield.update.GitHubAppUpdatesInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AndroidUpdateArchiveInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AppUpdateViewModelInstrumentedTest
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -280,7 +280,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run consent-free instrumented tests
+      - name: Run instrumented tests
         if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true'
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -295,6 +295,7 @@ jobs:
           script: |
             ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEVICE_TEST_CLASSES"
             ./gradlew --no-daemon --console=plain -PandroidTestBuildType=d15test :app:connectedD15testAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnFailedStartRecoveryInstrumentedTest
+            bash tools/verify-release-logcat.sh
 
       - name: Upload device test reports
         if: always() && steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true'

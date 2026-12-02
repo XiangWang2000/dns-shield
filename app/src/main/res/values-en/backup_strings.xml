@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_title">Settings backup</string>
+    <string name="backup_scope">Export domain rules, custom resolvers, and excluded apps to import after a reinstall or on another device.</string>
+    <string name="backup_file_privacy">Your backup may contain private resolver addresses. Choose a location where you can keep it safe.</string>
+    <string name="backup_export">Export backup</string>
+    <string name="backup_import">Import backup</string>
+    <string name="backup_confirm">Confirm import</string>
+    <string name="backup_cancel">Cancel</string>
+    <string name="backup_close">Close</string>
+    <string name="backup_working">Working with the backup…</string>
+    <string name="backup_import_preview">To add — Domain rules: %1$d · Custom resolvers: %2$d · Excluded apps: %3$d</string>
+    <string name="backup_import_result">Added — Domain rules: %1$d · Custom resolvers: %2$d · Excluded apps: %3$d</string>
+    <string name="backup_skipped">Skipped — Duplicates: %1$d · Conflicts: %2$d</string>
+    <string name="backup_merge_notice">Existing settings take precedence when there is a conflict. New resolvers are available to select in the list.</string>
+    <string name="backup_exclusions_notice">If protection is running, follow the prompt to restart it and apply the app exclusions.</string>
+    <string name="backup_exported">Backup saved.</string>
+    <string name="backup_export_failed">Could not save the backup. Check your settings and the save location, then try again.</string>
+    <string name="backup_read_failed">Could not open the backup. Choose the file again.</string>
+    <string name="backup_import_failed">The import failed. Your existing settings are unchanged. Choose the backup again to retry.</string>
+    <string name="backup_picker_unavailable">Could not open the Android file picker.</string>
+    <string name="backup_too_large">Backups are limited to 4 MiB and 10,000 items.</string>
+    <string name="backup_unsupported">This backup format or version is unsupported. Choose a backup exported from DNS Shield.</string>
+    <string name="backup_invalid">The backup contains invalid settings. Choose another backup.</string>
+</resources>
