@@ -19,6 +19,7 @@ import io.github.xiangwang2000.dnsshield.blocking.PublicSuffixResolverOwner
 import io.github.xiangwang2000.dnsshield.blocking.UserDomainRuleValidation
 import io.github.xiangwang2000.dnsshield.blocking.UserDomainRuleValidator
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
+import io.github.xiangwang2000.dnsshield.data.DnsBackupRepository
 import io.github.xiangwang2000.dnsshield.data.BypassedApp
 import io.github.xiangwang2000.dnsshield.data.DnsResolverMode
 import io.github.xiangwang2000.dnsshield.data.DnsServer
@@ -161,6 +162,14 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
     private val sharedPrefs = application.getSharedPreferences("dns_shield_prefs", Context.MODE_PRIVATE)
     private val publicSuffixResolverOwner by lazy {
         PublicSuffixResolverOwner.fromAssets(application.assets)
+    }
+    internal val backupController by lazy {
+        DnsBackupController(
+            application.contentResolver,
+            DnsBackupRepository(dnsDao, publicSuffixResolverOwner::resolverOrNull),
+            viewModelScope,
+            ::requestDomainPolicyReload
+        )
     }
 
     private val _vpnLifecycleState = MutableStateFlow(DnsVpnService.lifecycleStateFlow.value)
@@ -492,7 +501,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
                 )
             }
             addLog(application.getString(R.string.rule_saved_log, rule.domain, rule.action.name))
-            requestDomainPolicyReloadIfRunning()
+            requestDomainPolicyReload()
             DomainRuleSaveResult.Saved
         } catch (exception: CancellationException) {
             throw exception
@@ -508,7 +517,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         try {
             dnsDao.deleteUserDomainRule(rule.domain, rule.includeSubdomains)
             addLog(application.getString(R.string.rule_deleted_log, rule.domain))
-            requestDomainPolicyReloadIfRunning()
+            requestDomainPolicyReload()
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -532,7 +541,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         )
         val previous = dnsDao.replaceUserDomainRule(rule)
         addLog(application.getString(R.string.rule_allowed_log, rule.domain))
-        requestDomainPolicyReloadIfRunning()
+        requestDomainPolicyReload()
         DomainRuleUndoToken(
             domain = rule.domain,
             includeSubdomains = false,
@@ -550,13 +559,16 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         )
         if (restored) {
             addLog(application.getString(R.string.rule_undone_log, token.domain))
-            requestDomainPolicyReloadIfRunning()
+            requestDomainPolicyReload()
         }
         restored
     }
 
-    private fun requestDomainPolicyReloadIfRunning() {
-        if (DnsVpnService.lifecycleStateFlow.value != VpnLifecycleState.RUNNING) return
+    private fun requestDomainPolicyReload() {
+        val lifecycleState = DnsVpnService.lifecycleStateFlow.value
+        if (lifecycleState != VpnLifecycleState.STARTING && lifecycleState != VpnLifecycleState.RUNNING) {
+            return
+        }
         val intent = Intent(getApplication(), DnsVpnService::class.java).apply {
             action = DnsVpnService.ACTION_RELOAD_DOMAIN_POLICY
         }

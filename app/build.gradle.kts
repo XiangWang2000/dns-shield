@@ -61,9 +61,14 @@ android {
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
     externalNativeBuild { ndkBuild { arguments += "NDK_APPLICATION_MK=${projectDir}/src/main/cpp/Application.mk" } }
     targetSdk = 37
-    versionCode = 14
-    versionName = "1.7.0"
-    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    versionCode = 15
+    versionName = "1.8.0"
+    // The Release probe uses platform instrumentation without keeping test APIs in the app.
+    testInstrumentationRunner = if (testBuildType == "release") {
+      "io.github.xiangwang2000.dnsshield.service.ReleaseLogcatPrivacyInstrumentation"
+    } else {
+      "androidx.test.runner.AndroidJUnitRunner"
+    }
     buildConfigField("boolean", "D14_DEVICE_TEST", "false")
     buildConfigField("int", "DNS_UPSTREAM_PORT", "53")
     if (d15InstrumentationRequested) testBuildType = "d15test"
@@ -107,6 +112,7 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      testProguardFiles("proguard-android-test.pro")
       if (releaseSigningReady) {
         signingConfig = signingConfigs.getByName("release")
       }

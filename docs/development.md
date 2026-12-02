@@ -71,7 +71,7 @@ python tools/ci.py verify-docs
 
 文件變更可先跑文件檢查；程式、依賴、build 設定或 packaged data 變更則依 repository 要求執行完整 verify.ps1。遇到失敗時，先定位並修正第一個失敗步驟，再選足以驗證修正的範圍；只有完整入口仍是本次必需檢查，或仍有未解風險時，才重跑 Full。保留 Gradle、Python 與 JVM 原始錯誤；舊報告的測試數字不能代替本次結果。
 
-device job 的清單定義在 `DEVICE_TEST_CLASSES`，只收錄不需人工同意 VPN 的案例：DAO／migration、使用者網域規則、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取，另加 D15 的未同意啟動案例。需要人工同意 VPN 或切換網路的 D04、D14、D15 生命週期案例仍以 [tools/](../tools) 下的裝置腳本手動執行；文件變更不會啟動 device job。
+device job 的清單定義在 `DEVICE_TEST_CLASSES`，只收錄不需人工同意 VPN 的案例：DAO／migration、使用者網域規則、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取，另加 D15 的未同意啟動案例。CI 最後會執行 [Release Logcat 檢查](../tools/verify-release-logcat.sh)，在專用模擬器安裝以臨時金鑰簽署的縮減版 Release APK。測試確認本機 DoH 上游接到連線、DNS 查詢回傳 `SERVFAIL`，並檢查 App UID 的 Logcat 是否留下測試網域、解析器主機名或端點路徑。需要人工同意 VPN 或切換網路的 D04、D14、D15 生命週期案例仍以 [tools/](../tools) 下的裝置腳本手動執行；文件變更不會啟動 device job。
 
 裝置測試類別以驗證的行為命名，使用 `InstrumentedTest` 結尾，裝置基準測試使用 `InstrumentedBenchmarkTest` 結尾。
 

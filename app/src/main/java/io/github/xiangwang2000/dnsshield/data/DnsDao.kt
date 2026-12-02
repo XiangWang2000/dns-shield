@@ -139,4 +139,25 @@ interface DnsDao {
 
         return deleteDnsServerById(serverId) > 0
     }
+
+    @Transaction
+    suspend fun getDnsBackupSnapshot(): DnsBackupSnapshot = DnsBackupSnapshot(
+        domainRules = getUserDomainRulesList(),
+        dnsServers = getDnsServersList(),
+        bypassedApps = getBypassedAppsList()
+    )
+
+    @Transaction
+    suspend fun applyDnsBackup(payload: DnsBackupPayload): DnsBackupImportCounts {
+        val snapshot = DnsBackupSnapshot(
+            domainRules = getUserDomainRulesList(),
+            dnsServers = getDnsServersList(),
+            bypassedApps = getBypassedAppsList()
+        )
+        val plan = DnsBackupMergePlanner.plan(snapshot, payload)
+        plan.domainRulesToAdd.forEach { insertUserDomainRule(it) }
+        plan.resolversToAdd.forEach { insertDnsServer(it) }
+        plan.appsToAdd.forEach { insertBypassedApp(it) }
+        return plan.counts
+    }
 }
