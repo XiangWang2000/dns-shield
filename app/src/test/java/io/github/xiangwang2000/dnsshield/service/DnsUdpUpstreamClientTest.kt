@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlin.random.Random
@@ -400,6 +401,8 @@ class DnsUdpUpstreamClientTest {
         val queryBytes = DnsTestMessages.query()
         val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(queryBytes)).query
         val delayedDispatcher = QueuedDispatcher()
+        val timeoutMillis = 1_000L
+        val deadline = DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis)
 
         try {
             val request = async(start = CoroutineStart.UNDISPATCHED) {
@@ -408,12 +411,12 @@ class DnsUdpUpstreamClientTest {
                     query = query,
                     server = loopback,
                     port = server.localPort,
-                    deadline = DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis = 10),
-                    attemptTimeoutMillis = 10,
+                    deadline = deadline,
+                    attemptTimeoutMillis = timeoutMillis,
                     ioDispatcher = delayedDispatcher
                 )
             }
-            Thread.sleep(25)
+            delay(deadline.remainingMillis() + 1L)
             delayedDispatcher.runPending()
 
             assertNull(request.await())
