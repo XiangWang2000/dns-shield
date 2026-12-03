@@ -657,7 +657,16 @@ class DnsVpnService : VpnService() {
         if (activeService?.get() !== this || lifecycleStateFlow.value != VpnLifecycleState.RUNNING) return false
         val now = SystemClock.elapsedRealtime()
         setBlockingPauseLocked(
-            if (blockingPause?.isActiveAt(now) == true) null else DnsBlockingPause(now)
+            if (blockingPause?.isActiveAt(now) == true) {
+                null
+            } else {
+                DnsBlockingPause(
+                    now,
+                    durationMillis = testHooks.blockingPauseDurationMillis(
+                        DnsBlockingPause.DEFAULT_DURATION_MILLIS
+                    )
+                )
+            }
         )
         true
     }
@@ -1629,6 +1638,7 @@ class DnsVpnService : VpnService() {
             ) ?: return
 
             establishedFd = descriptor
+            testHooks.recordD14TunnelChange()
             // Include rules saved while the VPN interface was being established.
             reloadDomainPolicy(requestGeneration)
             if (!isCurrentStartRequest(requestGeneration)) {
@@ -2386,6 +2396,7 @@ class DnsVpnService : VpnService() {
         val sessionJob = tunnelParentJob
         val inputOwner = tunnelInputOwner
         vpnInterface = null
+        if (descriptor != null) testHooks.recordD14TunnelChange()
         tunnelParentJob = null
         tunnelScope = null
         tunnelInputOwner = null

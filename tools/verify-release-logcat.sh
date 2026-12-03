@@ -27,7 +27,9 @@ keytool -genkeypair -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 2 \
 
 ./gradlew --no-daemon --console=plain -PandroidTestBuildType=release \
     :app:assembleRelease :app:assembleReleaseAndroidTest
-adb install app/build/outputs/apk/release/app-release.apk
+release_apk=app/build/outputs/apk/release/app-release.apk
+python tools/verify_release_apk_assets.py --apk "$release_apk"
+adb install "$release_apk"
 adb install app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
 adb shell cmd appops set --user current "$app_package" ACTIVATE_VPN allow
 

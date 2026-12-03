@@ -8,8 +8,8 @@ import java.io.File
  *
  * The stable path is `<filesDir>/blocklists/active.bin`. A missing file means the optional
  * blocklist selects the bundled provider when one is configured. Existing empty, malformed,
- * directory, or unreadable private inputs are passed to [DomainPolicyAssembler] so they are
- * reported as rejected instead of being hidden.
+ * directory, or unreadable private inputs are passed to [DomainPolicyAssembler] as the private
+ * candidate; if rejected, the bundled provider is tried when configured.
  */
 object RuntimeDomainPolicy {
     const val BLOCKLIST_DIRECTORY_NAME = "blocklists"
@@ -20,7 +20,6 @@ object RuntimeDomainPolicy {
 
     fun assemble(
         filesDirectory: File,
-        allowlist: DomainAllowlist = DomainAllowlist.NONE,
         userRules: Iterable<UserDomainRule> = emptyList(),
         builtInMatcher: DomainMatcher = BuiltInDomainMatcher(),
         loadCompiledBlocklist: (File) -> CompiledBlocklist = CompiledBlocklistLoader::fromFile,
@@ -32,7 +31,6 @@ object RuntimeDomainPolicy {
         val privateBlocklistFile = activeFile.takeIf { it.exists() }
 
         fun assembleBundled(): DomainPolicyAssembly = DomainPolicyAssembler.assemble(
-            allowlist = allowlist,
             userRules = userRules,
             builtInMatcher = builtInMatcher,
             compiledBlocklistProvider = loadBundledBlocklist,
@@ -63,11 +61,9 @@ object RuntimeDomainPolicy {
 
         val privateAssembly = privateBlocklistFile?.let { file ->
             DomainPolicyAssembler.assemble(
-                compiledBlocklistFile = file,
-                allowlist = allowlist,
+                compiledBlocklistProvider = { loadCompiledBlocklist(file) },
                 userRules = userRules,
                 builtInMatcher = builtInMatcher,
-                loadCompiledBlocklist = loadCompiledBlocklist,
                 registrableDomainResolverProvider = registrableDomainResolverProvider
             )
         }
@@ -124,7 +120,6 @@ object RuntimeDomainPolicy {
         }
 
         return DomainPolicyAssembler.assemble(
-            allowlist = allowlist,
             userRules = userRules,
             builtInMatcher = builtInMatcher
         )

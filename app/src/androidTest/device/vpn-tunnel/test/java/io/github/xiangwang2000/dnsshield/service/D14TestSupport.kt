@@ -297,20 +297,25 @@ internal fun d14AssertDnsAnswer(response: ByteArray) {
     assertEquals("Expected one answer record.", 1, unsignedShort(response, 6))
 }
 
-internal fun d14AwaitRcode(domain: String, expected: Int, timeoutMillis: Long = 15_000L): ByteArray {
+internal fun d14AwaitRcode(
+    domain: String,
+    expected: Int,
+    timeoutMillis: Long = 15_000L,
+    transactionId: Int = 0x9100
+): ByteArray {
     val deadline = SystemClock.elapsedRealtime() + timeoutMillis
     var lastRcode: Int? = null
     while (SystemClock.elapsedRealtime() < deadline) {
         try {
-            val response = d14SendQuery(domain, 0x9100)
+            val response = d14SendQuery(domain, transactionId)
             lastRcode = d14ResponseCode(response)
             if (lastRcode == expected) return response
         } catch (_: SocketTimeoutException) {
-            // The service may still be installing the reloaded policy; retry until the deadline.
+            // Tunnel startup or policy reload may still be in progress.
         }
         SystemClock.sleep(50L)
     }
-    throw AssertionError("Expected DNS RCODE $expected after live rule reload; last response RCODE was $lastRcode")
+    throw AssertionError("Expected DNS RCODE $expected through the VPN. Last response RCODE was $lastRcode.")
 }
 
 internal fun unsignedShort(bytes: ByteArray, offset: Int): Int =

@@ -327,7 +327,35 @@ fun DnsShieldScreen(
                         uiState.blockingPauseUntilElapsedRealtimeMillis?.let { it > SystemClock.elapsedRealtime() } == true,
                     trailingAction = headerAction
                 )
-                Box(Modifier.weight(1f).widthIn(max = 840.dp).fillMaxWidth().align(Alignment.CenterHorizontally)) {
+                val contentModifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
+                val resolverNotice = uiState.resolverNotice
+                if (selectedTab == 0 && resolverNotice != null) {
+                    Card(
+                        modifier = contentModifier.padding(start = 16.dp, top = 8.dp, end = 16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                stringResource(R.string.dashboard_resolver_notice_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                resolverNotice,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("resolver_notice")
+                            )
+                            TextButton(
+                                onClick = onDismissResolverNotice,
+                                modifier = Modifier.testTag("resolver_notice_dismiss")
+                            ) {
+                                Text(stringResource(R.string.dashboard_dismiss), color = MaterialTheme.colorScheme.onErrorContainer)
+                            }
+                        }
+                    }
+                }
+                Box(contentModifier.weight(1f)) {
                     when (selectedTab) {
                         0 -> ControlCenterTab(
                             uiState = uiState,
@@ -337,7 +365,6 @@ fun DnsShieldScreen(
                             onAddDnsClicked = { showAddDnsDialog = true },
                             onDeleteDns = onDeleteDns,
                             onSetPlaintextFallback = onSetPlaintextFallback,
-                            onDismissResolverNotice = onDismissResolverNotice,
                             onAcknowledgeAlwaysOnVpnReminder = onAcknowledgeAlwaysOnVpnReminder,
                             onOpenVpnSettings = openVpnSettingsAction,
                             onToggleBlockingPause = onToggleBlockingPause,
@@ -759,7 +786,6 @@ fun ControlCenterTab(
     onAddDnsClicked: () -> Unit,
     onDeleteDns: (DnsServer) -> Unit,
     onSetPlaintextFallback: (DnsServer, Boolean) -> Unit,
-    onDismissResolverNotice: () -> Unit,
     onAcknowledgeAlwaysOnVpnReminder: () -> Unit,
     onOpenVpnSettings: () -> Unit,
     onToggleBlockingPause: () -> Unit = {},
@@ -799,22 +825,6 @@ fun ControlCenterTab(
         }
         if (showPermissionNotice) {
             item { NotificationPermissionNotice() }
-        }
-        uiState.resolverNotice?.let { notice ->
-            item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.dashboard_resolver_notice_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                        Text(
-                            notice, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("resolver_notice")
-                        )
-                        TextButton(onClick = onDismissResolverNotice) {
-                            Text(stringResource(R.string.dashboard_dismiss), color = MaterialTheme.colorScheme.onErrorContainer)
-                        }
-                    }
-                }
-            }
         }
         if (showRulePolicyWarning) item { RulePolicyWarning(uiState.rulePolicyStatus) }
         item {

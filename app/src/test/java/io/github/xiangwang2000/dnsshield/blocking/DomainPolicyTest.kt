@@ -7,15 +7,17 @@ import kotlin.test.assertTrue
 
 class DomainPolicyTest {
     @Test
-    fun allowlistTakesPrecedenceOverEveryBlocker() {
+    fun userAllowRuleTakesPrecedenceOverEveryBlocker() {
         var blockerCalls = 0
         val alwaysBlocks = DomainMatcher {
             blockerCalls++
             true
         }
         val matcher = CompositeDomainMatcher(
-            allowlist = ExactDomainAllowlist(listOf("safe.example")),
-            blockers = listOf(alwaysBlocks, alwaysBlocks)
+            blockers = listOf(alwaysBlocks, alwaysBlocks),
+            userRules = UserDomainRuleMatcher(
+                listOf(UserDomainRule("safe.example", DomainRuleAction.ALLOW, includeSubdomains = false))
+            )
         )
 
         assertFalse(matcher.shouldBlock(" SAFE.EXAMPLE "))
@@ -23,10 +25,12 @@ class DomainPolicyTest {
     }
 
     @Test
-    fun exactAllowlistDoesNotPermitSubdomainsOrLookalikes() {
+    fun exactUserAllowRuleDoesNotPermitSubdomainsOrLookalikes() {
         val matcher = CompositeDomainMatcher(
-            allowlist = ExactDomainAllowlist(listOf("example.com")),
-            blockers = listOf(DomainMatcher { true })
+            blockers = listOf(DomainMatcher { true }),
+            userRules = UserDomainRuleMatcher(
+                listOf(UserDomainRule("example.com", DomainRuleAction.ALLOW, includeSubdomains = false))
+            )
         )
 
         assertFalse(matcher.shouldBlock("example.com"))
@@ -68,46 +72,29 @@ class DomainPolicyTest {
     }
 
     @Test
-    fun ignoresBlankAndUnknownWithoutCallingPolicies() {
-        var policyCalls = 0
+    fun ignoresBlankAndUnknownWithoutCallingBlockers() {
+        var blockerCalls = 0
         val matcher = CompositeDomainMatcher(
-            allowlist = DomainAllowlist {
-                policyCalls++
-                false
-            },
             blockers = listOf(DomainMatcher {
-                policyCalls++
+                blockerCalls++
                 true
             })
         )
 
         assertFalse(matcher.shouldBlock(""))
         assertFalse(matcher.shouldBlock(" Unknown "))
-        assertEquals(0, policyCalls)
+        assertEquals(0, blockerCalls)
     }
 
     @Test
     fun snapshotsMutableInputsAtConstruction() {
-        val allowlistEntries = mutableListOf("safe.example")
         val blockers = mutableListOf<DomainMatcher>(DomainMatcher { false })
         val matcher = CompositeDomainMatcher(
-            allowlist = ExactDomainAllowlist(allowlistEntries),
             blockers = blockers
         )
 
-        allowlistEntries += "later.example"
         blockers += DomainMatcher { true }
 
-        assertFalse(matcher.shouldBlock("safe.example"))
         assertFalse(matcher.shouldBlock("later.example"))
-    }
-
-    @Test
-    fun emptyAllowlistEntriesAreIgnored() {
-        val allowlist = ExactDomainAllowlist(listOf("", "  ", "unknown", " UNKNOWN "))
-
-        assertFalse(allowlist.isAllowed(""))
-        assertFalse(allowlist.isAllowed("unknown"))
-        assertFalse(allowlist.isAllowed("example.com"))
     }
 }

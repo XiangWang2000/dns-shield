@@ -182,8 +182,8 @@ switch ($Action) {
             $regressionClasses = "io.github.xiangwang2000.dnsshield.service.VpnTunnelRegressionInstrumentedTest"
             $testOutput = Invoke-Adb $device @("shell", "am", "instrument", "-w", "-e", "class", $regressionClasses, $component)
             $testOutput | ForEach-Object { Write-Host $_ }
-            if (($testOutput -join "`n") -notmatch 'OK \(3 tests\)') {
-                throw "VPN tunnel regressions did not report three passing tests."
+            if (($testOutput -join "`n") -notmatch 'OK \(4 tests\)') {
+                throw "VPN tunnel regressions did not report four passing tests."
             }
             break
         }

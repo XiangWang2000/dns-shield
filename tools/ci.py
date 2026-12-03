@@ -48,6 +48,9 @@ VARIANT_DIRS = {
 }
 CORE_PREFIXES = ("app/src/main/java/", "app/src/main/kotlin/", "app/src/main/res/",
                  "app/src/main/assets/", "app/src/test/")
+SERVICE_TEST_HOOKS = (
+    "app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnServiceTestHooks.kt"
+)
 
 
 def select_scope(paths):
@@ -58,6 +61,9 @@ def select_scope(paths):
         return "Docs", []
     variants = set()
     for path in paths:
+        if path == SERVICE_TEST_HOOKS:
+            variants.update(("d08", "d14"))
+            continue
         if is_documentation(path) or path.startswith(CORE_PREFIXES):
             continue
         parts = path.split("/")

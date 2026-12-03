@@ -131,6 +131,53 @@ class DashboardUsabilityInstrumentedTest {
     }
 
     @Test
+    fun resolverFailureNoticeRemainsVisibleAtScrolledResolver() {
+        val resolvers = (1..8).map { id ->
+            DnsServer(
+                id = id,
+                name = "Plaintext resolver $id",
+                primaryIp = "192.0.2.$id",
+                secondaryIp = null,
+                isActive = id == 8,
+                allowPlaintextFallback = true
+            )
+        }
+        val activeResolver = resolvers.last()
+        val state = mutableStateOf(DnsShieldUiState(dnsServers = resolvers, activeDnsServer = activeResolver))
+        val fallbackAttempts = AtomicInteger()
+        val failureMessage = localizedString(R.string.resolver_requires_encrypted_endpoint)
+        render(
+            onFallback = {
+                fallbackAttempts.incrementAndGet()
+                state.value = state.value.copy(resolverNotice = failureMessage)
+            },
+            state = state,
+            onDismissResolverNotice = { state.value = state.value.copy(resolverNotice = null) }
+        )
+
+        clickVisible("toggle_dns_resolver_list", "control_center_list")
+        val fallbackTag = "dns_plaintext_fallback_${activeResolver.id}"
+        clickVisible(fallbackTag, "control_center_list")
+        waitUntil {
+            fallbackAttempts.get() == 1 && findNode("resolver_notice")?.let { node ->
+                node.isVisibleToUser && textIn(node).contains(failureMessage)
+            } == true
+        }
+        assertTrue("Showing the notice must not scroll to the top", findNode("protection_status_card")?.isVisibleToUser != true)
+
+        click("resolver_notice_dismiss")
+        waitUntil { findNode("resolver_notice")?.isVisibleToUser != true }
+        assertTrue("Dismissing the notice must not move the resolver list", requireNode(fallbackTag).isVisibleToUser)
+        clickVisible(fallbackTag, "control_center_list")
+        waitUntil {
+            fallbackAttempts.get() == 2 && findNode("resolver_notice")?.let { node ->
+                node.isVisibleToUser && textIn(node).contains(failureMessage)
+            } == true
+        }
+        assertTrue("A repeated failure must not scroll to the top", findNode("protection_status_card")?.isVisibleToUser != true)
+    }
+
+    @Test
     fun domainRuleSaveCannotRepeatAndFailureKeepsInput() {
         val attempts = AtomicInteger()
         val result = CompletableDeferred<DomainRuleSaveResult>()
@@ -638,6 +685,7 @@ class DashboardUsabilityInstrumentedTest {
         onAddDns: suspend () -> String? = { null },
         onSelect: () -> Unit = {},
         onFallback: () -> Unit = {},
+        onDismissResolverNotice: () -> Unit = {},
         onRetryApps: () -> Unit = {},
         onSaveRule: suspend (String?) -> DomainRuleSaveResult = { DomainRuleSaveResult.Saved },
         state: MutableState<DnsShieldUiState>? = null,
@@ -662,6 +710,7 @@ class DashboardUsabilityInstrumentedTest {
                             onAddCustomDns = { _, _, _, _, _, _, _, _ -> onAddDns() },
                             onDeleteDns = {},
                             onSetPlaintextFallback = { _, _ -> onFallback() },
+                            onDismissResolverNotice = onDismissResolverNotice,
                             onSearchChange = { query -> state?.let { it.value = it.value.copy(appSearchQuery = query) } },
                             onToggleBypass = { _, _, _ -> },
                             onInfoCardDismiss = {},

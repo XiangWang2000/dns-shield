@@ -47,7 +47,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/install-public-suffix-
 python tools/verify_public_suffix_asset.py --manifest tools/public_suffix_production.json --asset app/src/main/assets/public_suffix.bin
 ~~~
 
-Production verifier 比對 pinned source identity、normalized bytes、artifact SHA-256／size／counts，並從 normalized source 確定性重建 artifact，要求逐 byte 相同。Installer 會先驗證 production outputs，再將候選 binary stage 在目的檔旁，獨立套用 APK asset gate；只有通過才移至 app/src/main/assets/public_suffix.bin。任何失敗都不覆寫目的檔；既有資產若不符合 contract，installer 拒絕替換。
+Production verifier 比對 pinned source identity、normalized bytes、artifact SHA-256／size／counts，並從 normalized source 確定性重建 artifact，要求逐 byte 相同。Installer 會先驗證 production outputs，再將候選 binary stage 在目的檔旁，獨立套用 APK asset gate。若目的檔已存在且內容相同，驗證成功後會直接回報已安裝相同資產；若內容不同，才以原子替換發布新資產。目的檔不存在時則以原子移動安裝。既有資產可屬於前一版 manifest，會保留到新候選驗證成功。任何來源或候選驗證失敗都保留原目的檔，並清除暫存檔。
 
 Build outputs 通過驗證不代表 APK asset 已安裝。Installer 成功後可由末行 verifier 或完整 verify.ps1 確認 main asset；這也不代表 Android 實機 benchmark 已執行。
 

@@ -31,7 +31,7 @@ class ProductionBlocklistAssetInstrumentedTest {
 
             assertEquals(RuleBlocklistSource.APK_BUNDLED, assembly.displayStatus.source)
             assertEquals(RuleBlocklistValidation.APK_VERIFIED, assembly.displayStatus.validation)
-            assertEquals(247_497, assembly.displayStatus.entryCount)
+            assertEquals(247_555, assembly.displayStatus.entryCount)
             assertEquals(loader.sourceMetadata.revision, assembly.displayStatus.sourceRevision)
             assertNotNull(assembly.displayStatus.degradationReason)
             assertTrue(assembly.matcher.shouldBlock("app-measurement.com"))
@@ -60,7 +60,7 @@ class ProductionBlocklistAssetInstrumentedTest {
             )
 
             assertEquals(
-                CompiledBlocklistStatus.Loaded(entryCount = 247_497),
+                CompiledBlocklistStatus.Loaded(entryCount = 247_555),
                 assembly.compiledBlocklistStatus
             )
             assertTrue(assembly.matcher.shouldBlock("app-measurement.com"))
