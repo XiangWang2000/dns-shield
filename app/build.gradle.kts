@@ -186,8 +186,8 @@ android {
     getByName("androidTest") {
       if (releaseInstrumentation) {
         // The platform probe comes from androidTestRelease.
-        java.setSrcDirs(emptyList<String>())
-        kotlin.setSrcDirs(emptyList<String>())
+        java.directories.clear()
+        kotlin.directories.clear()
       } else {
         assets.directories.add(layout.buildDirectory.dir("generated/publicSuffixAndroidTestAssets").get().asFile.absolutePath)
       }
