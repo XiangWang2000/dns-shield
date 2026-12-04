@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.Log
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
@@ -230,31 +229,15 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         }
     }
 
-    private suspend fun showResolverCommandToast(
-        commandId: Long,
+    private fun showResolverCommandMessage(
         message: String,
-        duration: Int = Toast.LENGTH_LONG
-    ) {
-        publishResolverNotice(commandId, message)
-        withContext(Dispatchers.Main) {
-            synchronized(resolverNoticeLock) {
-                if (commandId == latestResolverNoticeCommand) {
-                    Toast.makeText(getApplication(), message, duration).show()
-                }
-            }
-        }
-    }
-
-    private suspend fun showResolverCommandMessage(
-        message: String,
-        commandId: Long,
-        duration: Int = Toast.LENGTH_LONG
+        commandId: Long
     ) {
         addLog(message)
-        showResolverCommandToast(commandId, message, duration)
+        publishResolverNotice(commandId, message)
     }
 
-    private suspend fun reportResolverCommandFailure(
+    private fun reportResolverCommandFailure(
         operation: String,
         exception: Exception,
         message: String,
@@ -762,7 +745,6 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
             val message = application.getString(R.string.resolver_requires_encrypted_endpoint)
             addLog(application.getString(R.string.resolver_strict_failed_log, message))
             publishResolverNotice(resolverNoticeCommand, message)
-            Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
             return
         }
 
@@ -984,10 +966,9 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
                     when (result.value) {
                         ResolverCommandApplyStatus.NOT_SAVED -> {
                             addLog(application.getString(R.string.resolver_delete_last_log))
-                            showResolverCommandToast(
+                            publishResolverNotice(
                                 resolverNoticeCommand,
-                                application.getString(R.string.resolver_delete_last),
-                                Toast.LENGTH_SHORT
+                                application.getString(R.string.resolver_delete_last)
                             )
                         }
                         ResolverCommandApplyStatus.SAVED_UNSYNCED -> {

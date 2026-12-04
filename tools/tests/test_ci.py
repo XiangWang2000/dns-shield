@@ -36,6 +36,13 @@ class CiRoutingTest(unittest.TestCase):
         self.assertEqual(ci.select_scope([f"{device_root}/{source}" for source in suites]),
                          ("Selected", ["d03", "d04", "d08", "d14", "d15"]))
 
+    def test_service_test_hooks_select_both_isolated_consumers(self):
+        hooks = "app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnServiceTestHooks.kt"
+        lifecycle_test = "app/src/androidTest/device/vpn-lifecycle/app/AndroidManifest.xml"
+        self.assertEqual(ci.select_scope([hooks]), ("Selected", ["d08", "d14"]))
+        self.assertEqual(ci.select_scope([lifecycle_test, hooks]),
+                         ("Selected", ["d08", "d14", "d15"]))
+
     def test_shared_configuration_and_unknown_paths_fail_closed(self):
         for path in ("app/build.gradle.kts", "gradle/libs.versions.toml", "gradle.properties",
                      "app/src/main/AndroidManifest.xml", "app/src/main/cpp/Android.mk",

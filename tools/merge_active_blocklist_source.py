@@ -195,53 +195,43 @@ def simple_adguard_rules(source: bytes) -> tuple[list[str], list[str], int]:
     return block_rules, exception_rules, ignored_rule_lines
 
 
+# The merge can omit an entry only when Android's BuiltInDomainMatcher covers it.
+BUILTIN_EXACT_BLOCKS = {
+    "doubleclick.net",
+    "admob.com",
+    "adservice.google.com",
+    "amazon-adsystem.com",
+    "pagead2.googlesyndication.com",
+    "googleads.g.doubleclick.net",
+    "analytics.google.com",
+    "crashlytics.com",
+}
+BUILTIN_SUFFIX_BLOCKS = (
+    ".doubleclick.net",
+    ".admob.com",
+    ".amazon-adsystem.com",
+    ".analytics.google.com",
+    ".adnxs.com",
+    ".adcolony.com",
+    ".adservice.google.com",
+    ".scorecardresearch.com",
+    ".hotjar.com",
+    ".telemetry.mozilla.org",
+    ".adjust.com",
+    ".appsflyer.com",
+)
+BUILTIN_BLOCKED_LABELS = {"ads", "tracker", "telemetry", "analytics", "crashlytics"}
+
+
 def builtin_matches(domain: str) -> bool:
-    """Port of the current BuiltInDomainMatcher.shouldBlock semantics."""
     normalized = domain.lower().strip()
     if not normalized or normalized == "unknown":
         return False
-
-    exact_blocks = {
-        "doubleclick.net",
-        "admob.com",
-        "pagead2.googlesyndication.com",
-        "googleads.g.doubleclick.net",
-        "analytics.google.com",
-        "crashlytics.com",
-    }
-    if normalized in exact_blocks:
-        return True
-
-    suffix_blocks = (
-        ".doubleclick.net",
-        ".admob.com",
-        ".analytics.google.com",
-        ".adnxs.com",
-        ".adcolony.com",
-        ".adservice.google.com",
-        ".scorecardresearch.com",
-        ".hotjar.com",
-        ".telemetry.mozilla.org",
-        ".adjust.com",
-        ".appsflyer.com",
+    return (
+        normalized in BUILTIN_EXACT_BLOCKS
+        or normalized.endswith(BUILTIN_SUFFIX_BLOCKS)
+        or not BUILTIN_BLOCKED_LABELS.isdisjoint(normalized.split("."))
     )
-    if any(normalized.endswith(suffix) for suffix in suffix_blocks):
-        return True
-
-    contains_blocks = (
-        "adservice",
-        "adsystem",
-        "googleads",
-        "pagead",
-        "amazon-adsystem",
-        "telemetry-",
-        "analytics-",
-    )
-    if any(fragment in normalized for fragment in contains_blocks):
-        return True
-
-    exact_blocked_labels = {"ads", "tracker", "telemetry", "analytics", "crashlytics"}
-    return any(label in exact_blocked_labels for label in normalized.split("."))
 
 
 def canonical_domain_bytes(domains: set[str]) -> bytes:

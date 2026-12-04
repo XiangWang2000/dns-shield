@@ -8,24 +8,17 @@ DNS Shield keeps domain policy separate from the VPN lifecycle so precedence and
 
 1. Normalize the queried domain with `lowercase().trim()`.
 2. Allow blank and `unknown` values without invoking policy components.
-3. Check the Room-backed user rules; the most-specific match returns ALLOW or BLOCK before any other policy component.
-4. Check `DomainAllowlist`; an allowlist hit bypasses every blocker.
-5. Ask each `DomainMatcher` in order and stop at the first blocking result.
-6. Allow the domain when no blocker matches.
+3. Check the Room-backed user rules; the most-specific match returns ALLOW or BLOCK before any protection list.
+4. Ask each `DomainMatcher` in order and stop at the first blocking result.
+5. Allow the domain when no blocker matches.
 
 The service-level `blockDecisionCache` remains outside this composition and caches the final policy decision using both the normalized domain and the exact published policy assembly.
-
-## Exact allowlist semantics
-
-`ExactDomainAllowlist` matches only the normalized domain stored in the set. Allowing `example.com` does not allow `sub.example.com`, `lookalike-example.com`, or any parent domain.
-
-This exact-only component is separate from user rules, which can explicitly include subdomains and are described below.
 
 ## Room-backed user rules
 
 The `user_domain_rules` Room table stores ALLOW or BLOCK rules with an exact-domain or include-subdomains scope. Rules are retained across app restarts. The unique key is `(domain, includeSubdomains)`, so a domain can have one rule for each scope. The UI asks for confirmation before changing the action of an existing rule with the same domain and scope; revision checks prevent a stale edit from replacing a newer rule.
 
-User rules are normalized to lowercase ASCII domain names. A rule that includes subdomains must pass the Public Suffix List check, so a public suffix cannot be selected as a parent rule. The most-specific matching domain wins; for the same domain, an exact rule takes precedence over its include-subdomains rule for the apex. A matching ALLOW bypasses the exact allowlist and every blocker, while a matching BLOCK overrides them.
+User rules are normalized to lowercase ASCII domain names. A rule that includes subdomains must pass the Public Suffix List check, so a public suffix cannot be selected as a parent rule. The most-specific matching domain wins; for the same domain, an exact rule takes precedence over its include-subdomains rule for the apex. A matching ALLOW bypasses every blocker, while a matching BLOCK overrides the protection lists.
 
 ## Bounded parent-domain matching
 
@@ -45,13 +38,13 @@ A missing, blank, malformed, or unrelated resolver result keeps matching exact-o
 
 `CompiledPublicSuffixList` implements the resolver contract from the deterministic production artifact packaged as `app/src/main/assets/public_suffix.bin`. The artifact identity is verified during routine repository verification and by a real-main-asset Android instrumentation test.
 
-`DomainPolicyAssembler` applies bounded parent traversal only to a validated `CompiledBlocklistMatcher`. `BuiltInDomainMatcher` is not wrapped because it uses explicit exact-domain and suffix rules plus exact blocked-label matches; it does not block arbitrary substrings. The `adservice.google.com` rule covers that domain and its subdomains, and the `amazon-adsystem.com` rule covers its domain and descendants. `CompositeDomainMatcher` is not wrapped so an exact allowlist entry cannot silently become a subdomain allowlist.
+`DomainPolicyAssembler` applies bounded parent traversal only to a validated `CompiledBlocklistMatcher`. `BuiltInDomainMatcher` is not wrapped because it uses explicit exact-domain and suffix rules plus exact blocked-label matches; it does not block arbitrary substrings. The `adservice.google.com` rule covers that domain and its subdomains, and the `amazon-adsystem.com` rule covers its domain and descendants. User rules are evaluated before blockers and retain their configured exact or include-subdomains scope.
 
 The registrable-domain resolver is supplied lazily. The provider is not invoked when no compiled blocklist is configured and is not invoked until a configured blocklist has loaded and passed sorted-artifact validation. If the resolver is unavailable or its provider throws a recoverable `Exception`, the validated compiled matcher remains active in exact-only mode.
 
 ## Policy assembly and fallback
 
-`DomainPolicyAssembler` always includes `BuiltInDomainMatcher`. When a compiled blocklist file is configured, the assembler loads and validates it before adding the compiled matcher after the built-in matcher.
+`DomainPolicyAssembler` always includes `BuiltInDomainMatcher`. RuntimeDomainPolicy supplies a lazy provider for the private override or bundled APK asset, which the assembler validates before adding its matcher.
 
 The assembly result exposes one of three compiled-blocklist states:
 
@@ -69,7 +62,7 @@ Compiled-blocklist loading catches recoverable `Exception` failures only. Fatal 
 <filesDir>/blocklists/active.bin
 ```
 
-In production, a missing private file selects the verified `active.bin` packaged in the APK. Direct callers that do not provide a bundled loader still receive `NotConfigured`, preserving the policy component's optional-source contract. When the private path exists, it takes precedence and is passed to `DomainPolicyAssembler`; empty, malformed, unreadable, non-file, and unsorted overrides are surfaced as `Rejected` rather than silently ignored, and they do not trigger Public Suffix loading.
+In production, an absent or rejected private file falls back to the verified `active.bin` packaged in the APK when that asset is available and valid. After a bundled blocklist validates, the bundled Public Suffix artifact can be loaded to enable bounded parent matching. If the private override and bundled asset are both unavailable or invalid, built-in rules remain active. Direct callers without a bundled loader still receive `NotConfigured` when no private file exists.
 
 The runtime source does not create directories, download a blocklist, or replace files. Production blocklist updates occur only through a reviewed APK release.
 
@@ -87,4 +80,4 @@ Installers are serialized, while domain lookups remain lock-free and delegate th
 
 ## Current scope
 
-The production APK packages a pinned, verified 247,497-entry compiled blocklist derived from 1Hosts Lite and simple AdGuard DNS Filter rules and the reviewed Public Suffix artifact used for bounded parent matching. The app includes a UI for Room-backed exact and include-subdomains ALLOW/BLOCK rules; the repository does not ship a runtime remote-update flow for the packaged blocklist. A private app-files `active.bin` remains an explicit local override; without one, the packaged production list is active by default.
+The production APK packages a pinned, verified 247,555-entry compiled blocklist derived from 1Hosts Lite and simple AdGuard DNS Filter rules and the reviewed Public Suffix artifact used for bounded parent matching. The app includes a UI for Room-backed exact and include-subdomains ALLOW/BLOCK rules; the repository does not ship a runtime remote-update flow for the packaged blocklist. A private app-files `active.bin` remains an explicit local override; without one, the packaged production list is active by default.

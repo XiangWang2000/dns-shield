@@ -63,7 +63,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Selected
 powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Isolated -Variants d15
 ~~~
 
-CI 依變更分類分派同一個 verify.ps1，Full 由 Core 與 Isolated partitions 合作完成。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 的 device job 另在乾淨的 API 34 emulator 上執行固定的 instrumented 案例。CI 會執行文件檢查：
+CI 依變更分類分派同一個 verify.ps1，Full 由 Core 與 Isolated partitions 合作完成。更動 `DnsVpnServiceTestHooks.kt` 時，也會建置使用該介面的 D08 與 D14。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 的 device job 另在乾淨的 API 34 emulator 上執行固定的 instrumented 案例。CI 會執行文件檢查：
 
 ~~~powershell
 python tools/ci.py verify-docs
@@ -77,7 +77,7 @@ device job 的清單定義在 `DEVICE_TEST_CLASSES`，只收錄不需人工同�
 
 共用裝置測試位於 `app/src/androidTest/java/`。隔離測試集中在 `app/src/androidTest/device/`，依用途分為 `ipv6-pass-through`、`vpn-network-recovery`、`upstream-dns`、`vpn-tunnel` 和 `vpn-lifecycle`。各目錄的 `test/` 存放測試程式及資產。有額外 manifest 或輔助程式的變體會放在 `app/`。CI 依這些目錄選擇對應的隔離建置。`vpn-tunnel` 使用 `d14DeviceTest` 建置變體。
 
-`VpnTunnelRegressionInstrumentedTest` 的三個案例分別驗證即時規則重載、查詢過載及停止時清空待處理查詢，以及失敗後還原測試設定。其中實際經過 TUN 的案例需要系統 VPN 同意。連接多台裝置時，請在兩個指令都加上 `-Serial` 指定裝置。
+`VpnTunnelRegressionInstrumentedTest` 的四個案例分別驗證即時規則重載、暫停到期後恢復封鎖且維持同一條 VPN 隧道、查詢過載及停止時清空待處理查詢，以及失敗後還原測試設定。其中實際經過 TUN 的案例需要系統 VPN 同意。連接多台裝置時，請在兩個指令都加上 `-Serial` 指定裝置。
 
 過載案例會逐筆確認前 24 筆都抵達假上游並保留為待處理，再送第 25 筆，確認收到 `SERVFAIL` 且沒有轉送。停用防護後，測試也會確認待處理查詢歸零。
 
@@ -141,6 +141,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/setup-release-signing.
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/release.ps1 -BaselineApk "C:\release\dns-shield-v1.4.0.apk"
 ~~~
 
-`BaselineApk` 必須指向可信任的既有正式 APK，建議使用目前最新公開版本。腳本會先驗證基準 APK 簽章與中繼資料，再執行 Full verify.ps1、建置 Release APK，並要求新版的 applicationId 相同、versionCode 較高且簽章憑證相同。相容性檢查前會清除上次產生的 SHA-256 sidecar，只有通過檢查才會寫入新版 sidecar。CI 另用短期測試金鑰建置並驗證 Release APK，該金鑰只用於建置檢查，不能用來發布或升級正式安裝。
+`BaselineApk` 必須指向可信任的既有正式 APK，建議使用目前最新公開版本。腳本會先驗證基準 APK 簽章與中繼資料，再執行 Full verify.ps1、建置 Release APK，並要求新版的 applicationId 相同、versionCode 較高且簽章憑證相同。相容性檢查前會清除上次產生的 SHA-256 sidecar。寫入新版 sidecar 前，還會透過 [APK 資產檢查](../tools/verify_release_apk_assets.py) 對照 APK 內的 `active.bin` 與 `public_suffix.bin` 和各自的 production manifest。CI 另用短期測試金鑰建置並驗證 Release APK，該金鑰只用於建置檢查，不能用來發布或升級正式安裝。
 
 根目錄的 `.codex-remote-attachments/` 是本機附件暫存目錄，已加入 `.gitignore`，其中檔案不應放入版本控制。

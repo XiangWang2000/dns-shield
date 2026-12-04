@@ -1,13 +1,13 @@
 {
-  "artifact_sha256": "92dc1d6de0a7c0dbb3f8bb59ab6b8151ad39b30b518a5d4d52d4fbbfa51104eb",
-  "artifact_size": 1980000,
-  "entry_count": 247497,
-  "parsed_domains": 247497,
+  "artifact_sha256": "4ff5643372b3e2bf9bc6f90a906482e3671b940826f1c937dbe1b8201e4d3522",
+  "artifact_size": 1980464,
+  "entry_count": 247555,
+  "parsed_domains": 247555,
   "schema_version": 2,
   "source_date": "2026-11-05",
   "source_name": "1Hosts Lite + AdGuard DNS Filter",
   "source_revision": "7a4588e87bcf7e86e0b8169d391b8422bd3c5d36+bef5669f914c1d2419e732feeefde79fcdca0eab",
-  "source_sha256": "016e956d467eb5b7e9b4e1368c511900644b64d8ae5f9f71bd5d0eff85d1c73e",
-  "source_size": 5164290,
-  "unique_domains": 247497
+  "source_sha256": "a81b5e644508bb029548fdc7a0ae40938222cb287fd3ff25f7abc178ed941989",
+  "source_size": 5165979,
+  "unique_domains": 247555
 }

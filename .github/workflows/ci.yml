@@ -159,7 +159,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Release APK signature verification failed.' }
           . (Join-Path $PWD 'tools/release-guards.ps1')
           $null = Get-CertificateSha256Digests -VerificationOutput $verification -ApkPath $apkPath
-          'A Release APK was built and verified with an ephemeral CI signing certificate.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          python tools/verify_release_apk_assets.py --apk $apkPath
+          if ($LASTEXITCODE -ne 0) { throw 'Release APK asset verification failed.' }
+          'Built a Release APK and verified both packaged assets and the ephemeral CI signature.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
         shell: pwsh
 
       - name: Stop CI Gradle daemons

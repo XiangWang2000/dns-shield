@@ -1,5 +1,6 @@
 package io.github.xiangwang2000.dnsshield.service
 
+import java.net.BindException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -16,8 +17,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -398,6 +401,8 @@ class DnsUdpUpstreamClientTest {
         val queryBytes = DnsTestMessages.query()
         val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(queryBytes)).query
         val delayedDispatcher = QueuedDispatcher()
+        val timeoutMillis = 1_000L
+        val deadline = DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis)
 
         try {
             val request = async(start = CoroutineStart.UNDISPATCHED) {
@@ -406,12 +411,12 @@ class DnsUdpUpstreamClientTest {
                     query = query,
                     server = loopback,
                     port = server.localPort,
-                    deadline = DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis = 10),
-                    attemptTimeoutMillis = 10,
+                    deadline = deadline,
+                    attemptTimeoutMillis = timeoutMillis,
                     ioDispatcher = delayedDispatcher
                 )
             }
-            Thread.sleep(25)
+            delay(deadline.remainingMillis() + 1L)
             delayedDispatcher.runPending()
 
             assertNull(request.await())
@@ -678,23 +683,25 @@ class DnsUdpUpstreamClientTest {
     }
 
     private fun bindDualProtocolServers(loopback: InetAddress): Pair<DatagramSocket, ServerSocket> {
-        // Reserve UDP first: Windows may allow TCP to select a port excluded from UDP binding.
-        var lastFailure: java.net.BindException? = null
+        // Windows reserves different port ranges for UDP and TCP. Sample a new port on each attempt.
+        var lastFailure: BindException? = null
         var lastPort = 0
         repeat(20) {
-            val udpServer = DatagramSocket(0, loopback)
+            val port = Random.nextInt(49_152, 65_536)
             try {
-                return udpServer to ServerSocket(udpServer.localPort, 1, loopback)
-            } catch (failure: java.net.BindException) {
-                lastPort = udpServer.localPort
+                val udpServer = DatagramSocket(port, loopback)
+                try {
+                    return udpServer to ServerSocket(port, 1, loopback)
+                } catch (failure: Exception) {
+                    udpServer.close()
+                    throw failure
+                }
+            } catch (failure: BindException) {
+                lastPort = port
                 lastFailure = failure
-                udpServer.close()
-            } catch (failure: Exception) {
-                udpServer.close()
-                throw failure
             }
         }
-        throw java.net.BindException("Could not reserve UDP/TCP loopback sockets; last port=$lastPort")
+        throw BindException("Could not reserve UDP/TCP loopback sockets; last port=$lastPort")
             .apply { initCause(lastFailure) }
     }
 

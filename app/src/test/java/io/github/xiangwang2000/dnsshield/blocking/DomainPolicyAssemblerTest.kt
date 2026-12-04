@@ -27,7 +27,7 @@ class DomainPolicyAssemblerTest {
     @Test
     fun addsValidatedCompiledBlocklistAfterBuiltInMatcher() {
         val assembly = DomainPolicyAssembler.assemble(
-            compiledBlocklistFile = writeSharedFixtureToTemporaryFile()
+            compiledBlocklistProvider = { CompiledBlocklistLoader.fromFile(writeSharedFixtureToTemporaryFile()) }
         )
 
         assertEquals(CompiledBlocklistStatus.Loaded(entryCount = 4), assembly.compiledBlocklistStatus)
@@ -37,10 +37,13 @@ class DomainPolicyAssemblerTest {
     }
 
     @Test
-    fun allowlistOverridesBothBuiltInAndCompiledMatchers() {
+    fun userAllowRulesOverrideBothBuiltInAndCompiledMatchers() {
         val assembly = DomainPolicyAssembler.assemble(
-            compiledBlocklistFile = writeSharedFixtureToTemporaryFile(),
-            allowlist = ExactDomainAllowlist(listOf("admob.com", "github.com"))
+            compiledBlocklistProvider = { CompiledBlocklistLoader.fromFile(writeSharedFixtureToTemporaryFile()) },
+            userRules = listOf(
+                UserDomainRule("admob.com", DomainRuleAction.ALLOW, includeSubdomains = false),
+                UserDomainRule("github.com", DomainRuleAction.ALLOW, includeSubdomains = false)
+            )
         )
 
         assertFalse(assembly.matcher.shouldBlock("ADMOB.COM"))
@@ -56,7 +59,7 @@ class DomainPolicyAssemblerTest {
         }
 
         val assembly = DomainPolicyAssembler.assemble(
-            compiledBlocklistFile = malformedFile
+            compiledBlocklistProvider = { CompiledBlocklistLoader.fromFile(malformedFile) }
         )
 
         val rejected = assertIs<CompiledBlocklistStatus.Rejected>(
@@ -85,7 +88,7 @@ class DomainPolicyAssemblerTest {
             deleteOnExit()
         }
 
-        val assembly = DomainPolicyAssembler.assemble(compiledBlocklistFile = file)
+        val assembly = DomainPolicyAssembler.assemble(compiledBlocklistProvider = { CompiledBlocklistLoader.fromFile(file) })
 
         assertIs<CompiledBlocklistStatus.Rejected>(assembly.compiledBlocklistStatus)
     }
@@ -93,12 +96,11 @@ class DomainPolicyAssemblerTest {
     @Test
     fun reportsInjectedLoaderFailureWithoutDisablingBuiltInMatcher() {
         val assembly = DomainPolicyAssembler.assemble(
-            compiledBlocklistFile = File("unused.bin"),
-            loadCompiledBlocklist = { throw IllegalStateException("synthetic loader failure") }
+            compiledBlocklistProvider = { throw IllegalStateException("synthetic provider failure") }
         )
 
         assertEquals(
-            CompiledBlocklistStatus.Rejected("synthetic loader failure"),
+            CompiledBlocklistStatus.Rejected("synthetic provider failure"),
             assembly.compiledBlocklistStatus
         )
         assertTrue(assembly.matcher.shouldBlock("admob.com"))

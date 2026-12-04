@@ -46,14 +46,24 @@ if (releaseRequested && !releaseSigningReady) {
 val d08InstrumentationRequested = gradle.startParameter.taskNames.any {
   it.contains("D08test", ignoreCase = true)
 }
+val instrumentationBuildType = when {
+  d08InstrumentationRequested -> "d08test"
+  d15InstrumentationRequested -> "d15test"
+  else -> providers.gradleProperty("androidTestBuildType").getOrElse("debug")
+}
+val releaseInstrumentation = instrumentationBuildType == "release"
 
 android {
   namespace = "io.github.xiangwang2000.dnsshield"
   sourceSets.getByName("main").assets.directories.add(rootProject.file("third_party").absolutePath)
-  compileSdk = 37
+  compileSdk {
+    version = release(37) {
+      minorApiLevel = 1
+    }
+  }
   ndkVersion = "27.2.12479018"
   externalNativeBuild { ndkBuild { path = file("src/main/cpp/Android.mk") } }
-  testBuildType = providers.gradleProperty("androidTestBuildType").getOrElse("debug")
+  testBuildType = instrumentationBuildType
 
   defaultConfig {
     applicationId = "io.github.xiangwang2000.dnsshield"
@@ -61,18 +71,16 @@ android {
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
     externalNativeBuild { ndkBuild { arguments += "NDK_APPLICATION_MK=${projectDir}/src/main/cpp/Application.mk" } }
     targetSdk = 37
-    versionCode = 15
-    versionName = "1.8.0"
+    versionCode = 16
+    versionName = "1.8.1"
     // The Release probe uses platform instrumentation without keeping test APIs in the app.
-    testInstrumentationRunner = if (testBuildType == "release") {
+    testInstrumentationRunner = if (releaseInstrumentation) {
       "io.github.xiangwang2000.dnsshield.service.ReleaseLogcatPrivacyInstrumentation"
     } else {
       "androidx.test.runner.AndroidJUnitRunner"
     }
     buildConfigField("boolean", "D14_DEVICE_TEST", "false")
     buildConfigField("int", "DNS_UPSTREAM_PORT", "53")
-    if (d15InstrumentationRequested) testBuildType = "d15test"
-    if (d08InstrumentationRequested) testBuildType = "d08test"
   }
 
   signingConfigs {
@@ -112,7 +120,6 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      testProguardFiles("proguard-android-test.pro")
       if (releaseSigningReady) {
         signingConfig = signingConfigs.getByName("release")
       }
@@ -177,7 +184,13 @@ android {
       instrumentationSuites[name]?.let { setRoot("src/androidTest/device/$it/test") }
     }
     getByName("androidTest") {
-      assets.directories.add(layout.buildDirectory.dir("generated/publicSuffixAndroidTestAssets").get().asFile.absolutePath)
+      if (releaseInstrumentation) {
+        // The platform probe comes from androidTestRelease.
+        java.directories.clear()
+        kotlin.directories.clear()
+      } else {
+        assets.directories.add(layout.buildDirectory.dir("generated/publicSuffixAndroidTestAssets").get().asFile.absolutePath)
+      }
     }
   }
   packaging {
@@ -206,10 +219,12 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)
   testImplementation(libs.kotlin.test)
-  androidTestImplementation(platform(libs.androidx.compose.bom))
-  androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-  androidTestImplementation(libs.androidx.test.ext.junit)
-  androidTestImplementation(libs.androidx.test.runner)
+  if (!releaseInstrumentation) {
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+  }
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
 }

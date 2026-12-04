@@ -23,6 +23,9 @@ internal class DnsVpnServiceTestHooks(
     @Volatile
     private var d08StartupBenchmarkIsolation = false
 
+    @Volatile
+    private var d14BlockingPauseDurationOverrideMillis: Long? = null
+
     internal val isolatePackages: Boolean
         get() = BuildConfig.D14_DEVICE_TEST || d08StartupBenchmarkIsolation
 
@@ -159,6 +162,35 @@ internal class DnsVpnServiceTestHooks(
 
     internal fun recordD14PacketRejection(reason: PacketRejectionReason) {
         if (BuildConfig.D14_DEVICE_TEST) d14PacketRejectionCounts.incrementAndGet(reason.ordinal)
+    }
+
+    // The hook belongs to the process, so recreating the service cannot reset the count.
+    private val d14TunnelChanges = AtomicLong()
+
+    internal fun recordD14TunnelChange() {
+        if (BuildConfig.D14_DEVICE_TEST) d14TunnelChanges.incrementAndGet()
+    }
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal fun d14TunnelChangeCount(): Long {
+        requireD14Variant()
+        return d14TunnelChanges.get()
+    }
+
+    internal fun blockingPauseDurationMillis(defaultDurationMillis: Long): Long =
+        if (BuildConfig.D14_DEVICE_TEST) {
+            d14BlockingPauseDurationOverrideMillis ?: defaultDurationMillis
+        } else {
+            defaultDurationMillis
+        }
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal fun setD14TestBlockingPauseDurationMillis(durationMillis: Long?) {
+        requireD14Variant()
+        require(durationMillis == null || durationMillis in 1L..60_000L) {
+            "D14 test pause duration must be null or between 1 and 60,000 ms."
+        }
+        d14BlockingPauseDurationOverrideMillis = durationMillis
     }
 
     private fun requireD08Variant() {

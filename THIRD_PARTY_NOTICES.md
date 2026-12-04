@@ -26,7 +26,7 @@ DNS Shield packages a compiled domain blocklist derived from 1Hosts Lite and AdG
 
 ## Combined blocklist and source
 
-On 2026-11-11, DNS Shield combined these snapshots by taking simple AdGuard domain block rules and applying simple AdGuard exceptions to the added domains. The merge excludes AdGuard additions already covered by the 1Hosts Lite input or the built-in matcher. Advanced AdGuard rules are outside the merge. The resulting `active.bin` stores 247,497 sorted FNV-1a 64-bit domain hashes.
+On 2026-11-11, DNS Shield combined these snapshots by taking simple AdGuard domain block rules and applying simple AdGuard exceptions to the added domains. The merge excludes AdGuard additions already covered by the 1Hosts Lite input or the built-in matcher. Advanced AdGuard rules are outside the merge. The packaged `active.bin` stores 247,555 sorted FNV-1a 64-bit domain hashes.
 
 The combined blocklist data is distributed under GNU GPL version 3. The original 1Hosts Lite input is available under MPL 2.0 and is additionally provided under GPL version 3 for use in the combined blocklist under MPL 2.0 section 3.3.
 

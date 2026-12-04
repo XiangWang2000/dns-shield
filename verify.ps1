@@ -41,6 +41,7 @@ foreach ($scriptName in @(
     "tools/prepare-public-suffix-production.ps1",
     "tools/install-public-suffix-asset.ps1",
     "tools/benchmark-runtime-domain-policy-android.ps1",
+    "tools/benchmark_dns_hotpath.ps1",
     "tools/d14-device-test.ps1",
     "tools/d04-device-test.ps1",
     "tools/release.ps1",

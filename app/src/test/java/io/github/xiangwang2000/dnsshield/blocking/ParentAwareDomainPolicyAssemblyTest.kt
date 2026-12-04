@@ -32,7 +32,7 @@ class ParentAwareDomainPolicyAssemblyTest {
     fun extendsValidatedCompiledBlocklistThroughRegistrableBoundary() {
         var resolverProviderCalls = 0
         val assembly = DomainPolicyAssembler.assemble(
-            compiledBlocklistFile = writeSharedFixtureToTemporaryFile(),
+            compiledBlocklistProvider = { CompiledBlocklistLoader.fromFile(writeSharedFixtureToTemporaryFile()) },
             registrableDomainResolverProvider = {
                 resolverProviderCalls++
                 RegistrableDomainResolver { domain ->
@@ -54,7 +54,7 @@ class ParentAwareDomainPolicyAssemblyTest {
     @Test
     fun unavailableResolverKeepsValidatedCompiledMatcherExactOnly() {
         val assembly = DomainPolicyAssembler.assemble(
-            compiledBlocklistFile = writeSharedFixtureToTemporaryFile(),
+            compiledBlocklistProvider = { CompiledBlocklistLoader.fromFile(writeSharedFixtureToTemporaryFile()) },
             registrableDomainResolverProvider = { null }
         )
 
@@ -66,7 +66,7 @@ class ParentAwareDomainPolicyAssemblyTest {
     @Test
     fun resolverProviderFailureKeepsValidatedCompiledMatcherExactOnly() {
         val assembly = DomainPolicyAssembler.assemble(
-            compiledBlocklistFile = writeSharedFixtureToTemporaryFile(),
+            compiledBlocklistProvider = { CompiledBlocklistLoader.fromFile(writeSharedFixtureToTemporaryFile()) },
             registrableDomainResolverProvider = {
                 throw IllegalStateException("synthetic Public Suffix failure")
             }
@@ -79,10 +79,12 @@ class ParentAwareDomainPolicyAssemblyTest {
     }
 
     @Test
-    fun exactAllowlistDoesNotBecomeParentAware() {
+    fun exactUserAllowRuleDoesNotExpandWithParentAwareCompiledMatcher() {
         val assembly = DomainPolicyAssembler.assemble(
-            compiledBlocklistFile = writeSharedFixtureToTemporaryFile(),
-            allowlist = ExactDomainAllowlist(listOf("github.com")),
+            compiledBlocklistProvider = { CompiledBlocklistLoader.fromFile(writeSharedFixtureToTemporaryFile()) },
+            userRules = listOf(
+                UserDomainRule("github.com", DomainRuleAction.ALLOW, includeSubdomains = false)
+            ),
             registrableDomainResolverProvider = {
                 RegistrableDomainResolver { domain ->
                     when {
@@ -106,7 +108,7 @@ class ParentAwareDomainPolicyAssemblyTest {
         var resolverProviderCalls = 0
 
         val assembly = DomainPolicyAssembler.assemble(
-            compiledBlocklistFile = malformedFile,
+            compiledBlocklistProvider = { CompiledBlocklistLoader.fromFile(malformedFile) },
             registrableDomainResolverProvider = {
                 resolverProviderCalls++
                 RegistrableDomainResolver { "example.com" }

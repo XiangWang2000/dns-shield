@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -9,6 +10,9 @@ TOOLS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS_DIR))
 
 from merge_active_blocklist_source import (  # noqa: E402
+    BUILTIN_BLOCKED_LABELS,
+    BUILTIN_EXACT_BLOCKS,
+    BUILTIN_SUFFIX_BLOCKS,
     derive_source,
     validate_production_manifest,
     validate_source_manifest,
@@ -27,6 +31,7 @@ class MergeActiveBlocklistSourceTest(unittest.TestCase):
             "||keep.example^\n"
             "||child.safe.example^\n"
             "||adsystem.test^\n"
+            "||api.adservice.google.com^\n"
             "@@||safe.example^\n"
             "||bad.example/path^\n"
             "! comment\n"
@@ -35,27 +40,45 @@ class MergeActiveBlocklistSourceTest(unittest.TestCase):
         canonical, counts = derive_source(base, adguard)
 
         self.assertEqual(
-            b"base.example\nexisting.example\nkeep.example\n",
+            b"adsystem.test\nbase.example\nexisting.example\nkeep.example\n",
             canonical,
         )
         self.assertEqual(
             {
                 "base_parsed_domains": 2,
                 "base_domains": 2,
-                "simple_block_rule_lines": 5,
-                "simple_block_domains": 5,
+                "simple_block_rule_lines": 6,
+                "simple_block_domains": 6,
                 "simple_exception_rule_lines": 1,
                 "simple_exception_domains": 1,
                 "ignored_noncomment_rule_lines": 1,
                 "excluded_by_base": 2,
                 "excluded_by_builtin_matcher": 1,
                 "excluded_by_simple_exceptions": 1,
-                "extra_domains": 1,
-                "merged_domains": 3,
-                "merged_hashes": 3,
+                "extra_domains": 2,
+                "merged_domains": 4,
+                "merged_hashes": 4,
             },
             counts,
         )
+
+    def test_builtin_deduplication_uses_android_rule_tables(self) -> None:
+        matcher_path = (
+            TOOLS_DIR.parent
+            / "app/src/main/java/io/github/xiangwang2000/dnsshield/blocking/DomainMatcher.kt"
+        )
+        matcher = matcher_path.read_text(encoding="utf-8")
+        for name, expected in (
+            ("exactBlocks", BUILTIN_EXACT_BLOCKS),
+            ("suffixBlocks", BUILTIN_SUFFIX_BLOCKS),
+            ("exactBlockedLabels", BUILTIN_BLOCKED_LABELS),
+        ):
+            with self.subTest(rule_table=name):
+                declaration = re.search(
+                    rf"private val {name}\s*=\s*(?:setOf|listOf)\(([^)]*)\)", matcher
+                )
+                self.assertIsNotNone(declaration, f"Missing Android rule table {name}")
+                self.assertEqual(set(re.findall(r'"([^"]+)"', declaration[1])), set(expected))
 
     def test_schema2_manifests_pin_both_sources_and_artifact_offline(self) -> None:
         source = json.loads(

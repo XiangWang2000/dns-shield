@@ -29,7 +29,7 @@ class ProductionBlocklistAssetLoaderTest {
 
         assertSame(first, second)
         assertEquals(1, reads)
-        assertEquals(247_497, first.entryCount)
+        assertEquals(247_555, first.entryCount)
         assertTrue(matcher.shouldBlock("doubleclick.net"))
         assertTrue(matcher.shouldBlock("app-measurement.com"))
         assertTrue(matcher.shouldBlock("supportmetrics.apple.com"))
@@ -72,11 +72,11 @@ class ProductionBlocklistAssetLoaderTest {
             artifactSha256 = MessageDigest.getInstance("SHA-256")
                 .digest(artifact)
                 .toArtifactHexString(),
-            entryCount = 247_497
+            entryCount = 247_555
         )
 
         assertEquals(
-            247_497,
+            247_555,
             ProductionBlocklistArtifact.verify(artifact, contract).entryCount
         )
     }

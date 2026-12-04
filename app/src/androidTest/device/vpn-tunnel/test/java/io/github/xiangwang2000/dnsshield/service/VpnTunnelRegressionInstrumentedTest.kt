@@ -16,8 +16,10 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -92,6 +94,113 @@ class VpnTunnelRegressionInstrumentedTest {
         } finally {
             fixture.cleanup(serviceStartRequested, testFailure) {
                 if (ruleInserted) dao.deleteUserDomainRule(domain, false)
+            }
+        }
+    }
+
+    @Test
+    fun blockingPauseAllowsDnsUntilExpiryThenBlocksWithVpnRunning() = runBlocking {
+        val context = isolatedD14Context()
+        ensureD14VpnConsent(context)
+        assertEquals(
+            "Stop an existing D14 VPN before running this isolated pause test.",
+            VpnLifecycleState.STOPPED,
+            DnsVpnService.lifecycleStateFlow.value
+        )
+
+        val testHooks = DnsVpnService.testHooks
+        val dao = AppDatabase.getDatabase(context).dnsDao()
+        val domain = "d14-pause-" + System.nanoTime() + ".example.com"
+        assertNull("Test domain unexpectedly already has a rule.", dao.getUserDomainRule(domain, false))
+
+        val fixture = D14FakeUpstreamFixture(context)
+        var serviceStartRequested = false
+        var ruleInserted = false
+        var testFailure: Throwable? = null
+
+        try {
+            fixture.install()
+            ruleInserted = true
+            dao.replaceUserDomainRule(
+                UserDomainRuleEntity(domain = domain, action = "BLOCK", includeSubdomains = false)
+            )
+
+            val tunnelChangesBeforeStart = testHooks.d14TunnelChangeCount()
+            serviceStartRequested = true
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
+            )
+            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+
+            val queryId = 0xA140
+            // Confirm the tunnel is carrying DNS before checking policy transitions with the same query.
+            assertEquals(3, d14ResponseCode(d14AwaitRcode(domain, 3, transactionId = queryId)))
+            assertEquals("The blocked query must not reach the fake upstream.", 0, fixture.upstream.count(domain))
+            assertEquals(VpnLifecycleState.RUNNING, DnsVpnService.lifecycleStateFlow.value)
+
+            val originalTunnelChangeCount = testHooks.d14TunnelChangeCount()
+            assertEquals(
+                "Starting must establish one VPN tunnel.",
+                tunnelChangesBeforeStart + 1,
+                originalTunnelChangeCount
+            )
+            testHooks.setD14TestBlockingPauseDurationMillis(10_000L)
+            assertTrue(
+                "The running VPN must accept its normal pause toggle.",
+                DnsVpnService.requestToggleBlockingPause()
+            )
+            val pauseUntil = withTimeout(5_000L) {
+                DnsVpnService.blockingPauseUntilElapsedRealtimeFlow.first { it != null }
+            }
+            assertTrue(
+                "The pause must remain active for the DNS allow query.",
+                pauseUntil != null && pauseUntil > SystemClock.elapsedRealtime()
+            )
+
+            d14AssertDnsAnswer(d14SendQuery(domain, queryId))
+            assertTrue(
+                "The pause must allow the query to reach the loopback upstream.",
+                fixture.upstream.waitForCount(domain, 1, 5_000L)
+            )
+            assertEquals(VpnLifecycleState.RUNNING, DnsVpnService.lifecycleStateFlow.value)
+            assertEquals(
+                "Pausing must keep the original VPN tunnel.",
+                originalTunnelChangeCount,
+                testHooks.d14TunnelChangeCount()
+            )
+
+            withTimeout(15_000L) {
+                DnsVpnService.blockingPauseUntilElapsedRealtimeFlow.first { it == null }
+            }
+            assertTrue(
+                "Pause expiry must not precede its monotonic deadline.",
+                pauseUntil?.let { SystemClock.elapsedRealtime() >= it } == true
+            )
+            assertEquals(VpnLifecycleState.RUNNING, DnsVpnService.lifecycleStateFlow.value)
+            assertEquals(3, d14ResponseCode(d14SendQuery(domain, queryId)))
+            assertEquals(
+                "The expired pause must block again without another upstream request.",
+                1,
+                fixture.upstream.count(domain)
+            )
+            assertEquals(VpnLifecycleState.RUNNING, DnsVpnService.lifecycleStateFlow.value)
+            assertEquals(
+                "Pause expiry must keep the original VPN tunnel.",
+                originalTunnelChangeCount,
+                testHooks.d14TunnelChangeCount()
+            )
+            assertNull("Fake upstream thread failed.", fixture.upstream.failure)
+        } catch (failure: Throwable) {
+            testFailure = failure
+            throw failure
+        } finally {
+            fixture.cleanup(serviceStartRequested, testFailure) {
+                try {
+                    if (ruleInserted) dao.deleteUserDomainRule(domain, false)
+                } finally {
+                    testHooks.setD14TestBlockingPauseDurationMillis(null)
+                }
             }
         }
     }
