@@ -6,7 +6,7 @@
 
 ### Changed
 
-- 更新 Compose BOM 至 2026.12.00。
+- 更新 Compose BOM 至 2026.12.00、Kotlin Compose 外掛至 2.5.0、Android Gradle Plugin 至 9.5.3，以及 AndroidX Lifecycle 至 2.11.1。
 
 ### Fixed
 
