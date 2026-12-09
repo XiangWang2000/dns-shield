@@ -1,0 +1,42 @@
+<resources>
+    <string name="local_blocklist_manage">管理本機封鎖清單</string>
+    <string name="local_blocklist_title">本機封鎖清單</string>
+    <string name="local_blocklist_description">支援 UTF-8 純網域清單和 hosts 檔。</string>
+    <string name="local_blocklist_manual_allow_priority">手動允許規則優先於本機封鎖清單。</string>
+    <string name="local_blocklist_empty">尚未匯入清單。</string>
+    <string name="local_blocklist_working">正在處理封鎖清單…</string>
+    <string name="local_blocklist_import">選擇封鎖清單檔案</string>
+    <string name="local_blocklist_preview_title">匯入前預覽</string>
+    <string name="local_blocklist_preview_counts">有效網域 %1$d 個，重複 %2$d 筆，略過 %3$d 筆。</string>
+    <string name="local_blocklist_preview_notice">這份清單會封鎖檔案列出的完整網域名稱。</string>
+    <string name="local_blocklist_no_valid_domains">沒有可匯入的有效網域。</string>
+    <plurals name="local_blocklist_domain_count">
+        <item quantity="other">%1$d 個網域</item>
+    </plurals>
+    <string name="local_blocklist_toggle_accessibility">切換「%1$s」的封鎖狀態</string>
+    <string name="local_blocklist_remove_accessibility">移除「%1$s」</string>
+    <string name="local_blocklist_remove_title">移除封鎖清單？</string>
+    <string name="local_blocklist_remove_prompt">確定要移除「%1$s」嗎？</string>
+    <string name="local_blocklist_remove">移除</string>
+    <string name="local_blocklist_apply">匯入</string>
+    <string name="local_blocklist_cancel">取消</string>
+    <string name="local_blocklist_close">完成</string>
+    <string name="local_blocklist_picker_unavailable">無法開啟檔案選擇器。請確認裝置有可用的檔案管理 App，或稍後再試。</string>
+    <string name="local_blocklist_read_failed">無法讀取這個檔案，請選擇可存取的文字清單。</string>
+    <string name="local_blocklist_import_failed">匯入封鎖清單失敗，請檢查檔案後再試。</string>
+    <string name="local_blocklist_update_failed">無法更新這份清單，請稍後再試。</string>
+    <string name="local_blocklist_remove_failed">無法移除這份清單，請稍後再試。</string>
+    <string name="local_blocklist_input_too_large">檔案太大，請改選較小的清單。</string>
+    <string name="local_blocklist_capacity_reached">已達網域筆數上限。請改選較短的清單，或先移除一份已匯入的清單。</string>
+    <string name="local_blocklist_imported">封鎖清單已匯入。</string>
+    <string name="local_blocklist_removed">封鎖清單已移除。</string>
+    <string name="local_blocklist_default_name">本機封鎖清單</string>
+    <string name="local_blocklist_reading">正在讀取檔案…</string>
+    <plurals name="local_blocklist_capacity_remaining">
+        <item quantity="other">目前還能匯入 %1$d 個網域（停用的清單也會計入上限）。</item>
+    </plurals>
+    <plurals name="local_blocklist_capacity_exceeded">
+        <item quantity="other">只能再匯入 %1$d 個網域。請移除一份清單，或選擇筆數較少的檔案。</item>
+    </plurals>
+    <string name="local_blocklist_capacity_changed">可用容量在預覽期間變更了。</string>
+</resources>

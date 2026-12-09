@@ -93,6 +93,7 @@ import io.github.xiangwang2000.dnsshield.viewmodel.DomainRuleSaveResult
 import io.github.xiangwang2000.dnsshield.viewmodel.DomainRuleUndoToken
 import io.github.xiangwang2000.dnsshield.viewmodel.DnsShieldUiState
 import io.github.xiangwang2000.dnsshield.viewmodel.DnsVpnViewModel
+import io.github.xiangwang2000.dnsshield.viewmodel.LocalBlocklistController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -270,6 +271,7 @@ fun DnsShieldDashboard(
         onOpenVpnSettings = { openVpnSettings(context) },
         headerAction = headerAction,
         onOpenBackup = { showBackup = true },
+        localBlocklists = viewModel.localBlocklists,
         modifier = modifier
     )
     if (showBackup) {
@@ -278,7 +280,7 @@ fun DnsShieldDashboard(
 }
 
 @Composable
-fun DnsShieldScreen(
+internal fun DnsShieldScreen(
     uiState: DnsShieldUiState,
     onToggleVpn: () -> Unit,
     onSelectDns: (Int) -> Unit,
@@ -304,7 +306,8 @@ fun DnsShieldScreen(
     onOpenVpnSettings: (() -> Unit)? = null,
     headerAction: (@Composable () -> Unit)? = null,
     onToggleBlockingPause: () -> Unit = {},
-    onOpenBackup: (() -> Unit)? = null
+    onOpenBackup: (() -> Unit)? = null,
+    localBlocklists: LocalBlocklistController? = null
 ) {
     val context = LocalContext.current
     val openVpnSettingsAction = onOpenVpnSettings ?: { openVpnSettings(context) }
@@ -391,7 +394,8 @@ fun DnsShieldScreen(
                             searchQuery = uiState.domainRuleSearchQuery,
                             onSearchChange = onDomainRuleSearchChange,
                             onSaveRule = onSaveDomainRule,
-                            onDeleteRule = onDeleteDomainRule
+                            onDeleteRule = onDeleteDomainRule,
+                            localBlocklists = localBlocklists
                         )
                         3 -> LogsTab(
                             logs = uiState.logs,
@@ -488,7 +492,8 @@ fun ProtectionStatusCard(
     onShowLogs: () -> Unit,
     networkConnectivity: UnderlyingNetworkConnectivity = UnderlyingNetworkConnectivity.UNKNOWN,
     onToggleBlockingPause: () -> Unit = {},
-    blockingPauseUntilElapsedRealtimeMillis: Long? = null
+    blockingPauseUntilElapsedRealtimeMillis: Long? = null,
+    addressConflictMessageResource: Int? = null
 ) {
     val pauseRemainingMillis = rememberBlockingPauseRemainingMillis(blockingPauseUntilElapsedRealtimeMillis)
     val isBlockingPaused = lifecycleState == VpnLifecycleState.RUNNING && pauseRemainingMillis > 0L
@@ -527,7 +532,9 @@ fun ProtectionStatusCard(
                             }
                             VpnLifecycleState.STARTING -> stringResource(R.string.dashboard_description_starting)
                             VpnLifecycleState.STOPPING -> stringResource(R.string.dashboard_description_stopping)
-                            VpnLifecycleState.FAILED -> stringResource(R.string.dashboard_description_error)
+                            VpnLifecycleState.FAILED -> stringResource(
+                                addressConflictMessageResource ?: R.string.dashboard_description_error
+                            )
                             VpnLifecycleState.STOPPED -> stringResource(R.string.dashboard_description_stopped)
                         },
                         modifier = Modifier.testTag("protection_status_description"),
@@ -820,7 +827,8 @@ fun ControlCenterTab(
                 onShowLogs = onShowLogs,
                 networkConnectivity = uiState.networkConnectivity,
                 onToggleBlockingPause = onToggleBlockingPause,
-                blockingPauseUntilElapsedRealtimeMillis = uiState.blockingPauseUntilElapsedRealtimeMillis
+                blockingPauseUntilElapsedRealtimeMillis = uiState.blockingPauseUntilElapsedRealtimeMillis,
+                addressConflictMessageResource = uiState.addressConflictMessageResource
             )
         }
         if (showPermissionNotice) {

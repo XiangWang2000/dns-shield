@@ -21,6 +21,7 @@
     <string name="vpn_resolver_applied">[DNS settings] Applied the new resolver: %1$s</string>
     <string name="vpn_active_resolver_missing">[DNS settings] Could not find the active resolver.</string>
     <string name="vpn_ipv6_address_conflict">The virtual IPv6 DNS address conflicts with this network. Switch networks and restart protection.</string>
+    <string name="vpn_ipv4_address_conflict">The IPv4 address used for protection conflicts with this network. Switch networks and turn on protection again.</string>
     <string name="vpn_protection_error_log">[Protection error] %1$s</string>
     <string name="vpn_protection_started_log">[Protection] The DNS VPN is connected.</string>
     <string name="vpn_admission_overloaded">✗ DNS request limit reached [ID=%1$s]. Returned SERVFAIL.</string>

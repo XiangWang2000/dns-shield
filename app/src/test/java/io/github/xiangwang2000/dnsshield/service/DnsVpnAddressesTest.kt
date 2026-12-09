@@ -6,6 +6,24 @@ import kotlin.test.assertTrue
 
 class DnsVpnAddressesTest {
     @Test
+    fun detectsIpv4AddressAndRoutePrefixConflicts() {
+        fun addressBytes(value: String) = requireNotNull(IpAddressLiteral.parse(value)).toInetAddress().address
+        fun conflicts(networkAddress: String, prefix: Int, gateway: String? = null) =
+            DnsVpnAddresses.conflictsWithIpv4PrefixOrGateway(
+                addressBytes(networkAddress),
+                prefix,
+                gateway?.let { addressBytes(it) }
+            )
+
+        assertTrue(conflicts("10.0.0.0", 24))
+        assertTrue(conflicts("10.0.0.1", 32))
+        assertTrue(conflicts("192.168.1.0", 24, "10.0.0.2"))
+        assertTrue(conflicts("0.0.0.0", 0, "10.0.0.1"))
+        assertFalse(conflicts("0.0.0.0", 0, "192.168.1.1"))
+        assertFalse(conflicts("192.168.1.0", 24, "192.168.1.1"))
+    }
+
+    @Test
     fun detectsOnlyPrefixesContainingAVirtualEndpoint() {
         fun overlaps(address: String, prefix: Int) = DnsVpnAddresses.overlapsIpv6Prefix(
             requireNotNull(IpAddressLiteral.parse(address)).toInetAddress().address, prefix

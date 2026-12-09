@@ -71,7 +71,8 @@ data class DnsShieldUiState(
     val appLoadError: String? = null,
     val alwaysOnVpnEnabled: Boolean? = null,
     val alwaysOnVpnReminderAcknowledged: Boolean = false,
-    val blockingPauseUntilElapsedRealtimeMillis: Long? = null
+    val blockingPauseUntilElapsedRealtimeMillis: Long? = null,
+    val addressConflictMessageResource: Int? = null
 ) {
     val queryCount: Long get() = diagnostics.received
     val blockedAds: Long get() = diagnostics.blocked
@@ -168,6 +169,15 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
             DnsBackupRepository(dnsDao, publicSuffixResolverOwner::resolverOrNull),
             viewModelScope,
             ::requestDomainPolicyReload
+        )
+    }
+
+    internal val localBlocklists by lazy {
+        LocalBlocklistController(
+            application.contentResolver,
+            db.localBlocklistDao(),
+            viewModelScope,
+            defaultName = { application.getString(R.string.local_blocklist_default_name) }
         )
     }
 
@@ -393,6 +403,8 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         )
     }.combine(DnsVpnService.blockingPauseUntilElapsedRealtimeFlow) { state, pauseUntil ->
         state.copy(blockingPauseUntilElapsedRealtimeMillis = pauseUntil)
+    }.combine(DnsVpnService.addressConflictMessageResourceFlow) { state, messageResource ->
+        state.copy(addressConflictMessageResource = messageResource)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -419,7 +431,8 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
             appLoadError = _appLoadError.value,
             alwaysOnVpnEnabled = _alwaysOnVpnEnabled.value,
             alwaysOnVpnReminderAcknowledged = _alwaysOnVpnReminderAcknowledged.value,
-            blockingPauseUntilElapsedRealtimeMillis = DnsVpnService.blockingPauseUntilElapsedRealtimeFlow.value
+            blockingPauseUntilElapsedRealtimeMillis = DnsVpnService.blockingPauseUntilElapsedRealtimeFlow.value,
+            addressConflictMessageResource = DnsVpnService.addressConflictMessageResourceFlow.value
         )
     )
 

@@ -7,9 +7,20 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [BypassedApp::class, DnsServer::class, UserDomainRuleEntity::class], version = 4, exportSchema = false)
+@Database(
+    entities = [
+        BypassedApp::class,
+        DnsServer::class,
+        UserDomainRuleEntity::class,
+        LocalBlocklistEntity::class,
+        LocalBlocklistDomainEntity::class
+    ],
+    version = 5,
+    exportSchema = false
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dnsDao(): DnsDao
+    abstract fun localBlocklistDao(): LocalBlocklistDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -50,6 +61,36 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS local_blocklists (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        enabled INTEGER NOT NULL,
+                        domainCount INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS local_blocklist_domains (
+                        listId INTEGER NOT NULL,
+                        domain TEXT NOT NULL,
+                        PRIMARY KEY(listId, domain),
+                        FOREIGN KEY(listId) REFERENCES local_blocklists(id)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_local_blocklist_domains_domain " +
+                        "ON local_blocklist_domains (domain)"
+                )
+            }
+        }
+
         private fun insertSystemDnsPreset(db: SupportSQLiteDatabase) {
             db.execSQL(
                 """
@@ -70,7 +111,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "dns_shield_database"
                 )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

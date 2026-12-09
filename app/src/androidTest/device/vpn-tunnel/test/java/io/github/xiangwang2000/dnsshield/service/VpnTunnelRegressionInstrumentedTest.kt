@@ -99,6 +99,70 @@ class VpnTunnelRegressionInstrumentedTest {
     }
 
     @Test
+    fun committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent() = runBlocking {
+        val context = isolatedD14Context()
+        ensureD14VpnConsent(context)
+        assertEquals(
+            "Stop an existing D14 VPN before running this local blocklist test.",
+            VpnLifecycleState.STOPPED,
+            DnsVpnService.lifecycleStateFlow.value
+        )
+
+        val blocklistDao = AppDatabase.getDatabase(context).localBlocklistDao()
+        val domain = "d14-local-list-${System.nanoTime()}.example.com"
+        assertTrue("The synthetic domain must not already be enabled.", domain !in blocklistDao.getEnabledDomains())
+
+        val fixture = D14FakeUpstreamFixture(context)
+        val upstream = fixture.upstream
+        var serviceStartRequested = false
+        var importedListId: Long? = null
+        var testFailure: Throwable? = null
+
+        try {
+            fixture.install()
+
+            serviceStartRequested = true
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
+            )
+            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+
+            d14AssertDnsAnswer(d14AwaitRcode(domain, 0))
+            assertEquals("The initial allowed query must reach the fake upstream.", 1, upstream.count(domain))
+
+            val listId = blocklistDao.importList(
+                name = "d14-local-${System.nanoTime()}",
+                domains = setOf(domain)
+            )
+            importedListId = listId
+            assertTrue("The imported domain must be committed as enabled.", domain in blocklistDao.getEnabledDomains())
+
+            assertEquals(3, d14ResponseCode(d14AwaitRcode(domain, 3)))
+            assertEquals("The newly blocked query must not reach upstream.", 1, upstream.count(domain))
+            assertEquals(VpnLifecycleState.RUNNING, DnsVpnService.lifecycleStateFlow.value)
+
+            assertEquals("Disabling the local list must commit.", 1, blocklistDao.setEnabled(listId, false))
+            assertTrue("The disabled domain must leave the enabled policy.", domain !in blocklistDao.getEnabledDomains())
+
+            d14AssertDnsAnswer(d14AwaitRcode(domain, 0))
+            assertTrue(
+                "The re-allowed query must reach upstream after the list is disabled.",
+                upstream.waitForCount(domain, 2, 2_000L)
+            )
+            assertEquals(VpnLifecycleState.RUNNING, DnsVpnService.lifecycleStateFlow.value)
+            assertNull("Fake upstream thread failed.", upstream.failure)
+        } catch (failure: Throwable) {
+            testFailure = failure
+            throw failure
+        } finally {
+            fixture.cleanup(serviceStartRequested, testFailure) {
+                importedListId?.let { blocklistDao.deleteList(it) }
+            }
+        }
+    }
+
+    @Test
     fun blockingPauseAllowsDnsUntilExpiryThenBlocksWithVpnRunning() = runBlocking {
         val context = isolatedD14Context()
         ensureD14VpnConsent(context)

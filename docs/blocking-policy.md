@@ -54,6 +54,10 @@ The assembly result exposes one of three compiled-blocklist states:
 
 Compiled-blocklist loading catches recoverable `Exception` failures only. Fatal JVM errors are not converted into fallback states. Resolver-provider failures are isolated after blocklist validation, so they do not convert a valid compiled blocklist into `Rejected`.
 
+## Local blocklists
+
+The app stores imported lists separately from user rules in Room. Policy assembly snapshots the union of enabled lists as exact ASCII DNS names. A manual allow or block rule still takes precedence, and each list can be enabled, disabled, or removed on its own. While the VPN runs, the service observes Room and reloads when the set of enabled lists changes. The reload uses the same cache invalidation as a manual rule edit.
+
 ## Runtime blocklist source
 
 `RuntimeDomainPolicy` reserves one app-private candidate path:

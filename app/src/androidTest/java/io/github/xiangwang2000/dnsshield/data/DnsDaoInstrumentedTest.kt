@@ -6,8 +6,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.blocking.CompositeDomainMatcher
 import io.github.xiangwang2000.dnsshield.blocking.DomainMatcher
 import io.github.xiangwang2000.dnsshield.blocking.DomainRuleAction
+import io.github.xiangwang2000.dnsshield.blocking.LocalBlocklistLimit
+import io.github.xiangwang2000.dnsshield.blocking.LocalBlocklistLimitException
+import io.github.xiangwang2000.dnsshield.blocking.LocalBlocklistParser
 import io.github.xiangwang2000.dnsshield.blocking.UserDomainRule
 import io.github.xiangwang2000.dnsshield.blocking.UserDomainRuleMatcher
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -137,7 +141,12 @@ class DnsDaoInstrumentedTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "dns-dao-persistence-${System.nanoTime()}.db"
         fun openDatabase() = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+            .addMigrations(
+                AppDatabase.MIGRATION_1_2,
+                AppDatabase.MIGRATION_2_3,
+                AppDatabase.MIGRATION_3_4,
+                AppDatabase.MIGRATION_4_5
+            )
             .build()
 
         fun matcher(rules: List<UserDomainRuleEntity>) = CompositeDomainMatcher(
@@ -176,6 +185,79 @@ class DnsDaoInstrumentedTest {
                 check(context.deleteDatabase(databaseName))
             }
         }
+    }
+
+    @Test
+    fun localBlocklistsToggleAndDeleteIndependently() = runBlocking {
+        val localDao = database.localBlocklistDao()
+        val firstId = localDao.importList("First", setOf("first.example", "shared.example"))
+        val secondId = localDao.importList("Second", setOf("shared.example", "second.example"))
+        assertEquals(listOf(firstId, secondId), localDao.getEnabledListIds())
+
+        assertEquals(
+            listOf("first.example", "second.example", "shared.example"),
+            localDao.getEnabledDomains()
+        )
+        assertEquals(
+            listOf(
+                LocalBlocklistEntity(firstId, "First", true, 2),
+                LocalBlocklistEntity(secondId, "Second", true, 2)
+            ),
+            localDao.observeLists().first()
+        )
+
+        assertEquals(1, localDao.setEnabled(firstId, false))
+        assertEquals(0, localDao.setEnabled(firstId, false))
+        assertEquals(listOf(secondId), localDao.getEnabledListIds())
+        assertEquals(listOf("second.example", "shared.example"), localDao.getEnabledDomains())
+
+        assertEquals(1, localDao.deleteList(secondId))
+        assertEquals(0, localDao.deleteList(secondId))
+        assertTrue(localDao.getEnabledListIds().isEmpty())
+        assertTrue(localDao.getEnabledDomains().isEmpty())
+        assertEquals(listOf(LocalBlocklistEntity(firstId, "First", false, 2)), localDao.observeLists().first())
+        database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM local_blocklist_domains").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(2, cursor.getInt(0))
+        }
+    }
+
+    @Test
+    fun emptyAndOverCapacityImportsFailWithoutChangingStoredLists() = runBlocking {
+        val localDao = database.localBlocklistDao()
+        var emptyRejected = false
+        try {
+            localDao.importList("Empty", emptySet())
+        } catch (_: IllegalArgumentException) {
+            emptyRejected = true
+        }
+        assertTrue(emptyRejected)
+        assertTrue(localDao.observeLists().first().isEmpty())
+        val previewRemaining = LocalBlocklistParser.MAX_DOMAINS - localDao.countStoredDomains()
+        assertEquals(LocalBlocklistParser.MAX_DOMAINS, previewRemaining)
+
+        val domains = (0 until LocalBlocklistParser.MAX_DOMAINS)
+            .map { "domain-$it.example" }
+            .toSet()
+        val listId = localDao.importList("At capacity", domains)
+        assertEquals(1, localDao.setEnabled(listId, false))
+        assertEquals(LocalBlocklistParser.MAX_DOMAINS, localDao.countStoredDomains())
+
+        var limitRejected = false
+        try {
+            localDao.importList("Over capacity", setOf("overflow.example"))
+        } catch (error: LocalBlocklistLimitException) {
+            limitRejected = true
+            assertEquals(LocalBlocklistLimit.DOMAINS, error.limit)
+            assertEquals(0, error.remainingDomains)
+        }
+
+        assertTrue(limitRejected)
+        assertEquals(
+            listOf(LocalBlocklistEntity(listId, "At capacity", false, LocalBlocklistParser.MAX_DOMAINS)),
+            localDao.observeLists().first()
+        )
+        assertTrue(localDao.getEnabledDomains().isEmpty())
     }
 
     private suspend fun insertServer(id: Int, active: Boolean) {
