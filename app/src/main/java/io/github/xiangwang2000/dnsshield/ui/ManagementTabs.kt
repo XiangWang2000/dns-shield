@@ -123,6 +123,7 @@ import io.github.xiangwang2000.dnsshield.ui.theme.CyberEmeraldGlow
 import io.github.xiangwang2000.dnsshield.ui.theme.CyberSky
 import io.github.xiangwang2000.dnsshield.ui.theme.DarkSurface
 import io.github.xiangwang2000.dnsshield.viewmodel.AppIconCache
+import io.github.xiangwang2000.dnsshield.viewmodel.LocalBlocklistController
 import io.github.xiangwang2000.dnsshield.viewmodel.AppInfo
 import io.github.xiangwang2000.dnsshield.viewmodel.DomainRuleSaveResult
 import io.github.xiangwang2000.dnsshield.viewmodel.DomainRuleUndoToken
@@ -399,12 +400,13 @@ fun AppIconAsync(packageName: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun DomainRulesTab(
+internal fun DomainRulesTab(
     rules: List<UserDomainRuleEntity>,
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     onSaveRule: suspend (String, DomainRuleAction, Boolean, String?) -> DomainRuleSaveResult,
-    onDeleteRule: suspend (UserDomainRuleEntity) -> Unit
+    onDeleteRule: suspend (UserDomainRuleEntity) -> Unit,
+    localBlocklists: LocalBlocklistController? = null
 ) {
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var domainInput by rememberSaveable { mutableStateOf("") }
@@ -417,6 +419,7 @@ fun DomainRulesTab(
     var pendingDeleteRule by remember { mutableStateOf<UserDomainRuleEntity?>(null) }
     var deleteError by remember { mutableStateOf<String?>(null) }
     var isDeleting by remember { mutableStateOf(false) }
+    var showLocalBlocklistManager by rememberSaveable { mutableStateOf(false) }
     val localizedResources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -479,6 +482,22 @@ fun DomainRulesTab(
                         style = MaterialTheme.typography.bodyMedium,
                         color = ColorTextSecondary
                     )
+                    localBlocklists?.let { controller ->
+                        TextButton(
+                            onClick = { showLocalBlocklistManager = true },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("local_blocklist_manage_open")
+                        ) {
+                            Text(stringResource(R.string.local_blocklist_manage))
+                        }
+                        if (showLocalBlocklistManager) {
+                            LocalBlocklistManager(
+                                controller = controller,
+                                onClose = { showLocalBlocklistManager = false }
+                            )
+                        }
+                    }
                 }
             }
 

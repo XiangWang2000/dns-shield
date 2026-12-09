@@ -74,6 +74,23 @@ class RuntimeDomainPolicyTest {
     }
 
     @Test
+    fun localBlocklistIsSnapshottedAsAnExactMatcherBelowUserRules() {
+        val domains = mutableListOf("listed.fixture.test", "allowed.fixture.test")
+        val assembly = RuntimeDomainPolicy.assemble(
+            filesDirectory = createFilesDirectory(),
+            localBlocklistDomains = domains,
+            userRules = listOf(UserDomainRule("allowed.fixture.test", DomainRuleAction.ALLOW, false)),
+            loadBundledBlocklist = ::loadSharedFixture
+        )
+        domains.clear()
+
+        assertTrue(assembly.matcher.shouldBlock("listed.fixture.test"))
+        assertFalse(assembly.matcher.shouldBlock("child.listed.fixture.test"))
+        assertFalse(assembly.matcher.shouldBlock("allowed.fixture.test"))
+        assertTrue(assembly.matcher.shouldBlock("admob.com"))
+    }
+
+    @Test
     fun missingActiveFileIsNotConfiguredAndDoesNotCallLoaderOrResolver() {
         val filesDirectory = createFilesDirectory()
         var loaderCalled = false

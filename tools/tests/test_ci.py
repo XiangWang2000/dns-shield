@@ -1,13 +1,138 @@
+from collections import Counter
 import importlib.util
+import re
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location("ci", Path(__file__).resolve().parents[1] / "ci.py")
 ci = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ci)
+
+# Keep the ordinary Debug sources; isolated consent-required suites use custom roots.
+DEBUG_ANDROID_TEST_SOURCE_DIRS = (
+    "app/src/androidTest/java",
+    "app/src/androidTest/kotlin",
+    "app/src/androidTestDebug/java",
+    "app/src/androidTestDebug/kotlin",
+    "app/src/debugAndroidTest/java",
+    "app/src/debugAndroidTest/kotlin",
+)
+
+
+NON_CODE_TOKEN = re.compile(
+    r'"""[\s\S]*?(?:"""|\Z)'
+    r'|"(?:\\.|[^"\\\r\n])*(?:"|(?=\r?$))'
+    r"|'(?:\\.|[^'\\\r\n])*(?:'|(?=\r?$))"
+    r'|//[^\r\n]*|/\*',
+    re.MULTILINE,
+)
+
+
+def _block_comment_end(source, start, *, kotlin):
+    block_depth = 1
+    index = start + 2
+    while index < len(source):
+        if kotlin and source.startswith("/*", index):
+            block_depth += 1
+            index += 2
+        elif source.startswith("*/", index):
+            block_depth -= 1
+            index += 2
+            if block_depth == 0:
+                break
+        else:
+            index += 1
+    return index
+
+
+def _mask_comments_and_literals(source, *, kotlin):
+    masked = list(source)
+    index = 0
+    while match := NON_CODE_TOKEN.search(source, index):
+        if match.group() == "/*":
+            end = _block_comment_end(source, match.start(), kotlin=kotlin)
+        else:
+            end = match.end()
+        for position in range(match.start(), end):
+            if source[position] not in "\r\n":
+                masked[position] = " "
+        index = end
+    return "".join(masked)
+
+
+def _configured_device_test_classes(workflow):
+    lines = workflow.splitlines()
+    key_pattern = re.compile(r"^( *)DEVICE_TEST_CLASSES:[ \t]*(.*)$")
+    keys = [(index, match) for index, line in enumerate(lines) if (match := key_pattern.match(line))]
+    if len(keys) != 1:
+        raise ValueError(f"expected one DEVICE_TEST_CLASSES key, found {len(keys)}")
+
+    key_index, key = keys[0]
+    value = key[2].strip()
+    if value in {">", ">-", ">+", "|", "|-", "|+"}:
+        indent = len(key[1])
+        values = []
+        for line in lines[key_index + 1:]:
+            if line.strip():
+                if len(line) - len(line.lstrip(" ")) <= indent:
+                    break
+                values.append(line.strip())
+        value = " ".join(values)
+    elif value[:1] in {"'", '"'} and value[-1:] == value[:1]:
+        value = value[1:-1]
+    entries = [entry.strip() for entry in value.split(",")]
+    if any(not entry for entry in entries):
+        raise ValueError("DEVICE_TEST_CLASSES is empty or contains an empty entry")
+    return entries
+
+
+def _debug_android_test_class_declarations(root):
+    package_pattern = re.compile(r"(?m)^[ \t]*package[ \t]+([A-Za-z_][\w.]*)")
+    declaration_pattern = re.compile(
+        r"(?m)^(?:(?:public|private|protected|internal|abstract|open|final|sealed|"
+        r"data|enum|annotation|inner|static|fun|expect|actual)\s+)*(?:class|object|interface)"
+        r"\s+([A-Za-z_][\w]*)\b"
+    )
+    declarations = {}
+    for source_root in DEBUG_ANDROID_TEST_SOURCE_DIRS:
+        directory = root / source_root
+        if not directory.is_dir():
+            continue
+        for source in sorted((*directory.rglob("*.kt"), *directory.rglob("*.java"))):
+            text = source.read_text(encoding="utf-8")
+            code = _mask_comments_and_literals(text, kotlin=source.suffix == ".kt")
+            package = package_pattern.search(code)
+            if not package:
+                continue
+            package_name = package.group(1)
+            relative_source = source.relative_to(root).as_posix()
+            for declaration in declaration_pattern.finditer(code):
+                class_name = f"{package_name}.{declaration.group(1)}"
+                declarations.setdefault(class_name, []).append(relative_source)
+    return declarations
+
+
+def _device_test_inventory_errors(configured, declarations):
+    errors = []
+    duplicates = sorted(name for name, count in Counter(configured).items() if count > 1)
+    if duplicates:
+        errors.append(f"duplicate DEVICE_TEST_CLASSES entries: {', '.join(duplicates)}")
+    for name in configured:
+        sources = declarations.get(name, [])
+        if not sources:
+            errors.append(
+                f"DEVICE_TEST_CLASSES entry {name} has no Kotlin/Java class declaration "
+                "in the Debug androidTest source roots."
+            )
+        elif len(sources) > 1:
+            errors.append(
+                f"DEVICE_TEST_CLASSES entry {name} is ambiguous; declarations found in "
+                f"{', '.join(sources)}."
+            )
+    return errors
 
 
 class CiRoutingTest(unittest.TestCase):
@@ -49,12 +174,83 @@ class CiRoutingTest(unittest.TestCase):
                      "app/src/androidTest/java/Shared.kt", ".github/workflows/ci.yml",
                      "app/src/androidTest/device/unknown/test/java/Foo.kt",
                      "app/src/androidTest/device/vpn-tunnel/Foo.kt",
-                     "verify.ps1", "tools/ci.py", "tools/ci_reuse.py", "unexpected/file"):
+                     "verify.ps1", "tools/ci.py", "unexpected/file"):
             self.assertEqual(ci.select_scope([path, "app/src/androidTest/device/vpn-lifecycle/app/AndroidManifest.xml"]),
                              ("Full", []), path)
         self.assertEqual(ci.select_scope(None), ("Full", []))
         self.assertEqual(ci.select_scope([]), ("Full", []))
         self.assertEqual(ci.select_scope(["docs/test.md"]), ("Docs", []))
+
+    def test_device_test_classes_exist_once_in_debug_android_test_sources(self):
+        workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        try:
+            configured = _configured_device_test_classes(workflow)
+        except ValueError as error:
+            self.fail(str(error))
+        declarations = _debug_android_test_class_declarations(ci.ROOT)
+        errors = _device_test_inventory_errors(configured, declarations)
+        self.assertEqual(errors, [], "\n".join(errors))
+
+    def test_device_test_inventory_reports_duplicate_and_missing_entries(self):
+        existing = "io.example.ExistingTest"
+        missing = "io.example.MissingTest"
+        configured = _configured_device_test_classes(
+            f"      DEVICE_TEST_CLASSES: '{existing},{existing},{missing}'"
+        )
+        errors = _device_test_inventory_errors(
+            configured, {existing: ["app/src/androidTest/java/ExistingTest.kt"]}
+        )
+        self.assertEqual(errors, [
+            f"duplicate DEVICE_TEST_CLASSES entries: {existing}",
+            f"DEVICE_TEST_CLASSES entry {missing} has no Kotlin/Java class declaration "
+            "in the Debug androidTest source roots.",
+        ])
+
+    def test_device_test_inventory_ignores_commented_and_literal_declarations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kotlin_source = root / "app/src/androidTest/java/io/example/RenamedTest.kt"
+            java_source = root / "app/src/androidTest/java/io/example/RenamedJavaTest.java"
+            kotlin_source.parent.mkdir(parents=True)
+            kotlin_source.write_text(
+                "package io.example\n"
+                "/* outer comment\n"
+                "    /* nested comment */\n"
+                "class OldTest\n"
+                "*/\n"
+                'val commentMarkers = "/* //"\n'
+                "val slash = '/'\n"
+                "class RenamedTest\n"
+                "val raw = \"\"\"\n"
+                "class RawStringFake\n"
+                "\"\"\"\n",
+                encoding="utf-8",
+            )
+            java_source.write_text(
+                "package io.example;\n"
+                "/*\n"
+                "class OldJavaTest\n"
+                "*/\n"
+                "// class LineCommentFake\n"
+                "public class RenamedJavaTest {\n"
+                '  String value = "class StringLiteralFake";\n'
+                "}\n",
+                encoding="utf-8",
+            )
+
+            declarations = _debug_android_test_class_declarations(root)
+
+        self.assertIn("io.example.RenamedTest", declarations)
+        self.assertIn("io.example.RenamedJavaTest", declarations)
+        for ignored in (
+            "io.example.OldTest",
+            "io.example.RawStringFake",
+            "io.example.OldJavaTest",
+            "io.example.LineCommentFake",
+        ):
+            self.assertNotIn(ignored, declarations)
+        errors = _device_test_inventory_errors(["io.example.OldTest"], declarations)
+        self.assertIn("no Kotlin/Java class declaration", errors[0])
 
     def test_git_history_merge_base_rename_and_unknown_history(self):
         with tempfile.TemporaryDirectory() as directory:

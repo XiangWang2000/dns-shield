@@ -1,0 +1,45 @@
+<resources>
+    <string name="local_blocklist_manage">Manage local blocklists</string>
+    <string name="local_blocklist_title">Local blocklists</string>
+    <string name="local_blocklist_description">Use a UTF-8 domain list or hosts file.</string>
+    <string name="local_blocklist_manual_allow_priority">Manual allow rules take priority over local blocklists.</string>
+    <string name="local_blocklist_empty">No local blocklists yet.</string>
+    <string name="local_blocklist_working">Processing blocklist…</string>
+    <string name="local_blocklist_import">Choose a blocklist file</string>
+    <string name="local_blocklist_preview_title">Import preview</string>
+    <string name="local_blocklist_preview_counts">Valid domains %1$d. Duplicates %2$d. Skipped %3$d.</string>
+    <string name="local_blocklist_preview_notice">This list blocks the exact hostnames in the file.</string>
+    <string name="local_blocklist_no_valid_domains">There are no valid domains to import.</string>
+    <plurals name="local_blocklist_domain_count">
+        <item quantity="one">%1$d domain</item>
+        <item quantity="other">%1$d domains</item>
+    </plurals>
+    <string name="local_blocklist_toggle_accessibility">Toggle blocking for %1$s</string>
+    <string name="local_blocklist_remove_accessibility">Remove %1$s</string>
+    <string name="local_blocklist_remove_title">Remove blocklist?</string>
+    <string name="local_blocklist_remove_prompt">Remove “%1$s” from local blocklists?</string>
+    <string name="local_blocklist_remove">Remove</string>
+    <string name="local_blocklist_apply">Import</string>
+    <string name="local_blocklist_cancel">Cancel</string>
+    <string name="local_blocklist_close">Done</string>
+    <string name="local_blocklist_picker_unavailable">The file picker could not be opened. Check that a file manager is available, then try again.</string>
+    <string name="local_blocklist_read_failed">Could not read this file. Choose a text list that you can access.</string>
+    <string name="local_blocklist_import_failed">The blocklist could not be imported. Check the file and try again.</string>
+    <string name="local_blocklist_update_failed">The blocklist could not be updated. Try again later.</string>
+    <string name="local_blocklist_remove_failed">The blocklist could not be removed. Try again later.</string>
+    <string name="local_blocklist_input_too_large">This file is too large. Choose a smaller list.</string>
+    <string name="local_blocklist_capacity_reached">The domain limit has been reached. Choose a shorter file or remove an existing list.</string>
+    <string name="local_blocklist_imported">Blocklist imported.</string>
+    <string name="local_blocklist_removed">Blocklist removed.</string>
+    <string name="local_blocklist_default_name">Local blocklist</string>
+    <string name="local_blocklist_reading">Reading file…</string>
+    <plurals name="local_blocklist_capacity_remaining">
+        <item quantity="one">Room for %1$d more domain. Disabled lists count toward the limit.</item>
+        <item quantity="other">Room for %1$d more domains. Disabled lists count toward the limit.</item>
+    </plurals>
+    <plurals name="local_blocklist_capacity_exceeded">
+        <item quantity="one">Room for only %1$d more domain. Remove a list or choose a smaller file.</item>
+        <item quantity="other">Room for only %1$d more domains. Remove a list or choose a smaller file.</item>
+    </plurals>
+    <string name="local_blocklist_capacity_changed">Available capacity changed while the preview was open.</string>
+</resources>

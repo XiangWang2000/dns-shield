@@ -25,14 +25,21 @@ object RuntimeDomainPolicy {
         loadCompiledBlocklist: (File) -> CompiledBlocklist = CompiledBlocklistLoader::fromFile,
         loadBundledBlocklist: (() -> CompiledBlocklist)? = null,
         bundledSourceMetadata: RuleSourceMetadata? = null,
+        localBlocklistDomains: Collection<String> = emptyList(),
         registrableDomainResolverProvider: () -> RegistrableDomainResolver? = { null }
     ): DomainPolicyAssembly {
         val activeFile = activeBlocklistFile(filesDirectory)
         val privateBlocklistFile = activeFile.takeIf { it.exists() }
+        val builtInAndLocalMatcher = if (localBlocklistDomains.isEmpty()) {
+            builtInMatcher
+        } else {
+            val localDomains = localBlocklistDomains.toHashSet()
+            DomainMatcher { domain -> domain in localDomains || builtInMatcher.shouldBlock(domain) }
+        }
 
         fun assembleBundled(): DomainPolicyAssembly = DomainPolicyAssembler.assemble(
             userRules = userRules,
-            builtInMatcher = builtInMatcher,
+            builtInMatcher = builtInAndLocalMatcher,
             compiledBlocklistProvider = loadBundledBlocklist,
             registrableDomainResolverProvider = registrableDomainResolverProvider
         )
@@ -63,7 +70,7 @@ object RuntimeDomainPolicy {
             DomainPolicyAssembler.assemble(
                 compiledBlocklistProvider = { loadCompiledBlocklist(file) },
                 userRules = userRules,
-                builtInMatcher = builtInMatcher,
+                builtInMatcher = builtInAndLocalMatcher,
                 registrableDomainResolverProvider = registrableDomainResolverProvider
             )
         }
@@ -121,7 +128,7 @@ object RuntimeDomainPolicy {
 
         return DomainPolicyAssembler.assemble(
             userRules = userRules,
-            builtInMatcher = builtInMatcher
+            builtInMatcher = builtInAndLocalMatcher
         )
     }
 }

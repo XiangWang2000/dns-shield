@@ -21,6 +21,7 @@
     <string name="vpn_resolver_applied">[DNS 變更同步] 已即時套用新 DNS 設定：%1$s</string>
     <string name="vpn_active_resolver_missing">[DNS 變更同步] 找不到目前啟用的 DNS 設定</string>
     <string name="vpn_ipv6_address_conflict">虛擬 IPv6 DNS 位址與目前網路衝突，請切換網路後重新啟動防護。</string>
+    <string name="vpn_ipv4_address_conflict">防護用的 IPv4 位址與目前網路衝突。請切換網路後再開啟防護。</string>
     <string name="vpn_protection_error_log">[防護異常] %1$s</string>
     <string name="vpn_protection_started_log">[防護成功] 安全 DNS 防護已成功啟動並建立通道。</string>
     <string name="vpn_admission_overloaded">✗ 有界請求容量已滿 [ID=%1$s]，已立即回覆 SERVFAIL</string>

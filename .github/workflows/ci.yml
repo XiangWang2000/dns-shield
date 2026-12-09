@@ -14,8 +14,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
-  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -47,13 +45,6 @@ jobs:
         with:
           python-version: "3.13.15"
 
-      - name: Check verified PR tree
-        id: reuse
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python tools/ci_reuse.py check --event "$env:GITHUB_EVENT_PATH" --output "$env:GITHUB_OUTPUT"
-        shell: pwsh
-
       - name: Select verification scope
         id: scope
         run: python tools/ci.py classify --event "$env:GITHUB_EVENT_PATH" --output "$env:GITHUB_OUTPUT"
@@ -70,7 +61,7 @@ jobs:
         shell: pwsh
 
       - name: Check out native submodules
-        if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected')
+        if: steps.scope.outputs.docs_only != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected')
         run: |
           git submodule update --init --recursive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -78,7 +69,7 @@ jobs:
 
       - name: Set up JDK
         id: java
-        if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected')
+        if: steps.scope.outputs.docs_only != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected')
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
@@ -96,7 +87,7 @@ jobs:
         shell: pwsh
 
       - name: Restore Gradle dependencies and build cache
-        if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected') && !inputs.cold_cache
+        if: steps.scope.outputs.docs_only != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected') && !inputs.cold_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -111,7 +102,7 @@ jobs:
             gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ matrix.partition }}-
 
       - name: Verify repository
-        if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected')
+        if: steps.scope.outputs.docs_only != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected')
         env:
           VERIFY_PARTITION: ${{ matrix.partition }}
           VERIFY_SCOPE: ${{ steps.scope.outputs.scope }}
@@ -130,7 +121,7 @@ jobs:
         shell: pwsh
 
       - name: Build and verify signed Release APK
-        if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true' && matrix.partition == 'core'
+        if: steps.scope.outputs.docs_only != 'true' && matrix.partition == 'core'
         run: |
           $keystorePath = Join-Path $env:RUNNER_TEMP 'dns-shield-ci-release.p12'
           $testPassword = [guid]::NewGuid().ToString('N')
@@ -170,7 +161,7 @@ jobs:
         shell: pwsh
 
       - name: Upload test and lint reports
-        if: always() && steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected')
+        if: always() && steps.scope.outputs.docs_only != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ci-reports-${{ github.run_id }}-${{ matrix.partition }}
@@ -180,31 +171,6 @@ jobs:
             app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
           retention-days: 14
-
-      - name: Record verified PR tree
-        if: success() && matrix.partition == 'core' && github.event_name == 'pull_request' && steps.scope.outputs.docs_only != 'true'
-        run: |
-          New-Item -ItemType Directory -Path captures/ci-proof -Force | Out-Null
-          python tools/ci_reuse.py record --event "$env:GITHUB_EVENT_PATH" --output captures/ci-proof/proof.json
-        shell: pwsh
-
-      - name: Upload verified PR tree
-        if: success() && matrix.partition == 'core' && github.event_name == 'pull_request' && steps.scope.outputs.docs_only != 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: verified-tree
-          path: captures/ci-proof/proof.json
-          if-no-files-found: error
-          retention-days: 14
-          overwrite: true
-
-      - name: Report reused verification
-        if: steps.reuse.outputs.reuse == 'true'
-        env:
-          EVIDENCE_URL: ${{ steps.reuse.outputs.evidence_url }}
-        run: |
-          "Reused successful PR verification for the identical Git tree: $env:EVIDENCE_URL" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
-        shell: pwsh
 
   device:
     name: Instrumented device tests
@@ -232,20 +198,13 @@ jobs:
         with:
           python-version: "3.13.15"
 
-      - name: Check verified PR tree
-        id: reuse
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python tools/ci_reuse.py check --event "$env:GITHUB_EVENT_PATH" --output "$env:GITHUB_OUTPUT"
-        shell: pwsh
-
       - name: Select verification scope
         id: scope
         run: python tools/ci.py classify --event "$env:GITHUB_EVENT_PATH" --output "$env:GITHUB_OUTPUT"
         shell: pwsh
 
       - name: Check out native submodules
-        if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
           git submodule update --init --recursive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -253,7 +212,7 @@ jobs:
 
       - name: Set up JDK
         id: java
-        if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.docs_only != 'true'
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
@@ -262,7 +221,7 @@ jobs:
           cache-jdk: ${{ !inputs.cold_cache }}
 
       - name: Restore Gradle dependencies and build cache
-        if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true' && !inputs.cold_cache
+        if: steps.scope.outputs.docs_only != 'true' && !inputs.cold_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -276,14 +235,14 @@ jobs:
             gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-core-
 
       - name: Enable KVM for the emulator
-        if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
       - name: Run instrumented tests
-        if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.docs_only != 'true'
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
@@ -300,7 +259,7 @@ jobs:
             bash tools/verify-release-logcat.sh
 
       - name: Upload device test reports
-        if: always() && steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true'
+        if: always() && steps.scope.outputs.docs_only != 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: device-reports-${{ github.run_id }}

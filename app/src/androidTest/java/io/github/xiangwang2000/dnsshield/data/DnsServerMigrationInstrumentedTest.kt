@@ -51,7 +51,12 @@ class DnsServerMigrationInstrumentedTest {
     @Test
     fun migrationPreservesResolverRowsAndDefaultsToPlaintextFallback() = runBlocking {
         database = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+            .addMigrations(
+                AppDatabase.MIGRATION_1_2,
+                AppDatabase.MIGRATION_2_3,
+                AppDatabase.MIGRATION_3_4,
+                AppDatabase.MIGRATION_4_5
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -91,7 +96,12 @@ class DnsServerMigrationInstrumentedTest {
             legacy.version = 2
         }
         database = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+            .addMigrations(
+                AppDatabase.MIGRATION_1_2,
+                AppDatabase.MIGRATION_2_3,
+                AppDatabase.MIGRATION_3_4,
+                AppDatabase.MIGRATION_4_5
+            )
             .allowMainThreadQueries()
             .build()
         val db = requireNotNull(database)
@@ -158,7 +168,7 @@ class DnsServerMigrationInstrumentedTest {
             legacy.version = 3
         }
         database = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_3_4)
+            .addMigrations(AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
 
@@ -202,7 +212,7 @@ class DnsServerMigrationInstrumentedTest {
 
     private fun assertPreservedBypassAndVersion() {
         val sql = requireNotNull(database).openHelper.readableDatabase
-        assertEquals(4, sql.version)
+        assertEquals(5, sql.version)
         sql.query("SELECT appName, isBypassed FROM bypassed_apps WHERE packageName = 'org.example.mail'")
             .use { cursor ->
                 assertTrue(cursor.moveToFirst())
