@@ -1,13 +1,14 @@
 <resources>
     <string name="local_blocklist_manage">Manage local blocklists</string>
     <string name="local_blocklist_title">Local blocklists</string>
-    <string name="local_blocklist_description">Use a UTF-8 domain list or hosts file.</string>
+    <string name="local_blocklist_description">Choose a UTF-8 domain list or hosts file. Hosts entries must use 0.0.0.0 or 127.0.0.1. Keep the original file to reimport it. Settings backups exclude local blocklists.</string>
     <string name="local_blocklist_manual_allow_priority">Manual allow rules take priority over local blocklists.</string>
     <string name="local_blocklist_empty">No local blocklists yet.</string>
     <string name="local_blocklist_working">Processing blocklist…</string>
     <string name="local_blocklist_import">Choose a blocklist file</string>
     <string name="local_blocklist_preview_title">Import preview</string>
     <string name="local_blocklist_preview_counts">Valid domains %1$d. Duplicates %2$d. Skipped %3$d.</string>
+    <string name="local_blocklist_skipped_hint">Skipped entries may contain unsupported hosts addresses, wildcards, Adblock rules, or invalid domains.</string>
     <string name="local_blocklist_preview_notice">This list blocks the exact hostnames in the file.</string>
     <string name="local_blocklist_no_valid_domains">There are no valid domains to import.</string>
     <plurals name="local_blocklist_domain_count">

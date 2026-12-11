@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="backup_title">Settings backup</string>
-    <string name="backup_scope">Export domain rules, custom resolvers, and excluded apps to import after a reinstall or on another device.</string>
+    <string name="backup_scope">Backups include domain rules, custom resolvers, and excluded apps. They exclude local blocklists. Keep the original list files to import after a reinstall or on another device.</string>
     <string name="backup_file_privacy">Your backup may contain private resolver addresses. Choose a location where you can keep it safe.</string>
     <string name="backup_export">Export backup</string>
     <string name="backup_import">Import backup</string>

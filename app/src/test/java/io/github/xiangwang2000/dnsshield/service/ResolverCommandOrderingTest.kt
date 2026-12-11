@@ -557,6 +557,7 @@ class ResolverCommandOrderingTest {
     fun blockedResolverSendDoesNotHoldGlobalSubmissionLock() = runBlocking {
         val fixture = Fixture()
         val fence = DnsPlaintextFallbackFence()
+        assertTrue(fence.applyStoredPolicy(1, 0, true))
         val sendStarted = CountDownLatch(1)
         val releaseSend = CountDownLatch(1)
         val sendFailure = java.util.concurrent.atomic.AtomicReference<Throwable?>()

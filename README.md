@@ -31,7 +31,7 @@ To update from within the app, open **App update** (App 更新) in the top-right
 
 ## Local blocklists
 
-Open **Domain rules** and choose **Manage local blocklists** to preview a UTF-8 domain list or a hosts file with 0.0.0.0 and 127.0.0.1 entries. You can turn off or remove each imported list. A list blocks the exact names it contains, and your allow rules still take priority. Each file can be up to 4 MiB. All saved lists together can contain up to 50,000 entries, including disabled lists. Keep the source files if you plan to import the lists again on another device.
+Open **Domain rules** and choose **Manage local blocklists** to preview a UTF-8 domain list or a hosts file with 0.0.0.0 and 127.0.0.1 entries. You can turn off or remove each imported list. A list blocks the exact names it contains, and your allow rules still take priority. Each file can be up to 4 MiB. All saved lists together can contain up to 50,000 entries, including disabled lists. Settings backup excludes local blocklists. Keep the source files to import the lists again after reinstalling or switching devices.
 
 ## Settings backup
 
@@ -46,6 +46,7 @@ See the [troubleshooting guide](docs/troubleshooting.md) if an app stops connect
 ## Scope and limitations
 
 - The local VPN filters IPv4 and IPv6 DNS queries sent to its virtual DNS addresses over UDP or TCP port 53. Apps can bypass this filtering by contacting another DNS server directly, using their own DoH or DoT connection, or connecting to an IP address. Ads and regular content served from the same domain are handled together.
+- When the underlying network overlaps a virtual IPv4 address, protection stops or stays off. Switch networks before turning protection back on.
 - IPv6-only networks without 464XLAT need a resolver reachable over IPv6. When DNS64 and NAT64 are needed, the resolver supplies DNS64 and the network supplies NAT64.
 - For protection to resume after reboot, enable **Always-on VPN** for DNS Shield with **Block connections without VPN** turned off. Some devices' battery settings affect whether protection resumes.
 

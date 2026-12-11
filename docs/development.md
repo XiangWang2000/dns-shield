@@ -63,7 +63,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Selected
 powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Isolated -Variants d15
 ~~~
 
-CI 依變更分類分派同一個 verify.ps1，Full 由 Core 與 Isolated partitions 合作完成。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。更動 `DnsVpnServiceTestHooks.kt` 時，也會建置使用該介面的 D08 與 D14。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 的 device job 另在乾淨的 API 34 emulator 上執行固定的 instrumented 案例。CI 會執行文件檢查：
+CI 依變更分類分派同一個 verify.ps1，Full 由 Core 與 Isolated partitions 合作完成。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。更動 `DnsVpnServiceTestHooks.kt` 時，也會建置使用該介面的 D08 與 D14。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 另在 API 24 和 API 34 模擬器上執行指定的裝置測試。CI 會執行文件檢查：
 
 ~~~powershell
 python tools/ci.py verify-docs
@@ -71,13 +71,17 @@ python tools/ci.py verify-docs
 
 文件變更可先跑文件檢查；程式、依賴、build 設定或 packaged data 變更則依 repository 要求執行完整 verify.ps1。遇到失敗時，先定位並修正第一個失敗步驟，再選足以驗證修正的範圍；只有完整入口仍是本次必需檢查，或仍有未解風險時，才重跑 Full。保留 Gradle、Python 與 JVM 原始錯誤；舊報告的測試數字不能代替本次結果。
 
-device job 的清單定義在 `DEVICE_TEST_CLASSES`，CI 會核對每個完整類別名稱在 Debug 裝置測試來源中有唯一的宣告。這份清單只收錄不需人工同意 VPN 的案例：DAO／migration、使用者網域規則、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取，另加 D15 的未同意啟動案例。CI 最後會執行 [Release Logcat 檢查](../tools/verify-release-logcat.sh)，在專用模擬器安裝以臨時金鑰簽署的縮減版 Release APK。測試確認本機 DoH 上游接到連線、DNS 查詢回傳 `SERVFAIL`，並檢查 App UID 的 Logcat 是否留下測試網域、解析器主機名或端點路徑。需要人工同意 VPN 或切換網路的 D04、D14、D15 生命週期案例仍以 [tools/](../tools) 下的裝置腳本手動執行；文件變更不會啟動 device job。
+API 24 的清單定義在 `API24_TEST_CLASSES`，涵蓋目前最低支援版本上的 DAO 與資料庫遷移。API 34 的 `DEVICE_TEST_CLASSES` 涵蓋 DAO／migration、使用者網域規則、本機封鎖清單匯入與管理、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取。CI 會核對 Debug 裝置測試清單所列的類別有唯一的宣告。
+
+API 34 也會執行 D15 的未同意啟動案例，以及在專用模擬器預先授權 VPN 後，執行 D14 本機封鎖清單的熱更新案例。D04、D14 和 D15 其他需要人工同意 VPN 或切換實體網路的案例，可用 [tools/](../tools) 下的裝置腳本手動執行。
+
+[Release Logcat 檢查](../tools/verify-release-logcat.sh) 會在 API 34 專用模擬器安裝以臨時金鑰簽署的縮減版 Release APK。測試確認本機 DoH 上游接到連線、DNS 查詢回傳 `SERVFAIL`，並檢查 App UID 的 Logcat 是否留下測試網域、解析器主機名或端點路徑。僅變更文件時，CI 會略過裝置測試。
 
 裝置測試類別以驗證的行為命名，使用 `InstrumentedTest` 結尾，裝置基準測試使用 `InstrumentedBenchmarkTest` 結尾。
 
 共用裝置測試位於 `app/src/androidTest/java/`。隔離測試集中在 `app/src/androidTest/device/`，依用途分為 `ipv6-pass-through`、`vpn-network-recovery`、`upstream-dns`、`vpn-tunnel` 和 `vpn-lifecycle`。各目錄的 `test/` 存放測試程式及資產。有額外 manifest 或輔助程式的變體會放在 `app/`。CI 依這些目錄選擇對應的隔離建置。`vpn-tunnel` 使用 `d14DeviceTest` 建置變體。
 
-`VpnTunnelRegressionInstrumentedTest` 的四個案例分別驗證即時規則重載、暫停到期後恢復封鎖且維持同一條 VPN 隧道、查詢過載及停止時清空待處理查詢，以及失敗後還原測試設定。其中實際經過 TUN 的案例需要系統 VPN 同意。連接多台裝置時，請在兩個指令都加上 `-Serial` 指定裝置。
+`VpnTunnelRegressionInstrumentedTest` 涵蓋網域規則及本機清單即時重載、暫停到期後恢復封鎖且維持同一條 VPN 隧道、查詢過載及停止時清空待處理查詢、失敗後還原測試設定，以及 VPN 啟動後發生 IPv4 衝突時停止防護。IPv4 案例在隔離測試包模擬位址重疊，使用模擬器實際的預設底層網路資訊判定。其中實際經過 TUN 的案例需要系統 VPN 同意。連接多台裝置時，請在兩個指令都加上 `-Serial` 指定裝置。
 
 過載案例會逐筆確認前 24 筆都抵達假上游並保留為待處理，再送第 25 筆，確認收到 `SERVFAIL` 且沒有轉送。停用防護後，測試也會確認待處理查詢歸零。
 
@@ -86,9 +90,9 @@ device job 的清單定義在 `DEVICE_TEST_CLASSES`，CI 會核對每個完整�
 .\tools\d14-device-test.ps1 -Action Run -RegressionTests
 ~~~
 
-### IPv6 DNS 範圍與驗證限制
+### 虛擬 DNS 位址與 IPv6 驗證限制
 
-VPN 只為本機虛擬 DNS 位址 10.0.0.1/32 與 fd29:1a5d:7c0d::1/128 加入路由；一般流量仍轉送至底層網路。若虛擬 IPv6 前綴與底層網路衝突，啟動會失敗；執行中偵測到衝突則停止 VPN。
+VPN 只為本機虛擬 DNS 位址 198.19.0.1/32 與 fd29:1a5d:7c0d::1/128 加入路由。一般流量仍轉送至底層網路。IPv4 在啟動前檢查非 VPN 的預設網路，啟動後檢查目前選用的底層網路。回呼尚未提供底層網路時，App 會向 Android 查詢預設網路。API 24–30 若只回報 VPN，會依系統提供的實體預設網路類型找唯一相符的已連線網路。IPv6 檢查涵蓋可見的非 VPN 網路。啟動前遇到衝突會顯示提示並結束啟動，執行中偵測到衝突則停止防護。
 
 封包解析器不重組 IPv6 分片，因此拒絕需要重組的非 atomic 分片；接受 atomic fragment 與數量、長度受限的延伸標頭。IPv6 MTU 1500 時，UDP DNS 回應負載上限為 1,452 bytes；超過上限會以 TC 標記，讓客戶端改用 DNS-over-TCP。DNS-over-TCP 支援完整 DNS 訊息，不受 UDP 負載上限限制。
 

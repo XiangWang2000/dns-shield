@@ -2,6 +2,7 @@ package io.github.xiangwang2000.dnsshield.service
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
+import java.net.InetAddress
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -94,7 +95,8 @@ class NativeDnsTcpRuntimeInstrumentedTest {
         fun short(offset: Int, value: Int) { bytes[offset] = (value ushr 8).toByte(); bytes[offset + 1] = value.toByte() }
         fun long(offset: Int, value: Long) { repeat(4) { bytes[offset + it] = (value ushr (24 - it * 8)).toByte() } }
         bytes[0] = 0x45; short(2, bytes.size); bytes[8] = 64; bytes[9] = 6
-        byteArrayOf(10, 0, 0, 2, 10, 0, 0, 1).copyInto(bytes, 12)
+        InetAddress.getByName(DnsVpnAddresses.IPV4_CLIENT).address.copyInto(bytes, 12)
+        InetAddress.getByName(DnsVpnAddresses.IPV4_DNS).address.copyInto(bytes, 16)
         short(20, 45678); short(22, 53); long(24, seq); long(28, ack)
         bytes[32] = 0x50; bytes[33] = flags.toByte(); short(34, 65535)
         data.copyInto(bytes, 40)

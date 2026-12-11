@@ -198,7 +198,14 @@ class DnsVpnService : VpnService() {
         internal val testHooks = DnsVpnServiceTestHooks(
             plaintextFallbackFence = plaintextFallbackFence,
             closePlaintextFallbackSocketsAsync = ::closePlaintextFallbackSocketsAsync,
-            replaceHttpClient = ::replaceHttpClientForTest
+            replaceHttpClient = ::replaceHttpClientForTest,
+            reportIpv4Overlap = { networkId ->
+                val service = checkNotNull(activeService?.get())
+                val registration = checkNotNull(service.networkCallbackRegistration)
+                service.enqueueLifecycleCommand(
+                    LifecycleCommand.NetworkAddressConflict(registration.token, networkId, d14Ipv4Overlap = true)
+                )
+            }
         )
 
         val liveDecisionEventsFlow = DnsLogRuntime.liveDecisionEventsFlow
@@ -433,7 +440,11 @@ class DnsVpnService : VpnService() {
             val queueBarrier: Deferred<Unit>
         ) : LifecycleCommand()
         data class ClearLogs(val startId: Int) : LifecycleCommand()
-        data class NetworkAddressConflict(val callbackToken: Long, val network: Network) : LifecycleCommand()
+        data class NetworkAddressConflict(
+            val callbackToken: Long,
+            val networkId: Long?, // Null requests a fresh check of the physical default.
+            val d14Ipv4Overlap: Boolean = false
+        ) : LifecycleCommand()
         data class TunnelEnded(
             val generation: Long,
             val descriptor: ParcelFileDescriptor,
@@ -777,60 +788,39 @@ class DnsVpnService : VpnService() {
             currentDomainPolicyLocked() === state.policyAssembly
     }
 
-    // A startup snapshot is needed before the network callbacks are registered (min API 24).
     @Suppress("DEPRECATION")
-    private fun underlyingAddressConflictMessageResource(): Int? {
-        val manager = getSystemService(ConnectivityManager::class.java) ?: return null
+    private fun startupAddressConflict(manager: ConnectivityManager, defaultNetwork: Network?): VpnAddressConflict? {
         return manager.allNetworks.firstNotNullOfOrNull { network ->
-            networkAddressConflictMessageResource(manager, network)
+            networkAddressConflict(manager, network, selectedIpv4NetworkId = null)
+        } ?: defaultNetwork?.let { network ->
+            networkAddressConflict(manager, network, network.networkHandle)
+                ?.takeIf { manager.activeNetwork == network }
         }
     }
 
-    private fun networkAddressConflictMessageResource(manager: ConnectivityManager, network: Network): Int? {
+    private fun networkAddressConflict(
+        manager: ConnectivityManager,
+        network: Network,
+        selectedIpv4NetworkId: Long?,
+        d14Ipv4Overlap: Boolean = false,
+        resolvePhysicalDefaultId: () -> Long? = { null }
+    ): VpnAddressConflict? {
         val capabilities = manager.getNetworkCapabilities(network) ?: return null
         if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return null
-        return manager.getLinkProperties(network)?.let(::virtualAddressConflictMessageResource)
+        return manager.getLinkProperties(network)?.vpnAddressConflict(
+            network.networkHandle,
+            selectedIpv4NetworkId,
+            BuildConfig.D14_DEVICE_TEST && d14Ipv4Overlap,
+            resolvePhysicalDefaultId
+        )
     }
 
-    private fun virtualAddressConflictMessageResource(properties: LinkProperties): Int? = when {
-        hasVirtualIpv6AddressConflict(properties) -> R.string.vpn_ipv6_address_conflict
-        hasVirtualIpv4AddressConflict(properties) -> R.string.vpn_ipv4_address_conflict
-        else -> null
+    private fun selectedUnderlyingNetworkId(): Long? = synchronized(underlyingNetworkEventLock) {
+        underlyingNetworkReducer.snapshot().selectedNetworkId
     }
 
-    private fun hasVirtualIpv4AddressConflict(properties: LinkProperties): Boolean {
-        if (properties.linkAddresses.any { link ->
-                val address = link.address.address
-                address.size == 4 && DnsVpnAddresses.conflictsWithIpv4PrefixOrGateway(address, link.prefixLength)
-            }) return true
-        return properties.routes.any { route ->
-            val destination = route.destination
-            val address = destination.address.address
-            address.size == 4 && DnsVpnAddresses.conflictsWithIpv4PrefixOrGateway(
-                address,
-                destination.prefixLength,
-                route.gateway?.address
-            )
-        }
-    }
-
-    private fun hasVirtualIpv6AddressConflict(properties: LinkProperties): Boolean {
-        if (properties.linkAddresses.any { link ->
-                val address = link.address.address
-                address.size == 16 && DnsVpnAddresses.overlapsIpv6Prefix(address, link.prefixLength)
-            }) return true
-        // A default route covers everything; only explicit underlay prefixes conflict.
-        return properties.routes.any { route ->
-            val prefix = route.destination
-            val address = prefix.address.address
-            prefix.prefixLength > 0 && address.size == 16 &&
-                DnsVpnAddresses.overlapsIpv6Prefix(address, prefix.prefixLength)
-        }
-    }
-
-    private fun validatedDefaultNetworkBeforeVpn(): Long? {
-        val manager = getSystemService(ConnectivityManager::class.java) ?: return null
-        val network = manager.activeNetwork ?: return null
+    private fun validatedDefaultNetworkBeforeVpn(manager: ConnectivityManager, network: Network?): Long? {
+        if (network == null) return null
         val capabilities = manager.getNetworkCapabilities(network) ?: return null
         val facts = networkFacts(network, capabilities)
         return facts.networkId.takeIf {
@@ -853,13 +843,16 @@ class DnsVpnService : VpnService() {
                 override fun onAvailable(network: Network) {
                     // API 24–25 do not guarantee an initial onLinkPropertiesChanged callback.
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                        enqueueLifecycleCommand(LifecycleCommand.NetworkAddressConflict(token, network))
+                        enqueueLifecycleCommand(LifecycleCommand.NetworkAddressConflict(token, network.networkHandle))
                     }
                 }
 
                 override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                    if (virtualAddressConflictMessageResource(linkProperties) != null) {
-                        enqueueLifecycleCommand(LifecycleCommand.NetworkAddressConflict(token, network))
+                    val networkId = network.networkHandle
+                    // A potential IPv4 overlap can be confirmed against the default on the service dispatcher.
+                    val candidateId = selectedUnderlyingNetworkId() ?: networkId
+                    if (linkProperties.vpnAddressConflict(networkId, candidateId) != null) {
+                        enqueueLifecycleCommand(LifecycleCommand.NetworkAddressConflict(token, networkId))
                     }
                 }
             }
@@ -913,6 +906,9 @@ class DnsVpnService : VpnService() {
             val defaultCallback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     synchronized(defaultNetworkLock) { activeDefaultNetwork = network }
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                        enqueueLifecycleCommand(LifecycleCommand.NetworkAddressConflict(token, networkId = null))
+                    }
                 }
 
                 override fun onCapabilitiesChanged(
@@ -1125,6 +1121,13 @@ class DnsVpnService : VpnService() {
                 }
             }
             generation = currentGeneration
+        }
+        val selectedNetworkId = transition.current.selectedNetworkId
+        val selectionChanged = selectedNetworkId != null && selectedNetworkId != transition.previous.selectedNetworkId
+        val needsLegacyDefaultCheck = selectedNetworkId == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+        if (selectionChanged || needsLegacyDefaultCheck) {
+            // The default may already have reported its link properties while it was secondary.
+            enqueueLifecycleCommand(LifecycleCommand.NetworkAddressConflict(token, selectedNetworkId))
         }
         scheduleNetworkStatusUpdate(
             token = token,
@@ -1391,16 +1394,20 @@ class DnsVpnService : VpnService() {
                             val manager = synchronized(networkCallbackLock) {
                                 networkCallbackRegistration?.takeIf { it.token == command.callbackToken }?.manager
                             }
-                            val conflictMessageResource = manager?.let {
-                                networkAddressConflictMessageResource(it, command.network)
-                            }
-                            if (conflictMessageResource != null) {
-                                _addressConflictMessageResourceFlow.value = conflictMessageResource
-                                stopVpn(VpnLifecycleState.FAILED)
-                                addLog(getString(
-                                    R.string.vpn_protection_error_log,
-                                    getString(conflictMessageResource)
-                                ))
+                            if (manager != null) {
+                                val selectedId = selectedUnderlyingNetworkId()
+                                val candidateId = command.networkId ?: selectedId
+                                @Suppress("DEPRECATION")
+                                val network = when {
+                                    candidateId == null -> manager.physicalDefaultForAddressCheck()
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> Network.fromNetworkHandle(candidateId)
+                                    else -> manager.allNetworks.firstOrNull { it.networkHandle == candidateId }
+                                }
+                                if (network != null) {
+                                    networkAddressConflict(manager, network, selectedId, command.d14Ipv4Overlap) {
+                                        manager.physicalDefaultForAddressCheck()?.networkHandle
+                                    }?.let { stopForAddressConflict(it) }
+                                }
                             }
                         }
                     }
@@ -1677,10 +1684,6 @@ class DnsVpnService : VpnService() {
                 addLog("Loaded " + bypassedList.size + " apps to exempt/bypass DNS VPN")
             }
 
-            underlyingAddressConflictMessageResource()?.let { messageResource ->
-                _addressConflictMessageResourceFlow.value = messageResource
-                error(getString(messageResource))
-            }
             // Keep establish() on the service dispatcher so destruction cannot race descriptor ownership.
             val builder = Builder()
                 .setSession("DNS Shield")
@@ -1719,7 +1722,14 @@ class DnsVpnService : VpnService() {
                 abandonSupersededStartup()
                 return
             }
-            val startupValidatedNetworkId = validatedDefaultNetworkBeforeVpn()
+            val manager = getSystemService(ConnectivityManager::class.java)
+            val defaultNetwork = manager?.activeNetwork
+            val conflict = manager?.let { startupAddressConflict(it, defaultNetwork) }
+            if (conflict != null) {
+                stopForAddressConflict(conflict)
+                return
+            }
+            val startupValidatedNetworkId = manager?.let { validatedDefaultNetworkBeforeVpn(it, defaultNetwork) }
             val descriptor = establishVpnTunnel(
                 establish = { builder.establish() },
                 onUnavailable = {
@@ -2515,6 +2525,16 @@ class DnsVpnService : VpnService() {
         addLog(getString(R.string.vpn_restarting_log))
         stopVpn()
         startVpn(requestGeneration)
+    }
+
+    private suspend fun stopForAddressConflict(conflict: VpnAddressConflict) {
+        val messageResource = when (conflict) {
+            VpnAddressConflict.IPV4 -> R.string.vpn_ipv4_address_conflict
+            VpnAddressConflict.IPV6 -> R.string.vpn_ipv6_address_conflict
+        }
+        _addressConflictMessageResourceFlow.value = messageResource
+        stopVpn(VpnLifecycleState.FAILED)
+        addLog(getString(R.string.vpn_protection_error_log, getString(messageResource)))
     }
 
     private suspend fun stopVpn(finalState: VpnLifecycleState = VpnLifecycleState.STOPPED) {

@@ -14,7 +14,7 @@ data class DnsServer(
     val secondaryIp: String?,
     val isCustom: Boolean = false,
     val isActive: Boolean = false,
-    @ColumnInfo(defaultValue = "1") val allowPlaintextFallback: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val allowPlaintextFallback: Boolean = false,
     val primaryDohUrl: String? = null,
     val primaryDohBootstrapIps: String? = null,
     val secondaryDohUrl: String? = null,

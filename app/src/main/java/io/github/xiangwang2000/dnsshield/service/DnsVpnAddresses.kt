@@ -2,8 +2,9 @@ package io.github.xiangwang2000.dnsshield.service
 
 /** Local-only DNS endpoints; only these host routes are captured by the VPN. */
 internal object DnsVpnAddresses {
-    const val IPV4_CLIENT = "10.0.0.2"
-    const val IPV4_DNS = "10.0.0.1"
+    // Use an address pair in the benchmarking range to avoid common private LAN prefixes.
+    const val IPV4_CLIENT = "198.19.0.2"
+    const val IPV4_DNS = "198.19.0.1"
     const val IPV6_CLIENT = "fd29:1a5d:7c0d::2"
     const val IPV6_DNS = "fd29:1a5d:7c0d::1"
     private val ipv4Endpoints by lazy {

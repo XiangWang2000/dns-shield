@@ -272,8 +272,10 @@ class DnsUpstreamResolverTest {
                 compiledBlocklistStatus = CompiledBlocklistStatus.NotConfigured
             )
         )
+        val fence = DnsPlaintextFallbackFence()
+        assertTrue(fence.applyStoredPolicy(TEST_RESOLVER_ID, 0, true))
         val resolver = DnsUpstreamResolver(
-            plaintextFallbackFence = DnsPlaintextFallbackFence(),
+            plaintextFallbackFence = fence,
             protectUdpSocket = { socket ->
                 protectedUdpSockets.add(socket)
                 true

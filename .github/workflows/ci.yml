@@ -172,15 +172,107 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  api24:
+    name: API 24 Room and migration smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      API24_TEST_CLASSES: >-
+        io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set isolated Gradle home
+        run: |
+          "GRADLE_USER_HOME=$(Join-Path $env:RUNNER_TEMP 'dns-shield-gradle')" | Add-Content -LiteralPath $env:GITHUB_ENV
+        shell: pwsh
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13.15"
+
+      - name: Select verification scope
+        id: scope
+        run: python tools/ci.py classify --event "$env:GITHUB_EVENT_PATH" --output "$env:GITHUB_OUTPUT"
+        shell: pwsh
+
+      - name: Check out native submodules
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          git submodule update --init --recursive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: pwsh
+
+      - name: Set up JDK
+        if: steps.scope.outputs.docs_only != 'true'
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: "21.0.12+101.0.LTS"
+          cache-jdk: ${{ !inputs.cold_cache }}
+
+      - name: Restore Gradle dependencies and build cache
+        if: steps.scope.outputs.docs_only != 'true' && !inputs.cold_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GRADLE_USER_HOME }}/caches
+            ${{ env.GRADLE_USER_HOME }}/wrapper
+            !${{ env.GRADLE_USER_HOME }}/caches/**/*.lock
+            !${{ env.GRADLE_USER_HOME }}/caches/**/gc.properties
+          key: gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-api24-${{ github.sha }}
+          restore-keys: |
+            gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-api24-
+            gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-device-
+            gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-core-
+
+      - name: Enable KVM for the emulator
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Room and migration smoke
+        if: steps.scope.outputs.docs_only != 'true'
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 24
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: >-
+            -no-snapshot -no-window -gpu swiftshader_indirect -noaudio
+            -no-boot-anim -camera-back none
+          script: |
+            ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$API24_TEST_CLASSES"
+
+      - name: Upload API 24 device test reports
+        if: always() && steps.scope.outputs.docs_only != 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: api24-reports-${{ github.run_id }}
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: ignore
+          retention-days: 14
+
   device:
     name: Instrumented device tests
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       # Consent-free coverage that must pass on a freshly booted emulator.
-      # VPN-consent variants (D04, D14, D15 smoke) stay manual.
+      # D04 and remaining VPN-consent scenarios stay manual; targeted D14 consent is granted below.
       DEVICE_TEST_CLASSES: >-
-        io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsBackupInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest,io.github.xiangwang2000.dnsshield.data.UserDomainRuleSaveInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionBlocklistAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionPublicSuffixMainAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.service.Ipv6ResolverSettingsInstrumentedTest,io.github.xiangwang2000.dnsshield.service.NativeDnsTcpRuntimeInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.InstalledAppsLoadingInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.VpnStartAuthorizationInstrumentedTest,io.github.xiangwang2000.dnsshield.update.GitHubAppUpdatesInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AndroidUpdateArchiveInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AppUpdateViewModelInstrumentedTest
+        io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsBackupInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest,io.github.xiangwang2000.dnsshield.data.UserDomainRuleSaveInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionBlocklistAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionPublicSuffixMainAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.service.Ipv6ResolverSettingsInstrumentedTest,io.github.xiangwang2000.dnsshield.service.NativeDnsTcpRuntimeInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.InstalledAppsLoadingInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.VpnStartAuthorizationInstrumentedTest,io.github.xiangwang2000.dnsshield.update.GitHubAppUpdatesInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AndroidUpdateArchiveInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.LocalBlocklistControllerInstrumentedTest,io.github.xiangwang2000.dnsshield.ui.LocalBlocklistManagerInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AppUpdateViewModelInstrumentedTest
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -256,8 +348,38 @@ jobs:
           script: |
             ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEVICE_TEST_CLASSES"
             ./gradlew --no-daemon --console=plain -PandroidTestBuildType=d15test :app:connectedD15testAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnFailedStartRecoveryInstrumentedTest
+            ./gradlew --no-daemon --console=plain -PandroidTestBuildType=d14DeviceTest :app:installD14DeviceTest
+            adb shell cmd appops set --user current io.github.xiangwang2000.dnsshield.d14test ACTIVATE_VPN allow
+            adb shell pm grant io.github.xiangwang2000.dnsshield.d14test android.permission.POST_NOTIFICATIONS
+            ./gradlew --no-daemon --console=plain -PandroidTestBuildType=d14DeviceTest :app:connectedD14DeviceTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnTunnelRegressionInstrumentedTest#committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent
             bash tools/verify-release-logcat.sh
 
+      - name: Verify D14 reload report
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          report_dir = Path("app/build/outputs/androidTest-results/connected/d14DeviceTest")
+          class_name = "io.github.xiangwang2000.dnsshield.service.VpnTunnelRegressionInstrumentedTest"
+          method = "committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent"
+          matches = []
+          for report in sorted(report_dir.glob("TEST-*.xml")):
+              root = ET.parse(report).getroot()
+              matches.extend(
+                  (report, case)
+                  for case in root.iter("testcase")
+                  if case.attrib.get("classname") == class_name
+                  and case.attrib.get("name") == method
+              )
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one {class_name}#{method} result, found {len(matches)}.")
+          report, case = matches[0]
+          if any(case.find(name) is not None for name in ("failure", "error", "skipped")):
+              raise SystemExit(f"{class_name}#{method} did not pass in {report}.")
+          print(f"Passed {class_name}#{method}: {report}")
+          PY
       - name: Upload device test reports
         if: always() && steps.scope.outputs.docs_only != 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -291,7 +413,7 @@ jobs:
   verify:
     # Keep the existing branch-protection check name; it now gates all jobs.
     name: Windows verification
-    needs: [android, windows, device]
+    needs: [android, api24, windows, device]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 1
@@ -301,4 +423,5 @@ jobs:
           ANDROID_RESULT: ${{ needs.android.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
           DEVICE_RESULT: ${{ needs.device.result }}
-        run: test "$ANDROID_RESULT" = success && test "$WINDOWS_RESULT" = success && test "$DEVICE_RESULT" = success
+          API24_RESULT: ${{ needs.api24.result }}
+        run: test "$ANDROID_RESULT" = success && test "$WINDOWS_RESULT" = success && test "$DEVICE_RESULT" = success && test "$API24_RESULT" = success

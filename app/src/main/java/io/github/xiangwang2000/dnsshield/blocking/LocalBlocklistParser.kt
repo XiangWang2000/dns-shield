@@ -39,7 +39,14 @@ internal object LocalBlocklistParser {
         }
 
         text.lineSequence().forEach { line ->
-            val content = line.substringBefore('#').trim()
+            val commentStart = line.indexOf('#')
+            if (commentStart > 0 && !line[commentStart - 1].isWhitespace() &&
+                adblockCosmeticSeparator.matchesAt(line, commentStart)
+            ) {
+                skipped++
+                return@forEach
+            }
+            val content = if (commentStart < 0) line.trim() else line.substring(0, commentStart).trim()
             if (content.isEmpty()) return@forEach
 
             val tokens = WhitespaceTokenIterator(content)
@@ -66,6 +73,9 @@ internal object LocalBlocklistParser {
 
         return LocalBlocklistPreview(domains, duplicates, skipped)
     }
+
+    // Cosmetic selectors and their exceptions begin at the first unseparated '#'.
+    private val adblockCosmeticSeparator = Regex("""#@?(?:[?%^]|\$\??)?#""")
 
     private fun readBounded(input: InputStream): ByteArray {
         val output = ByteArrayOutputStream()

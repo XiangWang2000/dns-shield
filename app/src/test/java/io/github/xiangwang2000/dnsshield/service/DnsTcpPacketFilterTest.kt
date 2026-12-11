@@ -1,5 +1,6 @@
 package io.github.xiangwang2000.dnsshield.service
 
+import java.net.InetAddress
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -8,7 +9,7 @@ class DnsTcpPacketFilterTest {
     @Test
     fun recognizesOnlyVirtualDnsTcpForBothIpVersions() {
         assertTrue(isDnsTcpPacket(ipv4Packet(), 40))
-        assertFalse(isDnsTcpPacket(ipv4Packet(destination = byteArrayOf(10, 0, 0, 3)), 40))
+        assertFalse(isDnsTcpPacket(ipv4Packet(destination = byteArrayOf(10, 0, 0, 1)), 40))
         assertFalse(isDnsTcpPacket(ipv4Packet(destinationPort = 54), 40))
         assertFalse(isDnsTcpPacket(ipv4Packet().also { it[9] = 17 }, 40))
         assertFalse(isDnsTcpPacket(ipv4Packet().also { it[32] = 0x40 }, 40))
@@ -46,7 +47,7 @@ class DnsTcpPacketFilterTest {
         packet[0] = 0x45
         putU16(packet, 2, packet.size)
         packet[9] = 6
-        byteArrayOf(10, 0, 0, 2).copyInto(packet, 12)
+        IPV4_CLIENT.copyInto(packet, 12)
         destination.copyInto(packet, 16)
         putU16(packet, 20, 53000)
         putU16(packet, 22, destinationPort)
@@ -86,7 +87,8 @@ class DnsTcpPacketFilterTest {
     }
 
     private companion object {
-        val IPV4_DNS = byteArrayOf(10, 0, 0, 1)
+        val IPV4_DNS = InetAddress.getByName(DnsVpnAddresses.IPV4_DNS).address
+        val IPV4_CLIENT = InetAddress.getByName(DnsVpnAddresses.IPV4_CLIENT).address
         val IPV6_DNS = byteArrayOf(0xfd.toByte(), 0x29, 0x1a, 0x5d, 0x7c, 0x0d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
         val IPV6_OTHER = IPV6_DNS.copyOf().also { it[15] = 3 }
         val IPV6_CLIENT = IPV6_DNS.copyOf().also { it[15] = 2 }
