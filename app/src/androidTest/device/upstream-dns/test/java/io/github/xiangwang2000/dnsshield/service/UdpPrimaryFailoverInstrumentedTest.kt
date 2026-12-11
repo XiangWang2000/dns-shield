@@ -104,7 +104,7 @@ class UdpPrimaryFailoverInstrumentedTest {
         val started = SystemClock.elapsedRealtimeNanos()
         DatagramSocket().use { client ->
             client.soTimeout = 8_000
-            client.connect(InetSocketAddress(InetAddress.getByName("10.0.0.1"), 53))
+            client.connect(InetSocketAddress(InetAddress.getByName(DnsVpnAddresses.IPV4_DNS), 53))
             client.send(DatagramPacket(wire, wire.size))
             val packet = DatagramPacket(ByteArray(512), 512)
             client.receive(packet)

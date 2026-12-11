@@ -1,13 +1,14 @@
 <resources>
     <string name="local_blocklist_manage">管理本機封鎖清單</string>
     <string name="local_blocklist_title">本機封鎖清單</string>
-    <string name="local_blocklist_description">支援 UTF-8 純網域清單和 hosts 檔。</string>
+    <string name="local_blocklist_description">請選擇 UTF-8 純網域清單或 hosts 檔。hosts 檔只接受 0.0.0.0 或 127.0.0.1。設定備份不包含本機清單，請保留原始檔案以便重新匯入。</string>
     <string name="local_blocklist_manual_allow_priority">手動允許規則優先於本機封鎖清單。</string>
     <string name="local_blocklist_empty">尚未匯入清單。</string>
     <string name="local_blocklist_working">正在處理封鎖清單…</string>
     <string name="local_blocklist_import">選擇封鎖清單檔案</string>
     <string name="local_blocklist_preview_title">匯入前預覽</string>
     <string name="local_blocklist_preview_counts">有效網域 %1$d 個，重複 %2$d 筆，略過 %3$d 筆。</string>
+    <string name="local_blocklist_skipped_hint">略過的項目可能含不支援的 hosts 位址、萬用字元、Adblock 規則或無效網域。</string>
     <string name="local_blocklist_preview_notice">這份清單會封鎖檔案列出的完整網域名稱。</string>
     <string name="local_blocklist_no_valid_domains">沒有可匯入的有效網域。</string>
     <plurals name="local_blocklist_domain_count">

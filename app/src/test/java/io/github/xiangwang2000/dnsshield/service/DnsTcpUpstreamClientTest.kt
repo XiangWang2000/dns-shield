@@ -272,6 +272,7 @@ class DnsTcpUpstreamClientTest {
         val loopback = InetAddress.getByName("127.0.0.1")
         val resolverId = 45
         val fence = DnsPlaintextFallbackFence()
+        assertTrue(fence.applyStoredPolicy(resolverId, 0, true))
         val frameWriteStarted = CountDownLatch(1)
         val frameWriteFinished = CountDownLatch(1)
         val socketClosed = CountDownLatch(1)
@@ -384,6 +385,7 @@ class DnsTcpUpstreamClientTest {
         val loopback = InetAddress.getByName("127.0.0.1")
         val resolverId = 44
         val fence = DnsPlaintextFallbackFence()
+        assertTrue(fence.applyStoredPolicy(resolverId, 0, true))
         val connectStarted = CountDownLatch(1)
         val finishConnect = CountDownLatch(1)
         val frameWritten = AtomicBoolean(false)

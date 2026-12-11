@@ -125,6 +125,12 @@ internal fun LocalBlocklistManager(
                             ),
                             modifier = Modifier.testTag("local_blocklist_preview_counts")
                         )
+                        if (preview.contents.skipped > 0) {
+                            Text(
+                                stringResource(R.string.local_blocklist_skipped_hint),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         Text(
                             stringResource(R.string.local_blocklist_preview_notice),
                             style = MaterialTheme.typography.bodySmall

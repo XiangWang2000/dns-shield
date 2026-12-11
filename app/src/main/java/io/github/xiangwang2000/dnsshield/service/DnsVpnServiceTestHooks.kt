@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicReference
 internal class DnsVpnServiceTestHooks(
     private val plaintextFallbackFence: DnsPlaintextFallbackFence,
     private val closePlaintextFallbackSocketsAsync: (Int, Long) -> Unit,
-    private val replaceHttpClient: (OkHttpClient?) -> Unit
+    private val replaceHttpClient: (OkHttpClient?) -> Unit,
+    private val reportIpv4Overlap: (Long) -> Unit
 ) {
     @Volatile
     private var d08StartupBenchmarkIsolation = false
@@ -175,6 +176,12 @@ internal class DnsVpnServiceTestHooks(
     internal fun d14TunnelChangeCount(): Long {
         requireD14Variant()
         return d14TunnelChanges.get()
+    }
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal fun reportD14Ipv4Overlap(networkId: Long) {
+        requireD14Variant()
+        reportIpv4Overlap(networkId)
     }
 
     internal fun blockingPauseDurationMillis(defaultDurationMillis: Long): Long =

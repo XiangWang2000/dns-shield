@@ -126,7 +126,7 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
             val parsed = (DnsMessageValidator.parseQuery(query) as DnsQueryParseResult.Valid).query
             DatagramSocket().use { client ->
                 client.soTimeout = 8_000
-                client.connect(InetAddress.getByName("10.0.0.1"), 53)
+                client.connect(InetAddress.getByName(DnsVpnAddresses.IPV4_DNS), 53)
                 client.send(DatagramPacket(query, query.size))
                 val response = DatagramPacket(ByteArray(4096), 4096)
                 client.receive(response)
@@ -335,7 +335,7 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
         val parsed = (DnsMessageValidator.parseQuery(query) as DnsQueryParseResult.Valid).query
         DatagramSocket().use { client ->
             client.soTimeout = 8_000
-            client.connect(InetAddress.getByName("10.0.0.1"), 53)
+            client.connect(InetAddress.getByName(DnsVpnAddresses.IPV4_DNS), 53)
             client.send(DatagramPacket(query, query.size))
             val response = DatagramPacket(ByteArray(4096), 4096)
             client.receive(response)

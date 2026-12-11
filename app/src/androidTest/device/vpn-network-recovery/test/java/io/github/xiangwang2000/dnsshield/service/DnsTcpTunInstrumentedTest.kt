@@ -28,7 +28,7 @@ class DnsTcpTunInstrumentedTest {
         try {
             Socket().use { socket ->
                 socket.soTimeout = 10_000
-                socket.connect(InetSocketAddress("10.0.0.1", 53), 5_000)
+                socket.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 5_000)
                 val input = socket.getInputStream()
                 val output = socket.getOutputStream()
                 repeat(3) { index ->
@@ -66,7 +66,7 @@ class DnsTcpTunInstrumentedTest {
             }
             Socket().use { pendingIpv4 ->
                 pendingIpv4.soTimeout = 10_000
-                pendingIpv4.connect(InetSocketAddress("10.0.0.1", 53), 5_000)
+                pendingIpv4.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 5_000)
                 Socket().use { pendingIpv6 ->
                     pendingIpv6.soTimeout = 10_000
                     pendingIpv6.connect(InetSocketAddress(java.net.InetAddress.getByName(DnsVpnAddresses.IPV6_DNS), 53), 5_000)
@@ -189,7 +189,7 @@ class DnsTcpTunInstrumentedTest {
             val request = query(41, "d11-large.example.test", 16)
             java.net.DatagramSocket().use { client ->
                 client.soTimeout = 500
-                client.connect(java.net.InetAddress.getByName("10.0.0.1"), 53)
+                client.connect(java.net.InetAddress.getByName(DnsVpnAddresses.IPV4_DNS), 53)
                 val answer = java.net.DatagramPacket(ByteArray(4096), 4096)
                 val until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
                 while (true) {
@@ -207,7 +207,7 @@ class DnsTcpTunInstrumentedTest {
             }
             Socket().use { client ->
                 client.soTimeout = 10_000
-                client.connect(InetSocketAddress("10.0.0.1", 53), 5_000)
+                client.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 5_000)
                 repeat(2) { index ->
                     val next = request.copyOf().also { it[1] = (42 + index).toByte() }
                     DnsTcpFrameCodec.writeFrame(client.getOutputStream(), next)
@@ -264,7 +264,7 @@ class DnsTcpTunInstrumentedTest {
             ) as DnsQueryParseResult.Valid).query
             DnsVpnService.setUiForeground(true)
             val paddedAnswer = try {
-                tcpQuery("10.0.0.1", paddedWire).also {
+                tcpQuery(DnsVpnAddresses.IPV4_DNS, paddedWire).also {
                     val transaction = DnsLogFormatting.transactionId(paddedWire)
                     val expectedTcpLog = context.getString(
                         R.string.vpn_log_tcp_plaintext,
@@ -373,7 +373,7 @@ class DnsTcpTunInstrumentedTest {
         try {
             Socket().use { idle ->
                 idle.soTimeout = 15_000
-                idle.connect(InetSocketAddress("10.0.0.1", 53), 5_000)
+                idle.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 5_000)
                 val started = System.nanoTime()
                 try { assertEquals(-1, idle.getInputStream().read()) }
                 catch (_: SocketException) { /* A TCP reset also closes the idle session. */ }
@@ -382,7 +382,7 @@ class DnsTcpTunInstrumentedTest {
             }
             Socket().use { active ->
                 active.soTimeout = 10_000
-                active.connect(InetSocketAddress("10.0.0.1", 53), 5_000)
+                active.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 5_000)
                 DnsTcpFrameCodec.writeFrame(active.getOutputStream(), query(71))
                 val answer = requireNotNull(DnsTcpFrameCodec.readFrame(active.getInputStream()))
                 assertEquals(71, answer[1].toInt() and 255)
@@ -406,7 +406,7 @@ class DnsTcpTunInstrumentedTest {
             repeat(32) {
                 held += Socket().apply {
                     soTimeout = 3_000
-                    connect(InetSocketAddress("10.0.0.1", 53), 2_000)
+                    connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 2_000)
                 }
             }
             DnsTcpFrameCodec.writeFrame(held.first().getOutputStream(), query(72))
@@ -415,7 +415,7 @@ class DnsTcpTunInstrumentedTest {
             Socket().use { excess ->
                 excess.soTimeout = 2_000
                 val overflowAnswered = try {
-                    excess.connect(InetSocketAddress("10.0.0.1", 53), 1_000)
+                    excess.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 1_000)
                     DnsTcpFrameCodec.writeFrame(excess.getOutputStream(), query(73))
                     DnsTcpFrameCodec.readFrame(excess.getInputStream()) != null
                 } catch (_: java.io.IOException) {

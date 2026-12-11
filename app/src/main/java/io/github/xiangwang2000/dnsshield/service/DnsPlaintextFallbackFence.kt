@@ -17,7 +17,7 @@ internal class DnsPlaintextFallbackFence {
     private data class PolicyState(
         val requested: RequestedPolicy? = null,
         val appliedRevision: Long = Long.MIN_VALUE,
-        val allowPlaintextFallback: Boolean = true,
+        val allowPlaintextFallback: Boolean = false,
         val inFlightWrites: Int = 0
     )
 

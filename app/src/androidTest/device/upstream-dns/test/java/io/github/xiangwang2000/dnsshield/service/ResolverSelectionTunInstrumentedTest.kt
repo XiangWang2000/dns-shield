@@ -104,10 +104,10 @@ class ResolverSelectionTunInstrumentedTest {
             )
 
             dao.insertDnsServer(
-                DnsServer(name = nameA, primaryIp = "127.0.0.2", secondaryIp = null, isCustom = true)
+                DnsServer(name = nameA, primaryIp = "127.0.0.2", secondaryIp = null, isCustom = true, allowPlaintextFallback = true)
             )
             dao.insertDnsServer(
-                DnsServer(name = nameB, primaryIp = "127.0.0.3", secondaryIp = null, isCustom = true)
+                DnsServer(name = nameB, primaryIp = "127.0.0.3", secondaryIp = null, isCustom = true, allowPlaintextFallback = true)
             )
             dao.insertDnsServer(
                 DnsServer(

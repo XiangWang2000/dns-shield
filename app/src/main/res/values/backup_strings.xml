@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="backup_title">設定備份</string>
-    <string name="backup_scope">可匯出網域規則、自訂解析器和排除 App，換機或重裝後再匯入。</string>
+    <string name="backup_scope">備份包含網域規則、自訂解析器和排除 App。本機封鎖清單不包含在備份內，請保留原始檔案，換機或重裝後再匯入。</string>
     <string name="backup_file_privacy">備份檔可能含私人解析器位址。存放位置由你選擇，請妥善保管。</string>
     <string name="backup_export">匯出備份</string>
     <string name="backup_import">匯入備份</string>

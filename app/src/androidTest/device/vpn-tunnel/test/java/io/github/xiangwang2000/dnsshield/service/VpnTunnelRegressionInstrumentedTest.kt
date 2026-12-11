@@ -4,11 +4,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.BuildConfig
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.UserDomainRuleEntity
 import java.net.DatagramPacket
@@ -16,10 +19,12 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -420,6 +425,56 @@ class VpnTunnelRegressionInstrumentedTest {
         } finally {
             lifecycle.value = VpnLifecycleState.STOPPED
             fixture.cleanup(serviceStartRequested = false, primaryFailure = null)
+        }
+    }
+
+    @Test
+    fun ipv4OverlapOnPhysicalDefaultStopsRunningVpn() = runBlocking {
+        val context = isolatedD14Context()
+        ensureD14VpnConsent(context)
+        val manager = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
+        val physicalDefault = checkNotNull(manager.activeNetwork)
+        val fixture = D14FakeUpstreamFixture(context)
+        val hooks = DnsVpnService.testHooks
+        val previousObservation = hooks.d14UnderlyingNetworkSnapshot.get()
+        var serviceStartRequested = false
+        var testFailure: Throwable? = null
+        try {
+            fixture.install()
+            serviceStartRequested = true
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
+            )
+            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+            val observed = withTimeout(10_000) {
+                var snapshot = hooks.d14UnderlyingNetworkSnapshot.get()
+                while (snapshot == null || snapshot === previousObservation ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        snapshot.selectedNetworkId != physicalDefault.networkHandle)
+                ) {
+                    delay(50)
+                    snapshot = hooks.d14UnderlyingNetworkSnapshot.get()
+                }
+                snapshot
+            }
+
+            hooks.reportD14Ipv4Overlap(physicalDefault.networkHandle)
+
+            assertEquals(
+                "Overlap on the physical default must stop the VPN (selected network ID was " +
+                    observed.selectedNetworkId + ").",
+                VpnLifecycleState.FAILED,
+                withTimeoutOrNull(5_000) {
+                    DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.FAILED }
+                }
+            )
+            assertEquals(R.string.vpn_ipv4_address_conflict, DnsVpnService.addressConflictMessageResourceFlow.value)
+        } catch (failure: Throwable) {
+            testFailure = failure
+            throw failure
+        } finally {
+            fixture.cleanup(serviceStartRequested, testFailure)
         }
     }
 

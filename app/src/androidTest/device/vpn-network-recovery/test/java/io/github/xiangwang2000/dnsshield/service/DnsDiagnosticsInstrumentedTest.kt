@@ -60,7 +60,7 @@ class DnsDiagnosticsInstrumentedTest {
 
             Socket().use { socket ->
                 socket.soTimeout = 10_000
-                socket.connect(InetSocketAddress("10.0.0.1", 53), 5_000)
+                socket.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 5_000)
                 DnsTcpFrameCodec.writeFrame(socket.getOutputStream(), blockedQuery())
                 val response = requireNotNull(DnsTcpFrameCodec.readFrame(socket.getInputStream()))
                 assertEquals("Block policy must return NXDOMAIN", 3, response[3].toInt() and 15)

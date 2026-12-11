@@ -197,7 +197,7 @@ public final class ReleaseLogcatPrivacyInstrumentation extends Instrumentation {
     private static byte[] tcpDnsQuery(String domain, int transactionId) throws IOException {
         try (Socket socket = new Socket()) {
             socket.setSoTimeout(15_000);
-            socket.connect(new InetSocketAddress("10.0.0.1", 53), 5_000);
+            socket.connect(new InetSocketAddress("198.19.0.1", 53), 5_000);
             DataOutputStream output = new DataOutputStream(socket.getOutputStream());
             output.writeShort(12 + domain.length() + 2 + 4);
             output.writeShort(transactionId);

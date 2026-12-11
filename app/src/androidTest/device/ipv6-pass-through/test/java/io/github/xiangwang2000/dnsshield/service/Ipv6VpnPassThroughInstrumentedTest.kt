@@ -51,7 +51,7 @@ class Ipv6VpnPassThroughInstrumentedTest {
                 }
             }
             probe("vpn-on", includeIpv6)
-            query("10.0.0.1", 28)
+            query(DnsVpnAddresses.IPV4_DNS, 28)
             println("D03 virtual IPv4 DNS AAAA response: PASS")
         } finally {
             try { stopped() } finally { DnsVpnService.setUiForeground(false) }

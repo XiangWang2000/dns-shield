@@ -81,8 +81,9 @@ class DnsMessageValidatorTest {
     }
 
     @Test
-    fun preservesInvariantsAcrossFixedSeedProtocolValidQueryCorpus() {
+    fun preservesQueryInvariantsAndRejectsTruncatedMessagesAcrossFixedSeedCorpus() {
         val random = Random(0x5EED)
+        val truncations = Random(0x5EED1)
         val names = listOf(
             "example.com",
             "Ads.Example",
@@ -112,6 +113,11 @@ class DnsMessageValidatorTest {
                 udpPayloadSize = udpPayloadSize
             )
             val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(wire), context).query
+            val length = truncations.nextInt(wire.size)
+            assertIs<DnsQueryParseResult.Rejected>(
+                DnsMessageValidator.parseQuery(wire.copyOf(length)),
+                "$context truncatedLength=$length"
+            )
 
             assertEquals(transactionId, query.transactionId, context)
             assertEquals(name.lowercase(), query.question.domainName, context)

@@ -63,12 +63,12 @@ def _mask_comments_and_literals(source, *, kotlin):
     return "".join(masked)
 
 
-def _configured_device_test_classes(workflow):
+def _configured_device_test_classes(workflow, key_name="DEVICE_TEST_CLASSES"):
     lines = workflow.splitlines()
-    key_pattern = re.compile(r"^( *)DEVICE_TEST_CLASSES:[ \t]*(.*)$")
+    key_pattern = re.compile(rf"^( *){re.escape(key_name)}:[ \t]*(.*)$")
     keys = [(index, match) for index, line in enumerate(lines) if (match := key_pattern.match(line))]
     if len(keys) != 1:
-        raise ValueError(f"expected one DEVICE_TEST_CLASSES key, found {len(keys)}")
+        raise ValueError(f"expected one {key_name} key, found {len(keys)}")
 
     key_index, key = keys[0]
     value = key[2].strip()
@@ -85,7 +85,7 @@ def _configured_device_test_classes(workflow):
         value = value[1:-1]
     entries = [entry.strip() for entry in value.split(",")]
     if any(not entry for entry in entries):
-        raise ValueError("DEVICE_TEST_CLASSES is empty or contains an empty entry")
+        raise ValueError(f"{key_name} is empty or contains an empty entry")
     return entries
 
 
@@ -115,21 +115,21 @@ def _debug_android_test_class_declarations(root):
     return declarations
 
 
-def _device_test_inventory_errors(configured, declarations):
+def _device_test_inventory_errors(configured, declarations, key_name="DEVICE_TEST_CLASSES"):
     errors = []
     duplicates = sorted(name for name, count in Counter(configured).items() if count > 1)
     if duplicates:
-        errors.append(f"duplicate DEVICE_TEST_CLASSES entries: {', '.join(duplicates)}")
+        errors.append(f"duplicate {key_name} entries: {', '.join(duplicates)}")
     for name in configured:
         sources = declarations.get(name, [])
         if not sources:
             errors.append(
-                f"DEVICE_TEST_CLASSES entry {name} has no Kotlin/Java class declaration "
+                f"{key_name} entry {name} has no Kotlin/Java class declaration "
                 "in the Debug androidTest source roots."
             )
         elif len(sources) > 1:
             errors.append(
-                f"DEVICE_TEST_CLASSES entry {name} is ambiguous; declarations found in "
+                f"{key_name} entry {name} is ambiguous; declarations found in "
                 f"{', '.join(sources)}."
             )
     return errors
@@ -190,6 +190,75 @@ class CiRoutingTest(unittest.TestCase):
         declarations = _debug_android_test_class_declarations(ci.ROOT)
         errors = _device_test_inventory_errors(configured, declarations)
         self.assertEqual(errors, [], "\n".join(errors))
+
+    def test_api24_room_smoke_classes_exist_once_in_debug_android_test_sources(self):
+        workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        configured = _configured_device_test_classes(workflow, "API24_TEST_CLASSES")
+        self.assertEqual(configured, [
+            "io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest",
+            "io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest",
+        ])
+        declarations = _debug_android_test_class_declarations(ci.ROOT)
+        errors = _device_test_inventory_errors(configured, declarations, "API24_TEST_CLASSES")
+        self.assertEqual(errors, [], "\n".join(errors))
+        for name in configured:
+            self.assertEqual(1, len(declarations.get(name, [])), name)
+
+    def test_api24_api34_and_d14_jobs_remain_in_the_required_gate(self):
+        workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for required in (
+            "name: API 24 Room and migration smoke",
+            "api-level: 24",
+            "target: google_apis",
+            "arch: x86_64",
+            "name: Instrumented device tests",
+            "api-level: 34",
+            "needs: [android, api24, windows, device]",
+            "name: Windows verification",
+            "API24_RESULT: ${{ needs.api24.result }}",
+            'test "$API24_RESULT" = success',
+            ":app:installD14DeviceTest",
+            ":app:connectedD14DeviceTestAndroidTest",
+            "VpnTunnelRegressionInstrumentedTest#committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent",
+            "ACTIVATE_VPN allow",
+            "android.permission.POST_NOTIFICATIONS",
+            "name: Verify D14 reload report",
+            "connected/d14DeviceTest",
+            'report_dir.glob("TEST-*.xml")',
+            'case.attrib.get("classname") == class_name',
+            'case.attrib.get("name") == method',
+            'case.find(name) is not None for name in ("failure", "error", "skipped")',
+        ):
+            self.assertIn(required, workflow)
+
+    def test_api24_parser_diagnostics_name_the_setting(self):
+        cases = (
+            ("", "expected one API24_TEST_CLASSES key, found 0"),
+            (
+                "      API24_TEST_CLASSES: 'io.example.FirstTest'\n"
+                "      API24_TEST_CLASSES: 'io.example.SecondTest'",
+                "expected one API24_TEST_CLASSES key, found 2",
+            ),
+            ("      API24_TEST_CLASSES: ''", "API24_TEST_CLASSES is empty"),
+        )
+        for workflow, message in cases:
+            with self.subTest(workflow=workflow):
+                with self.assertRaisesRegex(ValueError, "API24_TEST_CLASSES") as raised:
+                    _configured_device_test_classes(workflow, "API24_TEST_CLASSES")
+                self.assertIn(message, str(raised.exception))
+
+    def test_api24_inventory_diagnostics_name_the_setting(self):
+        configured = ["io.example.ExistingTest", "io.example.ExistingTest", "io.example.MissingTest"]
+        errors = _device_test_inventory_errors(
+            configured,
+            {"io.example.ExistingTest": ["app/src/androidTest/java/ExistingTest.kt"]},
+            "API24_TEST_CLASSES",
+        )
+        self.assertEqual(errors, [
+            "duplicate API24_TEST_CLASSES entries: io.example.ExistingTest",
+            "API24_TEST_CLASSES entry io.example.MissingTest has no Kotlin/Java class declaration "
+            "in the Debug androidTest source roots.",
+        ])
 
     def test_device_test_inventory_reports_duplicate_and_missing_entries(self):
         existing = "io.example.ExistingTest"

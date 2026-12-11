@@ -22,6 +22,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SocksDnsServerTest {
+    private val dnsIpv4 = InetAddress.getByName(DnsVpnAddresses.IPV4_DNS).address
+    private val dnsEndpoint = dnsIpv4 + byteArrayOf(0, 53)
+
     @Test
     fun requiresUsernamePasswordAndRejectsBadCredentials() {
         withServer { server ->
@@ -46,19 +49,20 @@ class SocksDnsServerTest {
     fun onlyAcceptsConnectToVirtualDnsEndpoints() {
         withServer { server ->
             assertEquals(2, requestStatus(server, 1, 1, byteArrayOf(1, 1, 1, 1, 0, 53)))
-            assertEquals(2, requestStatus(server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 54)))
-            assertEquals(0, requestStatus(server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+            assertEquals(2, requestStatus(server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+            assertEquals(2, requestStatus(server, 1, 1, dnsIpv4 + byteArrayOf(0, 54)))
+            assertEquals(0, requestStatus(server, 1, 1, dnsEndpoint))
             val dnsIpv6 = byteArrayOf(0xfd.toByte(), 0x29, 0x1a, 0x5d, 0x7c, 0x0d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
             assertEquals(0, requestStatus(server, 1, 4, dnsIpv6 + byteArrayOf(0, 53)))
             assertEquals(2, requestStatus(server, 1, 4, dnsIpv6.copyOf().also { it[15] = 2 } + byteArrayOf(0, 53)))
             assertEquals(2, requestStatus(server, 1, 4, dnsIpv6 + byteArrayOf(0, 54)))
-            val mappedIpv4 = ByteArray(10) + byteArrayOf(-1, -1, 10, 0, 0, 1)
+            val mappedIpv4 = ByteArray(10) + byteArrayOf(-1, -1) + dnsIpv4
             assertEquals(2, requestStatus(server, 1, 4, mappedIpv4 + byteArrayOf(0, 53)))
             assertEquals(
                 8,
                 requestStatus(server, 1, 3, byteArrayOf(3) + "dns".toByteArray() + byteArrayOf(0, 53))
             )
-            assertEquals(7, requestStatus(server, 3, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+            assertEquals(7, requestStatus(server, 3, 1, dnsEndpoint))
         }
     }
 
@@ -74,7 +78,7 @@ class SocksDnsServerTest {
             }
         ) { server ->
             connect(server).use { socket ->
-                assertEquals(0, requestStatus(socket, server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+                assertEquals(0, requestStatus(socket, server, 1, 1, dnsEndpoint))
                 val first = byteArrayOf(1, 2, 3)
                 val second = byteArrayOf(8, 7)
                 DnsTcpFrameCodec.writeFrame(socket.getOutputStream(), first)
@@ -89,7 +93,7 @@ class SocksDnsServerTest {
     fun drainsResponseAfterClientHalfCloses() {
         withServer { server ->
             connect(server).use { socket ->
-                assertEquals(0, requestStatus(socket, server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+                assertEquals(0, requestStatus(socket, server, 1, 1, dnsEndpoint))
                 val query = byteArrayOf(1, 9, 4)
                 DnsTcpFrameCodec.writeFrame(socket.getOutputStream(), query)
                 socket.shutdownOutput()
@@ -103,7 +107,7 @@ class SocksDnsServerTest {
     fun rejectsConnectionsAboveSessionCapacity() {
         withServer(maxSessions = 1, idleTimeoutMillis = 5_000) { server ->
             connect(server).use { first ->
-                assertEquals(0, requestStatus(first, server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+                assertEquals(0, requestStatus(first, server, 1, 1, dnsEndpoint))
                 try { connect(server).use { second -> awaitClosed(second) } }
                 catch (_: ConnectException) { /* The OS may reject a full listener before accept. */ }
                 val query = byteArrayOf(1, 2, 3)
@@ -117,14 +121,14 @@ class SocksDnsServerTest {
     fun closesIdleAndMalformedFrameSessions() {
         withServer(idleTimeoutMillis = 150) { server ->
             connect(server).use { socket ->
-                assertEquals(0, requestStatus(socket, server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+                assertEquals(0, requestStatus(socket, server, 1, 1, dnsEndpoint))
                 awaitClosed(socket)
             }
         }
 
         withServer { server ->
             connect(server).use { socket ->
-                assertEquals(0, requestStatus(socket, server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+                assertEquals(0, requestStatus(socket, server, 1, 1, dnsEndpoint))
                 socket.getOutputStream().write(byteArrayOf(0, 0))
                 socket.getOutputStream().flush()
                 awaitClosed(socket)
@@ -195,7 +199,7 @@ class SocksDnsServerTest {
             idleTimeoutMillis = 3_000
         ) { server ->
             connect(server).use { first ->
-                assertEquals(0, requestStatus(first, server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+                assertEquals(0, requestStatus(first, server, 1, 1, dnsEndpoint))
                 DnsTcpFrameCodec.writeFrame(first.getOutputStream(), byteArrayOf(1, 2, 3))
                 assertTrue(entered.await(1, TimeUnit.SECONDS))
                 awaitClosed(first)
@@ -232,7 +236,7 @@ class SocksDnsServerTest {
         )
         server.start()
         connect(server).use { socket ->
-            assertEquals(0, requestStatus(socket, server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+            assertEquals(0, requestStatus(socket, server, 1, 1, dnsEndpoint))
             DnsTcpFrameCodec.writeFrame(socket.getOutputStream(), byteArrayOf(2, 4, 6))
             assertTrue(entered.await(1, TimeUnit.SECONDS))
             server.close()
@@ -243,7 +247,7 @@ class SocksDnsServerTest {
 
         withServer { restarted ->
             connect(restarted).use { socket ->
-                assertEquals(0, requestStatus(socket, restarted, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+                assertEquals(0, requestStatus(socket, restarted, 1, 1, dnsEndpoint))
                 val query = byteArrayOf(5, 7, 9)
                 DnsTcpFrameCodec.writeFrame(socket.getOutputStream(), query)
                 assertContentEquals(query, DnsTcpFrameCodec.readFrame(socket.getInputStream()))
@@ -266,7 +270,7 @@ class SocksDnsServerTest {
             idleTimeoutMillis = 3_000
         ) { server ->
             connect(server).use { first ->
-                assertEquals(0, requestStatus(first, server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+                assertEquals(0, requestStatus(first, server, 1, 1, dnsEndpoint))
                 DnsTcpFrameCodec.writeFrame(first.getOutputStream(), byteArrayOf(1, 3, 5))
                 awaitClosed(first)
             }
@@ -307,7 +311,7 @@ class SocksDnsServerTest {
             idleTimeoutMillis = 3_000
         ) { server ->
             val first = connect(server)
-            assertEquals(0, requestStatus(first, server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+            assertEquals(0, requestStatus(first, server, 1, 1, dnsEndpoint))
             DnsTcpFrameCodec.writeFrame(first.getOutputStream(), byteArrayOf(3, 6, 9))
             assertTrue(entered.await(1, TimeUnit.SECONDS))
             first.setSoLinger(true, 0)
@@ -336,7 +340,7 @@ class SocksDnsServerTest {
                 continue
             }
             try {
-                assertEquals(0, requestStatus(socket, server, 1, 1, byteArrayOf(10, 0, 0, 1, 0, 53)))
+                assertEquals(0, requestStatus(socket, server, 1, 1, dnsEndpoint))
                 return socket
             } catch (failure: IOException) {
                 lastFailure = failure

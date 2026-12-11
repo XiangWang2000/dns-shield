@@ -20,6 +20,15 @@ import kotlin.test.assertTrue
 
 class DnsPlaintextFallbackFenceTest {
     @Test
+    fun newFenceBlocksPlaintextUntilStoredPolicyAllowsIt() {
+        val fence = DnsPlaintextFallbackFence()
+
+        assertFalse(fence.allows(1))
+        assertTrue(fence.applyStoredPolicy(1, 0, true))
+        assertTrue(fence.allows(1))
+    }
+
+    @Test
     fun strictRequestAndFailedWriteCannotBeOverriddenByAnOldRow() {
         val fence = DnsPlaintextFallbackFence()
 
@@ -72,6 +81,7 @@ class DnsPlaintextFallbackFenceTest {
         val strictSocket = Socket()
 
         try {
+            assertTrue(fence.applyStoredPolicy(resolverId, 0, true))
             assertTrue(fence.registerTcpSocketIfAllowed(resolverId, true, { true }, socket))
             assertTrue(fence.requestPolicy(resolverId, 42, false))
             assertTrue(fence.markPersisted(resolverId, 42, false))
@@ -151,6 +161,7 @@ class DnsPlaintextFallbackFenceTest {
         }
 
         try {
+            assertTrue(fence.applyStoredPolicy(resolverId, 0, true))
             assertTrue(fence.registerTcpSocketIfAllowed(resolverId, true, { true }, socket))
             writer.start()
             assertTrue(writeStarted.await(1, TimeUnit.SECONDS))
@@ -191,6 +202,7 @@ class DnsPlaintextFallbackFenceTest {
         val socket = Socket()
 
         try {
+            assertTrue(fence.applyStoredPolicy(resolverId, 0, true))
             assertTrue(fence.registerTcpSocketIfAllowed(resolverId, true, { true }, socket))
             assertTrue(fence.requestPolicy(resolverId, 1, false))
             assertTrue(fence.markPersisted(resolverId, 1, false))
@@ -240,6 +252,7 @@ class DnsPlaintextFallbackFenceTest {
         }
 
         try {
+            assertTrue(fence.applyStoredPolicy(resolverId, 0, true))
             sender.start()
             assertTrue(sendReady.await(5, TimeUnit.SECONDS))
             assertTrue(fence.requestPolicy(resolverId, 1, false))
