@@ -216,6 +216,8 @@ class CiRoutingTest(unittest.TestCase):
             "needs: [android, api24, windows, device]",
             "name: Windows verification",
             "API24_RESULT: ${{ needs.api24.result }}",
+            "DEVICE_RESULT: ${{ needs.device.result }}",
+            'test "$DEVICE_RESULT" = success',
             'test "$API24_RESULT" = success',
             ":app:installD14DeviceTest",
             ":app:connectedD14DeviceTestAndroidTest",
@@ -230,6 +232,40 @@ class CiRoutingTest(unittest.TestCase):
             'case.find(name) is not None for name in ("failure", "error", "skipped")',
         ):
             self.assertIn(required, workflow)
+
+    def test_api34_partitions_preserve_coverage_and_isolate_reports(self):
+        workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        device = workflow.split("\n  device:\n", 1)[1].split("\n  windows:\n", 1)[0]
+        self.assertIn("fail-fast: false", device)
+        self.assertIn("script: ${{ matrix.commands }}", device)
+        self.assertIn("device-reports-${{ github.run_id }}-${{ matrix.suite }}", device)
+        suites = re.findall(r"^          - suite: (\w+)\n((?: {12,}[^\n]*\n)+)", device, re.M)
+        self.assertCountEqual([name for name, _ in suites], ["debug", "vpn", "release"])
+        commands = dict(suites)
+        self.assertIn(":app:connectedDebugAndroidTest", commands["debug"])
+        self.assertIn('class="$DEVICE_TEST_CLASSES"', commands["debug"])
+        for suite, cache in (("debug", "core"), ("vpn", "isolated"), ("release", "device")):
+            self.assertIn(f"cache: {cache}\n", commands[suite])
+        self.assertIn("if: matrix.suite == 'release' && steps.device-cache.outcome == 'success'", device)
+        vpn = commands["vpn"]
+        self.assertEqual(vpn.count("./gradlew --daemon "), 3)
+        self.assertIn("VpnFailedStartRecoveryInstrumentedTest", vpn)
+        sequence = [":app:connectedD15testAndroidTest", ":app:installD14DeviceTest",
+                    "ACTIVATE_VPN allow", "android.permission.POST_NOTIFICATIONS",
+                    ":app:connectedD14DeviceTestAndroidTest"]
+        offsets = [vpn.index(step) for step in sequence]
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertIn("committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent", vpn)
+        self.assertIn("bash tools/verify-release-logcat.sh", commands["release"])
+        self.assertIn("Verify D14 reload report\n        if: matrix.suite == 'vpn'", device)
+        self.assertIn("Verify Release APK signature\n        if: matrix.suite == 'release'", device)
+        self.assertIn("Get-ApkSignerDigests", device)
+        release = (ci.ROOT / "tools/verify-release-logcat.sh").read_text(encoding="utf-8")
+        self.assertEqual((workflow + release).split().count(":app:assembleRelease"), 1)
+        self.assertIn(":app:assembleReleaseAndroidTest", release)
+        self.assertIn('verify_release_apk_assets.py --apk "$release_apk"', release)
+        self.assertIn('adb install "$release_apk"', release)
+        self.assertIn("ReleaseLogcatPrivacyInstrumentation", release)
 
     def test_api24_parser_diagnostics_name_the_setting(self):
         cases = (

@@ -85,11 +85,13 @@ python tools/ci.py verify-docs
 
 API 24 的清單定義在 `API24_TEST_CLASSES`，涵蓋目前最低支援版本上的 DAO 與資料庫遷移。API 34 的 `DEVICE_TEST_CLASSES` 涵蓋 DAO／migration、使用者網域規則、本機封鎖清單匯入與管理、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取。CI 會核對 Debug 裝置測試清單所列的類別有唯一的宣告。
 
-API 34 也會執行 D15 的未同意啟動案例，以及在專用模擬器預先授權 VPN 後，執行 D14 本機封鎖清單的熱更新案例。
+API 34 將 Debug、VPN 和 Release 分到三台模擬器並行執行，分別上傳報告。VPN 組共用 Gradle daemon，先執行 D15 的未同意啟動案例，再授權 D14 並測試本機封鎖清單熱更新。任一組失敗都會讓彙總檢查 `Windows verification` 失敗，其他組仍會跑完。
+
+Debug 和 VPN 分別讀取 Core 與 Isolated 的 Gradle 快取，只有 Release 組會寫入 API 34 的裝置快取。缺少對應快取時，這些工作會嘗試使用相同作業系統、架構與 Gradle wrapper 的其他快取。手動執行時勾選 `cold_cache` 可停用 JDK 和 Gradle 快取還原。
 
 手動執行 D04 的 `VpnLifecycleInstrumentedTest` 請用 [test-vpn-network-recovery.ps1](../tools/test-vpn-network-recovery.ps1)。D14 的隧道測試請用 [test-vpn-tunnel.ps1](../tools/test-vpn-tunnel.ps1)。兩者共用 [VPN 測試套件管理](../tools/vpn-device.ps1)，安裝前會先比對 App 和測試 APK 的識別碼及變體。D04 會重新安裝隔離套件以重設 VPN 授權，D14 使用覆蓋安裝保留既有授權。腳本和測試輔助檔依用途命名，建置變體、測試套件 ID 及歷史量測紀錄保留原編號。
 
-[Release Logcat 檢查](../tools/verify-release-logcat.sh) 會在 API 34 專用模擬器安裝以臨時金鑰簽署的縮減版 Release APK。測試確認本機 DoH 上游接到連線、DNS 查詢回傳 `SERVFAIL`，並檢查 App UID 的 Logcat 是否留下測試網域、解析器主機名、端點路徑或未安裝的排除 App 套件名稱。僅變更文件時，CI 會略過裝置測試。
+[Release Logcat 檢查](../tools/verify-release-logcat.sh) 會在 API 34 專用模擬器安裝以臨時金鑰簽署的縮減版 Release APK。CI 只建置一次這份 APK，並用同一份檔案驗證封裝資產、Logcat 隱私和簽章。測試確認本機 DoH 上游接到連線、DNS 查詢回傳 `SERVFAIL`，並檢查 App UID 的 Logcat 是否留下測試網域、解析器主機名、端點路徑或未安裝的排除 App 套件名稱。僅變更文件時，CI 會略過裝置測試。
 
 裝置測試類別以驗證的行為命名，使用 `InstrumentedTest` 結尾，裝置基準測試使用 `InstrumentedBenchmarkTest` 結尾。
 
