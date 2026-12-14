@@ -47,7 +47,7 @@ class Ipv6VpnPassThroughInstrumentedTest {
             withTimeout(30_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING } }
             withTimeout(15_000) {
                 DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { it.startsWith(context.getString(R.string.vpn_network_online, "")) }
+                    lines.any { it.substringAfter("] ").startsWith(context.getString(R.string.vpn_network_online, "")) }
                 }
             }
             probe("vpn-on", includeIpv6)

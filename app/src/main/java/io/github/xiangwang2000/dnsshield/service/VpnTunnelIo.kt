@@ -3,7 +3,10 @@ package io.github.xiangwang2000.dnsshield.service
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 
 internal fun <T : Any> establishVpnTunnel(
     establish: () -> T?,
@@ -11,6 +14,14 @@ internal fun <T : Any> establishVpnTunnel(
 ): T? = establish() ?: run {
     onUnavailable()
     null
+}
+
+// The blocking TUN loop must not occupy the same IO worker pool that starts DNS queries.
+// The session still owns the input channel and closes it to wake a pending read on stop.
+internal suspend fun runOnTunnelReaderThread(read: () -> Unit) {
+    Executors.newSingleThreadExecutor { Thread(it, "DnsShield-TUN") }.asCoroutineDispatcher().use { reader ->
+        withContext(reader) { read() }
+    }
 }
 
 internal fun <T : OutputStream> runVpnTunnelReader(

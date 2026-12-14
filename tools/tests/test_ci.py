@@ -150,7 +150,7 @@ class CiRoutingTest(unittest.TestCase):
         suites = {
             "ipv6-pass-through/test/java/Ipv6VpnPassThroughInstrumentedTest.kt": "d03",
             "vpn-network-recovery/test/java/WifiAndAirplaneRecoveryInstrumentedTest.kt": "d04",
-            "upstream-dns/test/assets/d08-test-server.p12": "d08",
+            "upstream-dns/test/assets/upstream-test-server.p12": "d08",
             "vpn-tunnel/test/java/VpnTunnelRegressionInstrumentedTest.kt": "d14",
             "vpn-lifecycle/app/AndroidManifest.xml": "d15",
         }
@@ -216,6 +216,8 @@ class CiRoutingTest(unittest.TestCase):
             "needs: [android, api24, windows, device]",
             "name: Windows verification",
             "API24_RESULT: ${{ needs.api24.result }}",
+            "DEVICE_RESULT: ${{ needs.device.result }}",
+            'test "$DEVICE_RESULT" = success',
             'test "$API24_RESULT" = success',
             ":app:installD14DeviceTest",
             ":app:connectedD14DeviceTestAndroidTest",
@@ -230,6 +232,40 @@ class CiRoutingTest(unittest.TestCase):
             'case.find(name) is not None for name in ("failure", "error", "skipped")',
         ):
             self.assertIn(required, workflow)
+
+    def test_api34_partitions_preserve_coverage_and_isolate_reports(self):
+        workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        device = workflow.split("\n  device:\n", 1)[1].split("\n  windows:\n", 1)[0]
+        self.assertIn("fail-fast: false", device)
+        self.assertIn("script: ${{ matrix.commands }}", device)
+        self.assertIn("device-reports-${{ github.run_id }}-${{ matrix.suite }}", device)
+        suites = re.findall(r"^          - suite: (\w+)\n((?: {12,}[^\n]*\n)+)", device, re.M)
+        self.assertCountEqual([name for name, _ in suites], ["debug", "vpn", "release"])
+        commands = dict(suites)
+        self.assertIn(":app:connectedDebugAndroidTest", commands["debug"])
+        self.assertIn('class="$DEVICE_TEST_CLASSES"', commands["debug"])
+        for suite, cache in (("debug", "core"), ("vpn", "isolated"), ("release", "device")):
+            self.assertIn(f"cache: {cache}\n", commands[suite])
+        self.assertIn("if: matrix.suite == 'release' && steps.device-cache.outcome == 'success'", device)
+        vpn = commands["vpn"]
+        self.assertEqual(vpn.count("./gradlew --daemon "), 3)
+        self.assertIn("VpnFailedStartRecoveryInstrumentedTest", vpn)
+        sequence = [":app:connectedD15testAndroidTest", ":app:installD14DeviceTest",
+                    "ACTIVATE_VPN allow", "android.permission.POST_NOTIFICATIONS",
+                    ":app:connectedD14DeviceTestAndroidTest"]
+        offsets = [vpn.index(step) for step in sequence]
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertIn("committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent", vpn)
+        self.assertIn("bash tools/verify-release-logcat.sh", commands["release"])
+        self.assertIn("Verify D14 reload report\n        if: matrix.suite == 'vpn'", device)
+        self.assertIn("Verify Release APK signature\n        if: matrix.suite == 'release'", device)
+        self.assertIn("Get-ApkSignerDigests", device)
+        release = (ci.ROOT / "tools/verify-release-logcat.sh").read_text(encoding="utf-8")
+        self.assertEqual((workflow + release).split().count(":app:assembleRelease"), 1)
+        self.assertIn(":app:assembleReleaseAndroidTest", release)
+        self.assertIn('verify_release_apk_assets.py --apk "$release_apk"', release)
+        self.assertIn('adb install "$release_apk"', release)
+        self.assertIn("ReleaseLogcatPrivacyInstrumentation", release)
 
     def test_api24_parser_diagnostics_name_the_setting(self):
         cases = (
@@ -337,12 +373,13 @@ class CiRoutingTest(unittest.TestCase):
             git("commit", "-qam", "docs")
             head = git("rev-parse", "HEAD")
             event = {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}
-            self.assertTrue(ci.classify(event, root))
-            self.assertTrue(ci.classify({"before": base, "after": head}, root))
-            self.assertFalse(ci.classify({"before": head, "after": head}, root))
-            self.assertFalse(ci.classify({"before": "0" * 40, "after": head}, root))
-            self.assertFalse(ci.classify({"before": "f" * 40, "after": head}, root))
-            self.assertFalse(ci.classify({}))
+            docs = ("Docs", [])
+            full = ("Full", ["d03", "d04", "d08", "d14", "d15"])
+            self.assertEqual(ci.classify(event, root), docs)
+            self.assertEqual(ci.classify({"before": base, "after": head}, root), docs)
+            for before in (head, "0" * 40, "f" * 40):
+                self.assertEqual(ci.classify({"before": before, "after": head}, root), full)
+            self.assertEqual(ci.classify({}), full)
             (root / "source.kt").write_text("source\n")
             git("add", ".")
             git("commit", "-qm", "source")
@@ -350,12 +387,10 @@ class CiRoutingTest(unittest.TestCase):
             (root / "docs").mkdir()
             git("mv", "source.kt", "docs/source.md")
             git("commit", "-qm", "rename")
-            self.assertFalse(ci.classify({"before": source, "after": git("rev-parse", "HEAD")}, root))
-            self.assertEqual(ci.select_scope(ci.changed_paths(
-                {"before": source, "after": git("rev-parse", "HEAD")}, root)), ("Full", []))
+            self.assertEqual(ci.classify({"before": source, "after": git("rev-parse", "HEAD")}, root), full)
             # Net documentation-only changes are safe even if an intermediate commit had source.
             event["pull_request"]["head"]["sha"] = git("rev-parse", "HEAD")
-            self.assertTrue(ci.classify(event, root))
+            self.assertEqual(ci.classify(event, root), docs)
             (root / "retained.kt").write_text("source\n")
             git("add", ".")
             git("commit", "-qm", "retained source")
@@ -363,7 +398,7 @@ class CiRoutingTest(unittest.TestCase):
             git("commit", "-qam", "last docs")
             # The PR includes source even when its most recent commit is documentation.
             event["pull_request"]["head"]["sha"] = git("rev-parse", "HEAD")
-            self.assertFalse(ci.classify(event, root))
+            self.assertEqual(ci.classify(event, root), full)
 
 
     def test_docs_validation_rejects_missing_and_empty_links(self):

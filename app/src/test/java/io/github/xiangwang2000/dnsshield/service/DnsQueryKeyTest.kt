@@ -48,7 +48,7 @@ class DnsQueryKeyTest {
         resolverGeneration: Int = 7,
         underlyingNetworkGeneration: Long = 2,
         policyAssembly: DomainPolicyAssembly = sharedPolicyAssembly
-    ) = DnsVpnService.Companion.DnsQueryKey(
+    ) = DnsQueryKey(
         bytes = payload,
         resolverGeneration = resolverGeneration,
         underlyingNetworkGeneration = underlyingNetworkGeneration,

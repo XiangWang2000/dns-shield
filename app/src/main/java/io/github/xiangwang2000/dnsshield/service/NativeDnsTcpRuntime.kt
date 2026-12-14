@@ -115,7 +115,10 @@ internal class NativeDnsTcpRuntime(
         if (!stopping.compareAndSet(false, true)) return
         bridge.close()
         if (nativeThread != null) NativeDnsTcp.stop()
-        if (packetFd.valid()) runCatching { Os.shutdown(packetFd, OsConstants.SHUT_RDWR) }
+        if (packetFd.valid()) {
+            // The peer may already be gone. close() still joins the threads and closes both descriptors.
+            val _ = runCatching { Os.shutdown(packetFd, OsConstants.SHUT_RDWR) }
+        }
     }
 
     override fun close() {

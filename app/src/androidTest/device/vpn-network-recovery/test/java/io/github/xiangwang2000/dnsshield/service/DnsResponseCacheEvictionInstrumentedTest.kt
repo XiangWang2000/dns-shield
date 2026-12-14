@@ -1,6 +1,5 @@
 package io.github.xiangwang2000.dnsshield.service
 
-import android.util.LruCache
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.blocking.CompiledBlocklistStatus
@@ -18,9 +17,7 @@ class DnsResponseCacheEvictionInstrumentedTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertTrue(context.packageName.endsWith(".d04test"))
         assertEquals(VpnLifecycleState.STOPPED, DnsVpnService.lifecycleStateFlow.value)
-        val field = DnsVpnService::class.java.getDeclaredField("dnsCache").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        val cache = field.get(null) as LruCache<DnsVpnService.Companion.DnsQueryKey, DnsResponseCacheEntry>
+        val cache = DnsAnswerCache
         val assembly = DomainPolicyAssembly(DomainMatcher { false }, CompiledBlocklistStatus.NotConfigured)
         val query = byteArrayOf(0,1,1,0,0,1,0,0,0,0,0,0,3,114,48,56,4,116,101,115,116,0,0,16,0,1)
         val parsed = (DnsMessageValidator.parseQuery(query) as DnsQueryParseResult.Valid).query
@@ -44,7 +41,7 @@ class DnsResponseCacheEvictionInstrumentedTest {
         }
 
         fun key(index: Int, queryBytes: ByteArray = query) =
-            DnsVpnService.Companion.DnsQueryKey(queryBytes.copyOf(), index, 0L, assembly)
+            DnsQueryKey(queryBytes.copyOf(), index, 0L, assembly)
         fun entry(size: Int, queryForValidation: ParsedDnsQuery = parsed): DnsResponseCacheEntry {
             val response = query.copyOf().also { it[2]=0x81.toByte(); it[3]=0x80.toByte(); it[7]=1 }
             val rdataSize = size - response.size - 12

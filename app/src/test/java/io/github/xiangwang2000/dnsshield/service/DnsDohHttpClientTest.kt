@@ -88,7 +88,7 @@ class DnsDohHttpClientTest {
         server.createContext("/redirected") { exchange ->
             exchange.use {
                 redirectedRequests.incrementAndGet()
-                it.requestBody.readBytes()
+                val _ = it.requestBody.readBytes()
                 it.sendResponseHeaders(200, -1)
             }
         }

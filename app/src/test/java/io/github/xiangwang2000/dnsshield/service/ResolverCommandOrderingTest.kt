@@ -65,7 +65,7 @@ class ResolverCommandOrderingTest {
                 true
             }
             val editFallbackB = coordinator.submitFallbackPolicy(2) { revision, applyFence ->
-                applyFence { fallbackEdited = true }
+                check(applyFence { fallbackEdited = true })
                 coordinator.dispatchIfCurrent(revision, servers[activeId]) { active, token ->
                     applied += active.id to token
                 }
@@ -163,8 +163,7 @@ class ResolverCommandOrderingTest {
                 true
             }
             val editFallback = coordinator.submitFallbackPolicy(2) { revision, applyFence ->
-                applyFence { fallbackAllowed = false }
-                fallbackAllowed = false
+                check(applyFence { fallbackAllowed = false })
                 coordinator.dispatchIfCurrent(revision, servers[activeId]) { active, token ->
                     applied += active.id to token
                 }
@@ -587,9 +586,8 @@ class ResolverCommandOrderingTest {
                     1,
                     onSubmitted = { revision -> fence.requestPolicy(1, revision, false) }
                 ) { revision, applyFence ->
-                    fence.markPersisted(1, revision, false)
-                    applyFence { fence.applyStoredPolicy(1, revision, false) }
-                    Unit
+                    check(fence.markPersisted(1, revision, false))
+                    check(applyFence { check(fence.applyStoredPolicy(1, revision, false)) })
                 }
             )
             strictReturned.countDown()
@@ -635,10 +633,10 @@ class ResolverCommandOrderingTest {
             releaseSend.countDown()
             sender.join(2_000)
             strictSubmitter.join(2_000)
-            allow.get()?.let { runCatching { it.result.await() } }
-            strict.get()?.let { runCatching { it.result.await() } }
             fixture.close()
         }
+        requireNotNull(allow.get()).result.await()
+        requireNotNull(strict.get()).result.await()
         assertFalse(sender.isAlive)
         assertNull(sendFailure.get())
         assertTrue(inFlightWriteCompleted.get(), "STRICT cannot retract an already admitted write")
