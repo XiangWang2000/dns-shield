@@ -41,6 +41,22 @@ class CompiledBlocklistTest {
     }
 
     @Test
+    fun matchesCanonicalAsciiRangesWithoutChangingCaseFallbacks() {
+        val hashes = listOf("example.co.uk", "éxample.co.uk").map(::fnv1a64)
+            .sortedWith(java.lang.Long::compareUnsigned).toLongArray()
+        val matcher = CompiledBlocklistMatcher(CompiledBlocklist.fromByteBuffer(buildArtifact(hashes)))
+
+        assertTrue(matcher.shouldBlock("example.co.uk"))
+        assertTrue(matcher.shouldBlock("EXAMPLE.CO.UK"))
+        assertTrue(matcher.shouldBlock("ÉXAMPLE.CO.UK"))
+        assertTrue(matcher.shouldBlock(" example.co.uk "))
+        assertTrue(matcher.matchesNormalizedSuffix("ads.example.co.uk", 4))
+        assertFalse(matcher.matchesNormalizedSuffix("ads.example.co.uk", 5))
+        assertFalse(matcher.matchesNormalizedSuffix("ads.unknown", 4))
+        assertTrue(matcher.matchesNormalizedSuffix("ads.éxample.co.uk", 4))
+    }
+
+    @Test
     fun readsSharedPythonCompilerFixture() {
         val encodedFixture = Files.readString(findRepositoryFixture(), StandardCharsets.US_ASCII)
         val artifact = Base64.getDecoder().decode(encodedFixture.trim())

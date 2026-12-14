@@ -3,7 +3,7 @@
     <application>
         <!-- Shell/system only; this component exists solely in the isolated D15 APK. -->
         <activity
-            android:name=".D15ProcessDeathActivity"
+            android:name=".VpnProcessDeathActivity"
             android:exported="true"
             android:permission="android.permission.DUMP"
             android:excludeFromRecents="true" />

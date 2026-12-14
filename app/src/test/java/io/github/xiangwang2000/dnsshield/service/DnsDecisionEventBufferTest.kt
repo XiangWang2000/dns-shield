@@ -50,6 +50,22 @@ class DnsDecisionEventBufferTest {
     }
 
     @Test
+    fun serviceQueriesRetainParentRuleDecisionsWithoutAcceptingInvalidLabels() {
+        val f = Fixture()
+        try {
+            f.buffer.record("_SIP._TCP.Example.com.", DnsDecisionReason.USER_RULE)
+            f.buffer.record("_sip._tcp.example.com", DnsDecisionReason.USER_RULE, DnsDecision.ALLOW)
+            f.buffer.record("_bad!.example.com", DnsDecisionReason.USER_RULE)
+            f.buffer.setForeground(true)
+
+            val event = f.snapshots.single().single()
+            assertEquals("_sip._tcp.example.com", event.domain)
+            assertEquals(2L, event.recordCount)
+            assertEquals(DnsDecision.ALLOW, event.decision)
+        } finally { f.close() }
+    }
+
+    @Test
     fun repeatedNormalizedDomainKeepsIdAndUpdatesLatestDecisionReasonTimeAndOrder() {
         val f = Fixture()
         try {

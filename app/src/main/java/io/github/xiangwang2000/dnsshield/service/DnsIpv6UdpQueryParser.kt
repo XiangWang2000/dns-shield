@@ -63,7 +63,7 @@ internal object DnsIpv6UdpQueryParser {
 
         val payloadOffset = udpOffset + UDP_HEADER_BYTES
         val payload = packet.copyOfRange(payloadOffset, udpOffset + udpLength)
-        val query = when (val parseResult = DnsMessageValidator.parseQuery(payload)) {
+        val query = when (val parseResult = DnsMessageValidator.parseOwnedUdpQuery(payload)) {
             is DnsQueryParseResult.Valid -> parseResult.query
             is DnsQueryParseResult.Rejected -> {
                 val dnsErrorResponse = DnsMessageValidator.buildParseErrorResponse(payload, parseResult.reason)?.let {

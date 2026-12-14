@@ -1,47 +1,32 @@
 package io.github.xiangwang2000.dnsshield.service
 
-import androidx.room.withTransaction
 import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.BuildConfig
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.res.Configuration
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.net.ConnectivityManager
-import android.net.LinkProperties
 import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import io.github.xiangwang2000.dnsshield.MainActivity
 import io.github.xiangwang2000.dnsshield.blocking.DomainPolicyAssembly
 import io.github.xiangwang2000.dnsshield.blocking.DomainPolicyCacheKey
+import io.github.xiangwang2000.dnsshield.blocking.DomainPolicyDecision
 import io.github.xiangwang2000.dnsshield.blocking.DomainPolicyDiagnostics
 import io.github.xiangwang2000.dnsshield.blocking.DomainRuleAction
-import io.github.xiangwang2000.dnsshield.blocking.ProductionBlocklistAssetLoader
-import io.github.xiangwang2000.dnsshield.blocking.PublicSuffixResolverOwner
 import io.github.xiangwang2000.dnsshield.blocking.PublicSuffixResolverStatus
 import io.github.xiangwang2000.dnsshield.blocking.ReloadableDomainPolicy
-import io.github.xiangwang2000.dnsshield.blocking.RuntimeDomainPolicy
 import io.github.xiangwang2000.dnsshield.blocking.RuleBlocklistSource
 import io.github.xiangwang2000.dnsshield.blocking.RulePolicyStatus
-import io.github.xiangwang2000.dnsshield.blocking.UserDomainRuleValidation
-import io.github.xiangwang2000.dnsshield.blocking.UserDomainRuleValidator
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.BypassedApp
 import io.github.xiangwang2000.dnsshield.data.DnsResolverMode
@@ -79,44 +64,6 @@ class DnsVpnService : VpnService() {
         const val EXTRA_RESOLVER_COMMAND_REVISION = "resolverCommandRevision"
         const val ACTION_CLEAR_LOGS = "io.github.xiangwang2000.dnsshield.service.CLEAR_LOGS"
         const val ACTION_RELOAD_DOMAIN_POLICY = "io.github.xiangwang2000.dnsshield.service.RELOAD_DOMAIN_POLICY"
-        internal const val VPN_NOTIFICATION_CHANNEL_ID = "dns_vpn_channel"
-        internal const val NOTIFICATION_ID = 5543
-        internal fun createVpnNotification(context: Context, content: String): Notification {
-            val stopIntent = Intent(context, DnsVpnService::class.java).apply {
-                action = ACTION_STOP
-            }
-
-            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-
-            val stopPendingIntent = PendingIntent.getService(context, 1, stopIntent, flags)
-
-            val mainIntent = Intent(context, MainActivity::class.java)
-            val mainPendingIntent = PendingIntent.getActivity(context, 0, mainIntent, flags)
-
-            return NotificationCompat.Builder(context, VPN_NOTIFICATION_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_lock_lock) // Standard lock icon
-                .setContentTitle(context.getString(R.string.vpn_notification_title))
-                .setContentText(content)
-                .setOngoing(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .setContentIntent(mainPendingIntent)
-                .addAction(android.R.drawable.ic_media_pause, context.getString(R.string.vpn_notification_stop), stopPendingIntent)
-                .build()
-        }
-
-        internal fun createVpnNotificationChannel(context: Context) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = NotificationChannel(
-                    VPN_NOTIFICATION_CHANNEL_ID,
-                    context.getString(R.string.app_name),
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = context.getString(R.string.vpn_channel_description)
-                }
-                val manager = context.getSystemService(NotificationManager::class.java)
-                manager?.createNotificationChannel(channel)
-            }
-        }
 
         private const val MAX_CONCURRENT_DNS_QUERIES = 24
         private const val MAX_COALESCED_DNS_QUERY_WAITERS = 8
@@ -211,57 +158,7 @@ class DnsVpnService : VpnService() {
         val liveDecisionEventsFlow = DnsLogRuntime.liveDecisionEventsFlow
         val rulePolicyStatusFlow = MutableStateFlow(RulePolicyStatus.NotLoaded)
 
-        // In-memory DNS cache with hash-cached query keys and parsed response TTLs.
-        // The query payload is owned by the request coroutine and must not be mutated after use here.
-        internal class DnsQueryKey(
-            bytes: ByteArray,
-            private val resolverGeneration: Int,
-            private val underlyingNetworkGeneration: Long,
-            private val policyAssembly: DomainPolicyAssembly
-        ) {
-            private val bytes = bytes
-            private val cachedHashCode = calculateHashCode()
-            internal val byteCount: Int
-                get() = bytes.size
-
-            override fun equals(other: Any?): Boolean {
-                if (this === other) return true
-                if (other !is DnsQueryKey) return false
-                if (resolverGeneration != other.resolverGeneration) return false
-                if (underlyingNetworkGeneration != other.underlyingNetworkGeneration) return false
-                if (policyAssembly !== other.policyAssembly) return false
-                if (bytes.size != other.bytes.size) return false
-                for (i in 2 until bytes.size) {
-                    if (bytes[i] != other.bytes[i]) return false
-                }
-                return true
-            }
-
-            override fun hashCode(): Int = cachedHashCode
-
-            private fun calculateHashCode(): Int {
-                var result = 31 * resolverGeneration + underlyingNetworkGeneration.hashCode()
-                result = 31 * result + System.identityHashCode(policyAssembly)
-                for (i in 2 until bytes.size) {
-                    result = 31 * result + bytes[i]
-                }
-                return result
-            }
-
-            fun copyForStorage() = DnsQueryKey(
-                bytes = bytes.copyOf(),
-                resolverGeneration = resolverGeneration,
-                underlyingNetworkGeneration = underlyingNetworkGeneration,
-                policyAssembly = policyAssembly
-            )
-        }
-
-        private const val DNS_CACHE_WEIGHT_BUDGET_BYTES = 2_048_000
-        private val dnsCache = object : LruCache<DnsQueryKey, DnsResponseCacheEntry>(DNS_CACHE_WEIGHT_BUDGET_BYTES) {
-            override fun sizeOf(key: DnsQueryKey, value: DnsResponseCacheEntry): Int =
-                value.estimatedCacheWeightBytes(key.byteCount)
-        }
-        private val blockDecisionCache = LruCache<DomainPolicyCacheKey, Boolean>(1024)
+        private val blockDecisionCache = LruCache<DomainPolicyCacheKey, DomainPolicyDecision>(1024)
         private val domainPolicy = ReloadableDomainPolicy()
 
         // Thread-safe singleton lock for OkHttpClient
@@ -305,36 +202,8 @@ class DnsVpnService : VpnService() {
             return DohEndpointConfiguration.defaultUrlForIp(ip)
         }
 
-        private fun putCache(key: DnsQueryKey, responseData: ByteArray, query: ParsedDnsQuery) {
-            if (key.byteCount < 2) return
-            val record = DnsResponseCacheEntry.create(responseData, query) { SystemClock.elapsedRealtime() } ?: return
-            synchronized(dnsCache) {
-                dnsCache.put(key.copyForStorage(), record)
-            }
-        }
-
-        private fun getCache(key: DnsQueryKey): ByteArray? {
-            if (key.byteCount < 2) return null
-            synchronized(dnsCache) {
-                val record = dnsCache.get(key) ?: return null
-                val response = record.responseAtCurrentTime()
-                if (response != null) return response
-                dnsCache.remove(key)
-            }
-            return null
-        }
-
-        fun copyResponseWithTxId(responseData: ByteArray, dnsPayload: ByteArray): ByteArray {
-            val response = responseData.clone()
-            if (response.size >= 2 && dnsPayload.size >= 2) {
-                response[0] = dnsPayload[0]
-                response[1] = dnsPayload[1]
-            }
-            return response
-        }
-
         private fun clearMemoryCache(context: Context) {
-            synchronized(dnsCache) { dnsCache.evictAll() }
+            DnsAnswerCache.clear()
             blockDecisionCache.evictAll()
             addLog(context.getString(R.string.vpn_cache_cleared))
         }
@@ -357,14 +226,16 @@ class DnsVpnService : VpnService() {
         fun isAdOrTracker(
             domain: String,
             policyAssembly: DomainPolicyAssembly = domainPolicy.snapshot()
-        ): Boolean {
+        ): Boolean = policyDecision(domain, policyAssembly).blocked
+
+        private fun policyDecision(domain: String, policyAssembly: DomainPolicyAssembly): DomainPolicyDecision {
             val normalized = domain.lowercase().trim()
-            if (normalized.isEmpty() || normalized == "unknown") return false
+            if (normalized.isEmpty() || normalized == "unknown") return DomainPolicyDecision.DEFAULT_ALLOW
 
             val cacheKey = DomainPolicyCacheKey(normalized, policyAssembly)
             blockDecisionCache.get(cacheKey)?.let { return it }
 
-            return policyAssembly.matcher.shouldBlock(normalized).also {
+            return policyAssembly.matcher.decisionFor(normalized).also {
                 blockDecisionCache.put(cacheKey, it)
             }
         }
@@ -440,6 +311,7 @@ class DnsVpnService : VpnService() {
             val queueBarrier: Deferred<Unit>
         ) : LifecycleCommand()
         data class ClearLogs(val startId: Int) : LifecycleCommand()
+        data class ReloadDomainPolicy(val startId: Int) : LifecycleCommand()
         data class NetworkAddressConflict(
             val callbackToken: Long,
             val networkId: Long?, // Null requests a fresh check of the physical default.
@@ -453,20 +325,6 @@ class DnsVpnService : VpnService() {
     }
     private val domainPolicyReloadMutex = Mutex()
     private var appliedLocalBlocklistIds: List<Long>? = null
-
-    private data class NetworkCallbackRegistration(
-        val token: Long,
-        val manager: ConnectivityManager,
-        val conflictCallback: ConnectivityManager.NetworkCallback,
-        val underlyingCallback: ConnectivityManager.NetworkCallback,
-        val defaultCallback: ConnectivityManager.NetworkCallback,
-        val bestMatchingCallback: ConnectivityManager.NetworkCallback?,
-        val startupConfirmation: StartupNetworkConfirmation,
-        val startupNetworkReady: CompletableDeferred<Unit>?
-    ) {
-        val callbacks: List<ConnectivityManager.NetworkCallback>
-            get() = listOfNotNull(conflictCallback, underlyingCallback, defaultCallback, bestMatchingCallback)
-    }
 
     private val dnsStateLock = Any()
     private var resolverGeneration = 0
@@ -486,7 +344,7 @@ class DnsVpnService : VpnService() {
     private val underlyingNetworkEventLock = Any()
     private val networkCallbackLock = Any()
     @Volatile private var networkCallbackToken = 0L
-    @Volatile private var networkCallbackRegistration: NetworkCallbackRegistration? = null
+    @Volatile private var networkCallbackRegistration: VpnNetworkRegistration? = null
     private var networkStatusDebounceJob: Job? = null
     private val activeDnsLeaders = ConcurrentHashMap<Job, DnsStateSnapshot>()
 
@@ -512,17 +370,7 @@ class DnsVpnService : VpnService() {
     private val backgroundFailureLogLimiter = MonotonicIntervalGate(intervalMillis = 5_000)
     private val successfulTransportLogPolicy = BackgroundDnsLogPolicy()
 
-    // One verified Public Suffix resolver owner per service lifecycle. The lazy is only touched when
-    // a validated compiled blocklist actually needs parent-domain matching.
-    private val publicSuffixResolverOwner by lazy {
-        PublicSuffixResolverOwner.fromAssets(assets)
-    }
-
-    // The verified production blocklist is read once per service lifecycle and retained by its
-    // ByteBuffer. A private filesDir/blocklists/active.bin remains an explicit local override.
-    private val productionBlocklistLoader by lazy {
-        ProductionBlocklistAssetLoader.fromAssets(assets)
-    }
+    private val policyLoader by lazy { VpnDomainPolicyLoader(this, testHooks) }
 
     @Volatile private var isVpnRunning = false
     // Both pause fields are guarded by dnsStateLock.
@@ -599,59 +447,7 @@ class DnsVpnService : VpnService() {
 
     private suspend fun reloadDomainPolicySnapshot(requestGeneration: Long?) {
         try {
-            val (assembly, rejectedRuleCount, enabledLocalBlocklistIds) = withContext(Dispatchers.IO) {
-                val database = AppDatabase.getDatabase(this@DnsVpnService)
-                val localBlocklists = database.localBlocklistDao()
-                val (storedRules, localBlocklistDomains, enabledIds) = database.withTransaction {
-                    Triple(
-                        database.dnsDao().getUserDomainRulesList(),
-                        localBlocklists.getEnabledDomains(),
-                        localBlocklists.getEnabledListIds()
-                    )
-                }
-                val ruleResolver = if (storedRules.any { it.includeSubdomains }) {
-                    publicSuffixResolverOwner.resolverOrNull()
-                } else {
-                    null
-                }
-                var rejectedRuleCount = 0
-                val userRules = storedRules.mapNotNull { entity ->
-                    val action = runCatching { DomainRuleAction.valueOf(entity.action) }.getOrNull()
-                    if (action == null) {
-                        rejectedRuleCount++
-                        return@mapNotNull null
-                    }
-                    when (
-                        val validation = UserDomainRuleValidator.validate(
-                            domain = entity.domain,
-                            action = action,
-                            includeSubdomains = entity.includeSubdomains,
-                            resolver = ruleResolver
-                        )
-                    ) {
-                        is UserDomainRuleValidation.Valid -> validation.rule
-                        is UserDomainRuleValidation.Invalid -> {
-                            rejectedRuleCount++
-                            null
-                        }
-                    }
-                }
-                val assemblyStartedNanos = if (BuildConfig.D14_DEVICE_TEST) System.nanoTime() else 0L
-                val assembly = RuntimeDomainPolicy.assemble(
-                    filesDirectory = filesDir,
-                    userRules = userRules,
-                    loadBundledBlocklist = productionBlocklistLoader::load,
-                    bundledSourceMetadata = productionBlocklistLoader.sourceMetadata,
-                    localBlocklistDomains = localBlocklistDomains,
-                    registrableDomainResolverProvider = {
-                        publicSuffixResolverOwner.resolverOrNull()
-                    }
-                )
-                if (BuildConfig.D14_DEVICE_TEST) {
-                    testHooks.recordD14PolicyAssemblyNanos(System.nanoTime() - assemblyStartedNanos)
-                }
-                Triple(assembly, rejectedRuleCount, enabledIds)
-            }
+            val (assembly, rejectedRuleCount, enabledLocalBlocklistIds) = policyLoader.load()
             if (requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return
             withContext(Dispatchers.Main.immediate) {
                 if (requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return@withContext
@@ -668,7 +464,7 @@ class DnsVpnService : VpnService() {
                     publicSuffixStatus = if (assembly.displayStatus.source == RuleBlocklistSource.BUILT_IN) {
                         PublicSuffixResolverStatus.NotLoaded
                     } else {
-                        publicSuffixResolverOwner.status()
+                        policyLoader.publicSuffixStatus
                     },
                     reloadError = null
                 )
@@ -696,12 +492,8 @@ class DnsVpnService : VpnService() {
     }
 
     private fun clearDnsStateLocked() {
-        clearDnsAnswerCacheLocked()
+        DnsAnswerCache.clear()
         blockDecisionCache.evictAll()
-    }
-
-    private fun clearDnsAnswerCacheLocked() {
-        synchronized(dnsCache) { dnsCache.evictAll() }
     }
 
     private fun toggleBlockingPause(): Boolean = synchronized(dnsStateLock) {
@@ -749,7 +541,7 @@ class DnsVpnService : VpnService() {
         if (activeService?.get() !== this || lifecycleStateFlow.value != VpnLifecycleState.RUNNING) return
         runCatching {
             val manager = getSystemService(NotificationManager::class.java)
-            manager?.notify(NOTIFICATION_ID, createNotification(notificationText(VpnLifecycleState.RUNNING)))
+            manager?.notify(VPN_NOTIFICATION_ID, createNotification(VpnLifecycleState.RUNNING))
         }.onFailure { exception ->
             Log.w(TAG, "Unable to refresh protection notification", exception)
         }
@@ -788,45 +580,8 @@ class DnsVpnService : VpnService() {
             currentDomainPolicyLocked() === state.policyAssembly
     }
 
-    @Suppress("DEPRECATION")
-    private fun startupAddressConflict(manager: ConnectivityManager, defaultNetwork: Network?): VpnAddressConflict? {
-        return manager.allNetworks.firstNotNullOfOrNull { network ->
-            networkAddressConflict(manager, network, selectedIpv4NetworkId = null)
-        } ?: defaultNetwork?.let { network ->
-            networkAddressConflict(manager, network, network.networkHandle)
-                ?.takeIf { manager.activeNetwork == network }
-        }
-    }
-
-    private fun networkAddressConflict(
-        manager: ConnectivityManager,
-        network: Network,
-        selectedIpv4NetworkId: Long?,
-        d14Ipv4Overlap: Boolean = false,
-        resolvePhysicalDefaultId: () -> Long? = { null }
-    ): VpnAddressConflict? {
-        val capabilities = manager.getNetworkCapabilities(network) ?: return null
-        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return null
-        return manager.getLinkProperties(network)?.vpnAddressConflict(
-            network.networkHandle,
-            selectedIpv4NetworkId,
-            BuildConfig.D14_DEVICE_TEST && d14Ipv4Overlap,
-            resolvePhysicalDefaultId
-        )
-    }
-
     private fun selectedUnderlyingNetworkId(): Long? = synchronized(underlyingNetworkEventLock) {
         underlyingNetworkReducer.snapshot().selectedNetworkId
-    }
-
-    private fun validatedDefaultNetworkBeforeVpn(manager: ConnectivityManager, network: Network?): Long? {
-        if (network == null) return null
-        val capabilities = manager.getNetworkCapabilities(network) ?: return null
-        val facts = networkFacts(network, capabilities)
-        return facts.networkId.takeIf {
-            !facts.isVpn && facts.hasInternet && facts.isValidated && !facts.hasCaptivePortal &&
-                manager.activeNetwork == network
-        }
     }
 
     private fun registerUnderlyingNetworkCallback(startupValidatedNetworkId: Long?): Deferred<Unit>? {
@@ -839,152 +594,16 @@ class DnsVpnService : VpnService() {
         val registration = synchronized(networkCallbackLock) {
             if (networkCallbackRegistration != null) return null
             val token = ++networkCallbackToken
-            val conflictCallback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    // API 24–25 do not guarantee an initial onLinkPropertiesChanged callback.
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                        enqueueLifecycleCommand(LifecycleCommand.NetworkAddressConflict(token, network.networkHandle))
-                    }
-                }
-
-                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                    val networkId = network.networkHandle
-                    // A potential IPv4 overlap can be confirmed against the default on the service dispatcher.
-                    val candidateId = selectedUnderlyingNetworkId() ?: networkId
-                    if (linkProperties.vpnAddressConflict(networkId, candidateId) != null) {
-                        enqueueLifecycleCommand(LifecycleCommand.NetworkAddressConflict(token, networkId))
-                    }
-                }
-            }
-            val underlyingCallback = object : ConnectivityManager.NetworkCallback() {
-                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                    val context = UnderlyingNetworkIpContext.of(
-                        linkAddresses = linkProperties.linkAddresses.map { it.toString() },
-                        routes = linkProperties.routes.map { it.toString() },
-                        dnsServers = linkProperties.dnsServers.mapNotNull { it.hostAddress },
-                        nat64Prefix = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            linkProperties.nat64Prefix?.toString()
-                        } else null,
-                        privateDnsActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-                            linkProperties.isPrivateDnsActive,
-                        privateDnsServerName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                            linkProperties.privateDnsServerName
-                        } else null
-                    )
-                    onUnderlyingNetworkChange(token) { reducer ->
-                        reducer.updateIpContext(network.networkHandle, context).also { transition ->
-                            if (BuildConfig.DEBUG) Log.d(TAG,
-                                "IP context network=${network.networkHandle} selected=${reducer.snapshot().selectedNetworkId} fence=${transition?.shouldFenceDnsState == true}")
-                        }
-                    }
-                }
-
-                override fun onCapabilitiesChanged(
-                    network: Network,
-                    networkCapabilities: NetworkCapabilities
-                ) {
-                    onUnderlyingNetworkEvent(token, networkFacts(network, networkCapabilities))
-                }
-
-                override fun onLost(network: Network) {
-                    onUnderlyingNetworkEvent(
-                        token,
-                        UnderlyingNetworkFacts(
-                            networkId = network.networkHandle,
-                            isVpn = false,
-                            hasInternet = false,
-                            isValidated = false,
-                            hasCaptivePortal = false,
-                            lost = true
-                        )
-                    )
-                }
-            }
-
-            var activeDefaultNetwork: Network? = null
-            val defaultNetworkLock = Any()
-            val defaultCallback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    synchronized(defaultNetworkLock) { activeDefaultNetwork = network }
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                        enqueueLifecycleCommand(LifecycleCommand.NetworkAddressConflict(token, networkId = null))
-                    }
-                }
-
-                override fun onCapabilitiesChanged(
-                    network: Network,
-                    networkCapabilities: NetworkCapabilities
-                ) {
-                    synchronized(defaultNetworkLock) { activeDefaultNetwork = network }
-                    val facts = networkFacts(network, networkCapabilities)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        if (!facts.isVpn) {
-                            onUnderlyingNetworkChange(token) { reducer ->
-                                reducer.selectDefaultNetwork(network.networkHandle)
-                            }
-                        }
-                    } else if (facts.isVpn) {
-                        onUnderlyingNetworkChange(token) { reducer ->
-                            reducer.selectDefaultNetworkByTransportMask(facts.transportMask)
-                        }
-                    } else {
-                        onUnderlyingNetworkChange(token) { reducer ->
-                            reducer.selectDefaultNetwork(network.networkHandle)
-                        }
-                    }
-                }
-
-                override fun onLost(network: Network) {
-                    val wasActiveDefault = synchronized(defaultNetworkLock) {
-                        if (activeDefaultNetwork != network) {
-                            false
-                        } else {
-                            activeDefaultNetwork = null
-                            true
-                        }
-                    }
-                    if (wasActiveDefault && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                        onUnderlyingNetworkChange(token) { reducer ->
-                            reducer.selectDefaultNetwork(null)
-                        }
-                    }
-                }
-            }
-
-            val bestMatchingCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) {
-                        selectBestMatchingNetwork(token, network.networkHandle)
-                    }
-
-                    override fun onCapabilitiesChanged(
-                        network: Network,
-                        networkCapabilities: NetworkCapabilities
-                    ) {
-                        selectBestMatchingNetwork(token, network.networkHandle)
-                    }
-
-                    override fun onLost(network: Network) {
-                        onUnderlyingNetworkChange(token) { reducer ->
-                            reducer.clearSelectedDefaultNetwork(network.networkHandle)
-                        }
-                    }
-                }
-            } else {
-                null
-            }
-            NetworkCallbackRegistration(
-                token,
-                manager,
-                conflictCallback,
-                underlyingCallback,
-                defaultCallback,
-                bestMatchingCallback,
-                StartupNetworkConfirmation(startupValidatedNetworkId),
-                startupValidatedNetworkId?.let { CompletableDeferred<Unit>() }
-            ).also {
-                networkCallbackRegistration = it
-            }
+            VpnNetworkRegistration(
+                token = token,
+                manager = manager,
+                startupValidatedNetworkId = startupValidatedNetworkId,
+                selectedUnderlyingNetworkId = ::selectedUnderlyingNetworkId,
+                onConflict = { networkId ->
+                    enqueueLifecycleCommand(LifecycleCommand.NetworkAddressConflict(token, networkId))
+                },
+                onChange = { update -> onUnderlyingNetworkChange(token, update) }
+            ).also { networkCallbackRegistration = it }
         }
 
         val initialState = synchronized(underlyingNetworkEventLock) {
@@ -1003,25 +622,7 @@ class DnsVpnService : VpnService() {
         )
 
         try {
-            // Observe local-only links too. The conflict check excludes VPN transports.
-            val conflictRequest = NetworkRequest.Builder()
-                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
-                .removeCapability(NetworkCapabilities.NET_CAPABILITY_TRUSTED)
-                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                .build()
-            manager.registerNetworkCallback(conflictRequest, registration.conflictCallback)
-
-            val request = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                .build()
-            manager.registerNetworkCallback(request, registration.underlyingCallback)
-            manager.registerDefaultNetworkCallback(registration.defaultCallback)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                registration.bestMatchingCallback?.let { callback ->
-                    manager.registerBestMatchingNetworkCallback(request, callback, Handler(Looper.getMainLooper()))
-                }
-            }
+            registration.register()
         } catch (exception: Exception) {
             unregisterUnderlyingNetworkCallback()
             Log.w(TAG, "Unable to register the underlying network callback", exception)
@@ -1029,42 +630,6 @@ class DnsVpnService : VpnService() {
             return null
         }
         return registration.startupNetworkReady
-    }
-
-    private fun networkFacts(
-        network: Network,
-        capabilities: NetworkCapabilities?
-    ): UnderlyingNetworkFacts {
-        val transportMask = capabilities?.let(::physicalTransportMask) ?: 0
-        val isVpn = capabilities?.let {
-            it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-                !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-        } ?: false
-
-        return UnderlyingNetworkFacts(
-            networkId = network.networkHandle,
-            isVpn = isVpn,
-            hasInternet = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ?: true,
-            isValidated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
-            hasCaptivePortal = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true,
-            transportMask = transportMask
-        )
-    }
-
-    private fun physicalTransportMask(capabilities: NetworkCapabilities): Int {
-        var mask = 0
-        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) mask = mask or 1
-        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) mask = mask or 2
-        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) mask = mask or 4
-        return mask
-    }
-
-    private fun onUnderlyingNetworkEvent(token: Long, facts: UnderlyingNetworkFacts) {
-        onUnderlyingNetworkChange(token) { reducer -> reducer.update(facts) }
-    }
-
-    private fun selectBestMatchingNetwork(token: Long, networkId: Long) {
-        onUnderlyingNetworkChange(token) { reducer -> reducer.selectDefaultNetwork(networkId) }
     }
 
     private fun onUnderlyingNetworkChange(
@@ -1107,7 +672,7 @@ class DnsVpnService : VpnService() {
                     udpPrimaryBackoff = UdpPrimaryBackoff()
                     underlyingNetworkChangePending = true
                     networkReadiness.signalChange()
-                    clearDnsAnswerCacheLocked()
+                    DnsAnswerCache.clear()
                     upstreamResolver.resetBackoff(resolverGeneration, underlyingNetworkGeneration)
                 }
                 currentGeneration = underlyingNetworkGeneration
@@ -1183,11 +748,12 @@ class DnsVpnService : VpnService() {
                 val recoveryMeasurement = if (
                     latestState.connectivity == UnderlyingNetworkConnectivity.ONLINE
                 ) completeNetworkRecoveryMeasurement() else null
-                addLog(networkStatusMessage(latestState, generation, dnsStateFenced, recoveryMeasurement))
+                val primary = synchronized(dnsStateLock) { upstreamDnsServer.primaryIp }
+                addLog(networkStatusMessage(primary, latestState, generation, dnsStateFenced, recoveryMeasurement))
                 if (lifecycleStateFlow.value == VpnLifecycleState.RUNNING) {
                     runCatching {
                         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                        manager.notify(NOTIFICATION_ID, createNotification(notificationText(VpnLifecycleState.RUNNING)))
+                        manager.notify(VPN_NOTIFICATION_ID, createNotification(VpnLifecycleState.RUNNING))
                     }.onFailure { exception ->
                         Log.w(TAG, "Unable to refresh notification after network change", exception)
                     }
@@ -1217,41 +783,6 @@ class DnsVpnService : VpnService() {
         }
     }
 
-    private fun networkStatusMessage(
-        state: UnderlyingNetworkSnapshot,
-        generation: Long,
-        dnsStateFenced: Boolean,
-        recoveryMeasurement: NetworkRecoveryMeasurement?
-    ): String {
-        val primary = synchronized(dnsStateLock) { upstreamDnsServer.primaryIp }
-        val recovery = if (dnsStateFenced) {
-            getString(R.string.vpn_network_cache_reset)
-        } else {
-            ""
-        }
-        val retainedResolver = getString(R.string.vpn_network_resolver_retained, primary.ifBlank { getString(R.string.resolver_system_dns) })
-        return when (state.connectivity) {
-            UnderlyingNetworkConnectivity.OFFLINE ->
-                getString(R.string.vpn_network_offline, recovery, retainedResolver)
-            UnderlyingNetworkConnectivity.UNKNOWN ->
-                getString(R.string.vpn_network_confirming, recovery, retainedResolver)
-            UnderlyingNetworkConnectivity.CONNECTING ->
-                getString(R.string.vpn_network_connecting, recovery, retainedResolver)
-            UnderlyingNetworkConnectivity.CAPTIVE_PORTAL ->
-                getString(R.string.vpn_network_portal, recovery, retainedResolver)
-            UnderlyingNetworkConnectivity.ONLINE ->
-                if (recoveryMeasurement != null) {
-                    val measurement = recoveryMeasurement.let { result ->
-                        val duration = result.durationMillis?.let { getString(R.string.vpn_network_recovery_duration, it) } ?: ""
-                        getString(R.string.vpn_network_failures_during_recovery, duration, result.failedQueryCount)
-                    }
-                    getString(R.string.vpn_network_recovered, generation, measurement, recovery, retainedResolver)
-                } else {
-                    getString(R.string.vpn_network_online, retainedResolver)
-                }
-        }
-    }
-
     private fun unregisterUnderlyingNetworkCallback() {
         val registration = synchronized(networkCallbackLock) {
             networkCallbackToken++
@@ -1269,15 +800,7 @@ class DnsVpnService : VpnService() {
             underlyingNetworkChangePending = false
             networkReadiness.signalChange()
         }
-        registration?.let {
-            it.callbacks.forEach { callback ->
-                try {
-                    it.manager.unregisterNetworkCallback(callback)
-                } catch (exception: Exception) {
-                    Log.w(TAG, "Unable to unregister an underlying network callback", exception)
-                }
-            }
-        }
+        registration?.unregister()
     }
 
     private fun completeNetworkRecoveryMeasurement(): NetworkRecoveryMeasurement? =
@@ -1316,7 +839,7 @@ class DnsVpnService : VpnService() {
             IntentFilter(Intent.ACTION_SCREEN_ON),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        createNotificationChannel()
+        createVpnNotificationChannel(this)
         serviceScope.launch(Dispatchers.Main.immediate) { observeLocalBlocklistChanges() }
         serviceScope.launch(Dispatchers.Main.immediate) {
             for (command in lifecycleCommands) {
@@ -1387,6 +910,11 @@ class DnsVpnService : VpnService() {
                         }
                         is LifecycleCommand.ClearLogs -> {
                             clearLogs()
+                            stopSelfIfIdle(command.startId)
+                        }
+                        is LifecycleCommand.ReloadDomainPolicy -> {
+                            // A rule saved while running can arrive after STOP with a newer startId.
+                            if (lifecycleStateFlow.value == VpnLifecycleState.RUNNING) reloadDomainPolicy()
                             stopSelfIfIdle(command.startId)
                         }
                         is LifecycleCommand.TunnelEnded -> handleTunnelEnded(command)
@@ -1473,7 +1001,7 @@ class DnsVpnService : VpnService() {
                 enqueueLifecycleCommand(LifecycleCommand.ClearLogs(startId))
             }
             ACTION_RELOAD_DOMAIN_POLICY -> {
-                serviceScope.launch { reloadDomainPolicy() }
+                enqueueLifecycleCommand(LifecycleCommand.ReloadDomainPolicy(startId))
             }
             null, VpnService.SERVICE_INTERFACE -> {
                 synchronized(lifecycleDispatchLock) {
@@ -1500,7 +1028,7 @@ class DnsVpnService : VpnService() {
         // Attempt promotion even for rejected commands: this acknowledges startForegroundService's
         // contract before stopSelf. API 34+ eligibility failures are caught, not allowed to escape.
         try {
-            enterForeground(createNotification(notificationText(VpnLifecycleState.STARTING)))
+            enterForeground(createNotification(VpnLifecycleState.STARTING))
             if (VpnService.prepare(this) == null) return true
             failVpnStartBeforeQueue(startId, source, null)
         } catch (exception: Exception) {
@@ -1621,7 +1149,7 @@ class DnsVpnService : VpnService() {
         updateLifecycleState(VpnLifecycleState.STARTING)
         var establishedFd: ParcelFileDescriptor? = null
         try {
-            val notification = createNotification(notificationText(VpnLifecycleState.STARTING))
+            val notification = createNotification(VpnLifecycleState.STARTING)
             enterForeground(notification)
             // The VPN is already foreground; the keeper promotes itself only while authorized.
             startService(Intent(this, VpnRecoveryService::class.java))
@@ -1698,23 +1226,19 @@ class DnsVpnService : VpnService() {
                 .addRoute(DnsVpnAddresses.IPV6_DNS, 128)
                 .addDnsServer(DnsVpnAddresses.IPV6_DNS)
 
-            val appliedBypassedAppPackageNames = mutableSetOf<String>()
-            if (testHooks.isolatePackages) {
+            val appliedBypassedAppPackageNames = if (testHooks.isolatePackages) {
                 builder.addAllowedApplication(packageName)
                 runCatching { builder.addAllowedApplication("$packageName.test") }
+                    .onFailure { Log.w(TAG, "Could not include the instrumentation package in the test VPN") }
                 addLog("Device validation VPN is limited to $packageName")
+                emptySet()
             } else {
-                for (app in bypassedList) {
-                    try {
-                        builder.addDisallowedApplication(app.packageName)
-                        appliedBypassedAppPackageNames.add(app.packageName)
-                        addLog("Exempted app: " + app.appName + " (" + app.packageName + ")")
-                    } catch (exception: PackageManager.NameNotFoundException) {
-                        Log.w(TAG, "Exempted app package not found on device: " + app.packageName)
-                    } catch (exception: Exception) {
-                        Log.e(TAG, "Error adding disallowed package: " + app.packageName, exception)
-                    }
-                }
+                applyVpnAppExclusions(
+                    apps = bypassedList,
+                    disallow = { builder.addDisallowedApplication(it) },
+                    onApplied = { addLog("Exempted app: " + it.appName + " (" + it.packageName + ")") },
+                    logSummary = { Log.i(TAG, it) }
+                )
             }
 
             yield()
@@ -1738,7 +1262,7 @@ class DnsVpnService : VpnService() {
                     } else {
                         addLog("Error: Failed to establish VPN interface (null)")
                         updateLifecycleState(VpnLifecycleState.FAILED)
-                        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                        stopForegroundAfterStartupFailure()
                     }
                 }
             ) ?: return
@@ -1748,7 +1272,7 @@ class DnsVpnService : VpnService() {
             // Include rules saved while the VPN interface was being established.
             reloadDomainPolicy(requestGeneration)
             if (!isCurrentStartRequest(requestGeneration)) {
-                runCatching { descriptor.close() }
+                releaseStartupDescriptor(descriptor)
                 establishedFd = null
                 abandonSupersededStartup()
                 return
@@ -1767,14 +1291,14 @@ class DnsVpnService : VpnService() {
             tunnelInputOwner = inputOwner
             tunnelParentJob = activeJob
             tunnelScope = activeTunnelScope
-            _appliedBypassedAppPackageNamesFlow.value = appliedBypassedAppPackageNames.toSet()
+            _appliedBypassedAppPackageNamesFlow.value = appliedBypassedAppPackageNames
             updateLifecycleState(VpnLifecycleState.RUNNING)
             val startupNetworkReady = registerUnderlyingNetworkCallback(startupValidatedNetworkId)
             addLog(getString(R.string.vpn_protection_started_log))
 
-            val activeNotification = createNotification(notificationText(VpnLifecycleState.RUNNING))
+            val activeNotification = createNotification(VpnLifecycleState.RUNNING)
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .notify(NOTIFICATION_ID, activeNotification)
+                .notify(VPN_NOTIFICATION_ID, activeNotification)
             addLog("VPN Interface Established. Reading packets...")
             activeTunnelScope.launch {
                 // Keep startup packets in the TUN until the first route fence has settled.
@@ -1782,43 +1306,51 @@ class DnsVpnService : VpnService() {
                 if (startupNetworkReady != null) {
                     withTimeoutOrNull(NETWORK_CHANGE_DEBOUNCE_MS) { startupNetworkReady.await() }
                 }
-                runTunnel(descriptor, generation, inputOwner)
+                runOnTunnelReaderThread {
+                    runTunnel(descriptor, generation, inputOwner)
+                }
             }
             establishedFd = null
         } catch (exception: CancellationException) {
             unregisterUnderlyingNetworkCallback()
-            establishedFd?.let { descriptor ->
-                if (vpnInterface === descriptor) {
-                    cancelTunnelSession()
-                } else {
-                    runCatching { descriptor.close() }
-                }
-            }
+            establishedFd?.let(::releaseStartupDescriptor)
             updateLifecycleState(VpnLifecycleState.STOPPED)
             throw exception
         } catch (exception: Exception) {
             unregisterUnderlyingNetworkCallback()
-            establishedFd?.let { descriptor ->
-                if (vpnInterface === descriptor) {
-                    cancelTunnelSession()
-                } else {
-                    runCatching { descriptor.close() }
-                }
-            }
+            establishedFd?.let(::releaseStartupDescriptor)
             if (!isCurrentStartRequest(requestGeneration)) {
                 abandonSupersededStartup()
                 return
             }
             addLog("VPN failed to start: " + exception.message)
             updateLifecycleState(VpnLifecycleState.FAILED)
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            stopForegroundAfterStartupFailure()
         }
+    }
+
+    private fun releaseStartupDescriptor(descriptor: ParcelFileDescriptor) {
+        if (vpnInterface === descriptor) {
+            cancelTunnelSession()
+        } else {
+            runCatching { descriptor.close() }
+                .onFailure { Log.w(TAG, "Could not close the startup tunnel descriptor") }
+        }
+    }
+
+    private fun stopForegroundAfterStartupFailure() {
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            .onFailure { Log.w(TAG, "Could not remove the VPN startup notification") }
     }
 
     private fun abandonSupersededStartup() {
         unregisterUnderlyingNetworkCallback()
         updateLifecycleState(VpnLifecycleState.STOPPED)
-        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopForegroundAfterStartupFailure()
+    }
+
+    private val packetHandler = VpnDnsPacketHandler { packet, receivedAtNanos, writer ->
+        handleDnsQuery(packet, receivedAtNanos, writer)
     }
 
     private fun runTunnel(descriptor: ParcelFileDescriptor, generation: Long, inputOwner: VpnTunnelInputOwner) {
@@ -1833,7 +1365,7 @@ class DnsVpnService : VpnService() {
                 synchronized(tcpRuntimeLock) {
                     if (isVpnRunning && generation == tunnelGeneration) {
                         NativeDnsTcpRuntime(
-                            handler = { payload, send -> kotlinx.coroutines.runBlocking { handleTcpQuery(payload, send) } },
+                            handler = { payload, send -> kotlinx.coroutines.runBlocking { packetHandler.handleTcpQuery(payload, send) } },
                             sendPacket = { packet -> synchronized(outputStream) { outputStream.write(packet) } },
                             onFailure = {
                                 // Wake the reader; TunnelEnded owns lifecycle cleanup and the PFD.
@@ -1849,7 +1381,7 @@ class DnsVpnService : VpnService() {
                 }
             },
             handlePacket = { buffer, readBytes, outputStream ->
-                if (tcp?.offer(buffer, readBytes) != true) handlePacket(buffer, readBytes, outputStream)
+                if (tcp?.offer(buffer, readBytes) != true) packetHandler.handlePacket(buffer, readBytes, outputStream)
             },
             onOutputClosing = {
                 val active = synchronized(tcpRuntimeLock) { tcpRuntime.also { tcpRuntime = null } }
@@ -1864,97 +1396,6 @@ class DnsVpnService : VpnService() {
                 )
             }
         )
-    }
-    private fun handlePacket(packet: ByteArray, length: Int, outputStream: FileOutputStream) {
-        val receivedAtNanos = System.nanoTime()
-        if (length in 1..packet.size && (packet[0].toInt() ushr 4 and 15) == 6) {
-            handleIpv6Packet(packet, length, receivedAtNanos, outputStream)
-            return
-        }
-        when (val parsed = DnsIpv4UdpQueryParser.parse(packet, length)) {
-            is Ipv4UdpDnsParseResult.Query -> {
-                val dnsPacket = parsed.packet
-                handleDnsQuery(dnsPacket, receivedAtNanos, DnsResponseWriter { response ->
-                    sendResponsePacket(response, dnsPacket.sourceIp, dnsPacket.destinationIp,
-                        dnsPacket.sourcePort, outputStream, query = dnsPacket.query)
-                })
-            }
-            Ipv4UdpDnsParseResult.NotDns -> return
-            is Ipv4UdpDnsParseResult.Rejected -> {
-                if (BuildConfig.D14_DEVICE_TEST) {
-                    testHooks.recordD14PacketRejection(parsed.reason)
-                }
-                val request = DnsLogRuntime.beginDnsRequest(receivedAtNanos)
-                try {
-                    parsed.dnsErrorResponse?.let { response ->
-                        sendResponsePacket(
-                            responseData = response.dnsPayload,
-                            clientIp = response.clientIp,
-                            mockDnsIp = response.resolverIp,
-                            clientPort = response.clientPort,
-                            outputStream = outputStream
-                        )
-                    }
-                } finally {
-                    DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.REJECTED)
-                }
-            }
-        }
-    }
-
-    private fun handleIpv6Packet(
-        packet: ByteArray,
-        length: Int,
-        receivedAtNanos: Long,
-        outputStream: FileOutputStream
-    ) {
-        when (val parsed = DnsIpv6UdpQueryParser.parse(packet, length)) {
-            is Ipv6UdpDnsParseResult.Query -> {
-                val dnsPacket = parsed.packet
-                handleDnsQuery(dnsPacket, receivedAtNanos, DnsResponseWriter { response ->
-                    sendResponsePacket(response, dnsPacket.sourceIp, dnsPacket.destinationIp,
-                        dnsPacket.sourcePort, outputStream, query = dnsPacket.query)
-                })
-            }
-            Ipv6UdpDnsParseResult.NotDns -> return
-            is Ipv6UdpDnsParseResult.Rejected -> {
-                val request = DnsLogRuntime.beginDnsRequest(receivedAtNanos)
-                try {
-                    parsed.dnsErrorResponse?.let { response ->
-                        sendResponsePacket(response.dnsPayload, response.clientIp,
-                            response.resolverIp, response.clientPort, outputStream)
-                    }
-                } finally {
-                    DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.REJECTED)
-                }
-            }
-        }
-    }
-
-    private suspend fun handleTcpQuery(payload: ByteArray, send: (ByteArray) -> Unit) {
-        val receivedAtNanos = System.nanoTime()
-        val parsed = DnsMessageValidator.parseQuery(payload, DnsTcpFrameCodec.MAX_DNS_MESSAGE_BYTES)
-        if (parsed is DnsQueryParseResult.Rejected) {
-            val request = DnsLogRuntime.beginDnsRequest(receivedAtNanos)
-            try {
-                DnsMessageValidator.buildParseErrorResponse(
-                    payload, parsed.reason, DnsTcpFrameCodec.MAX_DNS_MESSAGE_BYTES
-                )?.let(send)
-            } finally {
-                DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.REJECTED)
-            }
-            return
-        }
-        val query = (parsed as DnsQueryParseResult.Valid).query
-        val result = kotlinx.coroutines.CompletableDeferred<ByteArray>()
-        val packet = ParsedTcpDnsQuery(payload, query)
-        handleDnsQuery(packet, receivedAtNanos, DnsResponseWriter {
-            // Commit one immutable response while the resolver-state lock is held.
-            // Stream I/O happens below so a slow TCP peer cannot hold that lock.
-            result.complete(it.copyOf())
-        })
-        val response = withTimeout(6_100L) { result.await() }
-        send(response)
     }
 
     private fun handleDnsQuery(
@@ -1978,7 +1419,7 @@ class DnsVpnService : VpnService() {
             underlyingNetworkGeneration = dnsState.underlyingNetworkGeneration,
             policyAssembly = dnsState.policyAssembly
         )
-        if (tryHandleFastPath(dnsPacket, dnsState, queryKey, request, responseWriter)) return
+        val decision = resolveLocallyOrGetUpstreamDecision(dnsPacket, dnsState, queryKey, request, responseWriter) ?: return
 
         val activeScope = tunnelScope
         if (activeScope == null || !activeScope.isActive) {
@@ -2026,7 +1467,11 @@ class DnsVpnService : VpnService() {
             failDnsQuery(dnsPacket, responseWriter, request)
             return
         }
-        recordUserAllowedDomain(dnsPacket.query.question.domainName ?: "Unknown", dnsState)
+        if (decision == DomainPolicyDecision.USER_ALLOW) {
+            DnsLogRuntime.recordDomainDecision(
+                requireNotNull(dnsPacket.query.question.domainName), DnsDecisionReason.USER_RULE, DnsDecision.ALLOW
+            )
+        }
 
         val lease = when (val admission = queryAdmission.tryAdmit(queryKey)) {
             is DnsQueryAdmission.Leader -> admission.lease
@@ -2113,66 +1558,68 @@ class DnsVpnService : VpnService() {
         }
     }
 
-    private fun tryHandleFastPath(
+    /** Null means this query was already answered locally, including errors. */
+    private fun resolveLocallyOrGetUpstreamDecision(
         dnsPacket: DnsClientQuery,
         dnsState: DnsStateSnapshot,
         queryKey: DnsQueryKey,
         request: DnsDiagnosticMetrics.Request,
         responseWriter: DnsResponseWriter
-    ): Boolean {
+    ): DomainPolicyDecision? {
         val domain = dnsPacket.query.question.domainName ?: "Unknown"
         val cachedResponse = try {
-            getCache(queryKey)
+            DnsAnswerCache.lookup(queryKey, dnsPacket.query.transactionId)
         } catch (exception: Exception) {
             Log.e(TAG, "Failed to read DNS cache", exception)
             sendServFailResponse(dnsPacket, responseWriter)
             DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.FAILED)
-            return true
+            return null
         }
         if (cachedResponse != null) {
             if (!sendResolvedResponseIfCurrent(dnsPacket, dnsState, cachedResponse, responseWriter)) {
                 sendServFailResponse(dnsPacket, responseWriter)
                 DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.FAILED)
-                return true
+                return null
             }
             DnsLogRuntime.recordCacheHit(request)
             DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.RESOLVED)
-            recordUserAllowedDomain(domain, dnsState)
+            // Answer hits bypass the block decision cache. Check only the captured user rules.
+            if (dnsPacket.query.question.domainName != null && domain != "unknown" &&
+                dnsState.policyAssembly.userRuleMatcher.decisionFor(domain) == DomainRuleAction.ALLOW
+            ) {
+                DnsLogRuntime.recordDomainDecision(domain, DnsDecisionReason.USER_RULE, DnsDecision.ALLOW)
+            }
             DnsLogRuntime.addDnsQueryLog {
                 getString(R.string.vpn_cached_answer, DnsLogFormatting.transactionId(dnsPacket.payload), domain, cachedResponse.size)
             }
-            return true
+            return null
         }
 
-        val isBlocked = try {
-            isAdOrTracker(domain, dnsState.policyAssembly)
+        val decision = try {
+            policyDecision(domain, dnsState.policyAssembly)
         } catch (exception: Exception) {
             Log.e(TAG, "Failed to evaluate DNS block policy", exception)
             sendServFailResponse(dnsPacket, responseWriter)
             DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.FAILED)
-            return true
+            return null
         }
-        if (!isBlocked) return false
+        if (!decision.blocked) return decision
 
         val blockedResponse = DnsMessageValidator.buildNxDomainResponse(dnsPacket.query)
         if (!sendResolvedResponseIfCurrent(dnsPacket, dnsState, blockedResponse, responseWriter)) {
             sendServFailResponse(dnsPacket, responseWriter)
             DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.FAILED)
-            return true
+            return null
         }
         DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.BLOCKED)
-        val reason = if (
-            dnsState.policyAssembly.userRuleMatcher.decisionFor(domain) == DomainRuleAction.BLOCK
-        ) DnsDecisionReason.USER_RULE else DnsDecisionReason.PROTECTION_LIST
+        val reason = if (decision == DomainPolicyDecision.USER_BLOCK) {
+            DnsDecisionReason.USER_RULE
+        } else {
+            DnsDecisionReason.PROTECTION_LIST
+        }
         DnsLogRuntime.recordDomainDecision(domain, reason)
         DnsLogRuntime.addDnsQueryLog { getString(R.string.vpn_query_blocked, domain) }
-        return true
-    }
-
-    private fun recordUserAllowedDomain(domain: String, dnsState: DnsStateSnapshot) {
-        if (dnsState.policyAssembly.userRuleMatcher.decisionFor(domain) == DomainRuleAction.ALLOW) {
-            DnsLogRuntime.recordDomainDecision(domain, DnsDecisionReason.USER_RULE, DnsDecision.ALLOW)
-        }
+        return null
     }
 
     private fun sendResolvedResponseIfCurrent(
@@ -2206,56 +1653,16 @@ class DnsVpnService : VpnService() {
     private fun putCacheIfCurrentState(
         dnsState: DnsStateSnapshot,
         queryKey: DnsQueryKey,
-        response: ByteArray,
-        query: ParsedDnsQuery
-    ): Boolean = synchronized(dnsStateLock) {
-        if (!isCurrentDnsStateLocked(dnsState)) {
-            false
-        } else {
-            putCache(queryKey, response, query)
-            true
-        }
-    }
-
-    private fun sendResponsePacket(
-        responseData: ByteArray,
-        clientIp: ByteArray,
-        mockDnsIp: ByteArray,
-        clientPort: Int,
-        outputStream: FileOutputStream,
-        transactionIdSource: ByteArray? = null,
-        query: ParsedDnsQuery? = null
-    ) {
-        val responseForClient = transactionIdSource?.let { copyResponseWithTxId(responseData, it) }
-            ?: responseData
-        val clientResponse = query?.let { dnsQuery ->
-            DnsMessageValidator.truncateResponseForClient(
-                responseForClient,
-                dnsQuery,
-                DnsMessageValidator.maxClientUdpResponseBytes(
-                    dnsQuery, ipHeaderBytes = if (clientIp.size == 16) 40 else 20
-                )
-            ) ?: DnsMessageValidator.buildServFailResponse(dnsQuery)
-        } ?: responseData
-        val responseIpPacket = if (clientIp.size == 16) {
-            DnsIpv6ResponsePacketBuilder.build(
-                srcIp = mockDnsIp, dstIp = clientIp, srcPort = 53, dstPort = clientPort,
-                payload = clientResponse, transactionIdSource = transactionIdSource
-            )
-        } else {
-            DnsResponsePacketBuilder.build(
-                srcIp = mockDnsIp, dstIp = clientIp, srcPort = 53, dstPort = clientPort,
-                payload = clientResponse, transactionIdSource = transactionIdSource
-            )
-        }
-
-        try {
-            synchronized(outputStream) {
-                outputStream.write(responseIpPacket)
-                outputStream.flush()
+        response: ValidatedDnsResponse
+    ): Boolean {
+        // Build a private copy outside the state lock. Only publish in the captured generation.
+        val entry = DnsResponseCacheEntry.create(response) { SystemClock.elapsedRealtime() }
+        return synchronized(dnsStateLock) {
+            if (!isCurrentDnsStateLocked(dnsState)) return@synchronized false
+            if (entry != null) {
+                DnsAnswerCache.store(queryKey, entry)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error writing packet to TUN output stream", e)
+            true
         }
     }
 
@@ -2289,15 +1696,11 @@ class DnsVpnService : VpnService() {
                 } else {
                     withTimeoutOrNull(remainingMillis) {
                         val upstreamOutcome = resolveUpstreamQuery(dnsPayload, query, domain, dnsState, deadline, request)
-                        val validatedResponse = upstreamOutcome?.response?.takeIf {
-                            DnsMessageValidator.isValidResponse(it, query)
-                        }
-                        if (validatedResponse != null &&
-                            !putCacheIfCurrentState(dnsState, queryKey, validatedResponse, query)
-                        ) {
-                            return@withTimeoutOrNull null
-                        }
-                        val acceptedResponse = validatedResponse?.takeIf {
+                        val response = upstreamOutcome?.response ?: return@withTimeoutOrNull null
+                        val validated = DnsMessageValidator.validateResponseForCache(response, query)
+                            ?: return@withTimeoutOrNull null
+                        if (!putCacheIfCurrentState(dnsState, queryKey, validated)) return@withTimeoutOrNull null
+                        val acceptedResponse = validated.wire.takeIf {
                             deadline.remainingMillis() > 0L && isCurrentDnsState(dnsState)
                         }
                         if (acceptedResponse != null) {
@@ -2353,7 +1756,10 @@ class DnsVpnService : VpnService() {
     private fun udpEndpoints(server: DnsServer, port: Int): List<DnsUdpUpstreamEndpoint> =
         listOfNotNull(server.primaryIp, server.secondaryIp).map { address ->
             val literal = IpAddressLiteral.parse(address) ?: return emptyList()
-            DnsUdpUpstreamEndpoint(literal.toInetAddress(), port)
+            val ip = literal.toInetAddress()
+            // Only D04's loopback fixture listens on 15353. Its Wi-Fi recovery tests use real DNS.
+            val targetPort = if (BuildConfig.BUILD_TYPE == "d04DeviceTest" && !ip.isLoopbackAddress) 53 else port
+            DnsUdpUpstreamEndpoint(ip, targetPort)
         }
 
     private suspend fun resolveUpstreamQuery(
@@ -2446,9 +1852,9 @@ class DnsVpnService : VpnService() {
 
     private fun enterForeground(notification: Notification) {
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+            startForeground(VPN_NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            startForeground(VPN_NOTIFICATION_ID, notification)
         }
     }
 
@@ -2463,23 +1869,13 @@ class DnsVpnService : VpnService() {
         }
     }
 
-    private fun notificationText(state: VpnLifecycleState): String = when (state) {
-        VpnLifecycleState.STOPPED -> getString(R.string.vpn_notification_stopped)
-        VpnLifecycleState.STARTING -> getString(R.string.vpn_notification_starting)
-        VpnLifecycleState.RUNNING -> when {
-            _blockingPauseUntilElapsedRealtimeFlow.value?.let { it > SystemClock.elapsedRealtime() } == true ->
-                getString(R.string.vpn_notification_paused)
-            networkCallbackRegistration == null -> getString(R.string.vpn_notification_running)
-            else -> when (underlyingNetworkReducer.snapshot().connectivity) {
-                UnderlyingNetworkConnectivity.OFFLINE -> getString(R.string.vpn_notification_offline)
-                UnderlyingNetworkConnectivity.UNKNOWN -> getString(R.string.vpn_notification_confirming)
-                UnderlyingNetworkConnectivity.CONNECTING -> getString(R.string.vpn_notification_connecting)
-                UnderlyingNetworkConnectivity.CAPTIVE_PORTAL -> getString(R.string.vpn_notification_portal)
-                UnderlyingNetworkConnectivity.ONLINE -> getString(R.string.vpn_notification_running)
-            }
-        }
-        VpnLifecycleState.STOPPING -> getString(R.string.vpn_notification_stopping)
-        VpnLifecycleState.FAILED -> getString(R.string.vpn_notification_failed)
+    private fun createNotification(state: VpnLifecycleState): Notification {
+        val running = state == VpnLifecycleState.RUNNING
+        val paused = running && _blockingPauseUntilElapsedRealtimeFlow.value?.let { it > SystemClock.elapsedRealtime() } == true
+        val connectivity = if (running && !paused && networkCallbackRegistration != null) {
+            underlyingNetworkReducer.snapshot().connectivity
+        } else null
+        return createVpnNotification(this, vpnNotificationText(state, paused, connectivity))
     }
 
     // Destruction cannot suspend; the cancelled session closes its PFD on completion.
@@ -2544,9 +1940,9 @@ class DnsVpnService : VpnService() {
         addLog(getString(R.string.vpn_stopping_log))
         if (lifecycleStateFlow.value != VpnLifecycleState.STOPPED) {
             updateLifecycleState(VpnLifecycleState.STOPPING)
-            val notification = createNotification(notificationText(VpnLifecycleState.STOPPING))
+            val notification = createNotification(VpnLifecycleState.STOPPING)
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .notify(NOTIFICATION_ID, notification)
+                .notify(VPN_NOTIFICATION_ID, notification)
         }
 
         // The completion callback closes the shared PFD only after every child has exited.
@@ -2571,9 +1967,4 @@ class DnsVpnService : VpnService() {
         }
         Log.i(TAG, "VPN stopped completely")
     }
-
-    private fun createNotification(content: String): Notification = createVpnNotification(this, content)
-
-    private fun createNotificationChannel() = createVpnNotificationChannel(this)
-
 }

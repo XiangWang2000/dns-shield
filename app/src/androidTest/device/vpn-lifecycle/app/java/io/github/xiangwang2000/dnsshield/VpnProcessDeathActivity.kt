@@ -19,7 +19,7 @@ import io.github.xiangwang2000.dnsshield.service.VpnLifecycleState
 import java.io.File
 
 /** Writes an explicit D15 intent and immediately terminates the isolated app process. */
-class D15ProcessDeathActivity : Activity() {
+class VpnProcessDeathActivity : Activity() {
     companion object {
         const val EXTRA_INTENT_OPERATION = "intent_operation"
         const val OPERATION_SERVICE_STOP = "service_stop"

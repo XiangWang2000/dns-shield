@@ -4,8 +4,8 @@ import android.app.Activity
 import android.net.VpnService
 import android.os.Bundle
 
-/** Opens the system VPN consent flow for the isolated D04 device-test package. */
-class D04VpnConsentActivity : Activity() {
+/** Starts the system VPN consent flow and returns its result to the D14 test process. */
+class TunnelVpnConsentActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val request = VpnService.prepare(this)
@@ -29,6 +29,6 @@ class D04VpnConsentActivity : Activity() {
     }
 
     private companion object {
-        const val REQUEST_VPN_CONSENT = 4041
+        const val REQUEST_VPN_CONSENT = 1401
     }
 }

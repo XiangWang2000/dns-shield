@@ -51,7 +51,7 @@ public final class ReleaseLogcatPrivacyInstrumentation extends Instrumentation {
         Bundle result = new Bundle();
         result.putString("id", "ReleaseLogcatPrivacy");
         result.putString("class", getClass().getName());
-        result.putString("test", "customResolverFailureDoesNotLeakDnsNamesIntoReleaseLogcat");
+        result.putString("test", "releaseLogcatOmitsDnsNamesAndExcludedPackages");
         result.putInt("numtests", 1);
         result.putInt("current", 1);
         sendStatus(1, result);
@@ -82,6 +82,7 @@ public final class ReleaseLogcatPrivacyInstrumentation extends Instrumentation {
         String queryName = "query-" + nonce + ".example.test";
         String resolverHost = "resolver-" + nonce + ".example.test";
         String endpointPath = "/privacy-marker-" + nonce + "/dns-query";
+        String excludedPackage = "test.missing.p" + nonce;
         String startMarker = "release-logcat-start-" + nonce;
 
         Intent service = new Intent()
@@ -106,6 +107,12 @@ public final class ReleaseLogcatPrivacyInstrumentation extends Instrumentation {
                     "Could not set the test resolver");
                 check(VpnService.prepare(context) == null, "The CI emulator must grant VPN consent");
 
+                ContentValues exclusion = new ContentValues();
+                exclusion.put("packageName", excludedPackage);
+                exclusion.put("appName", excludedPackage);
+                exclusion.put("isBypassed", 1);
+                database.insertOrThrow("bypassed_apps", null, exclusion);
+                Log.i("ReleaseLogcatPrivacy", startMarker);
                 service.setAction(packageName + ".service.START");
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(service);
@@ -119,7 +126,6 @@ public final class ReleaseLogcatPrivacyInstrumentation extends Instrumentation {
                     return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
                 }), "Release VPN did not establish its local DNS interface");
 
-                Log.i("ReleaseLogcatPrivacy", startMarker);
                 int transactionId = 0x6a31;
                 byte[] response = tcpDnsQuery(queryName, transactionId);
                 check(endpointContacted.await(1, TimeUnit.SECONDS), "The local DoH endpoint was not contacted");
@@ -132,6 +138,10 @@ public final class ReleaseLogcatPrivacyInstrumentation extends Instrumentation {
                 check(markerPosition >= 0, "The app UID Logcat capture did not contain the start marker");
                 check(log.substring(markerPosition).contains("doh request failed:"),
                     "The sanitized DoH failure diagnostic was not captured from the app");
+                check(!log.contains(excludedPackage), "Release Logcat exposed an excluded package name");
+                // Some Android builds accept an unknown package without throwing NameNotFoundException.
+                check(log.substring(markerPosition).contains("vpn app exclusion failures:"),
+                    "The VPN did not process the test exclusion");
                 check(!log.contains(queryName) && !log.contains(resolverHost) && !log.contains(endpointPath),
                     "Release Logcat exposed a synthetic DNS name or resolver endpoint");
             } finally {
@@ -139,6 +149,7 @@ public final class ReleaseLogcatPrivacyInstrumentation extends Instrumentation {
                     context.startService(service.setAction(packageName + ".service.STOP"));
                 } finally {
                     database.update(RESOLVER_TABLE, original, "id = ?", resolverId);
+                    database.delete("bypassed_apps", "packageName = ?", new String[] {excludedPackage});
                     listener.close();
                     receiver.join(1_000);
                 }
