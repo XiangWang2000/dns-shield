@@ -16,35 +16,48 @@ data class UserDomainRule(
 
 object DomainNameNormalizer {
     /** Returns a canonical ASCII DNS name, or null when [input] is not a valid domain name. */
-    fun normalize(input: String): String? {
+    fun normalize(input: String): String? = normalize(input, allowUnderscores = false)
+
+    // DNS service labels can contain underscores. Stored rule names remain strict hostnames.
+    internal fun normalizeQuery(input: String): String? {
+        // Wire names are already lowercase ASCII. Validate without IDN conversion or label copies.
+        if (isCanonicalAscii(input, allowUnderscores = true)) return input
+        return normalize(input, allowUnderscores = '_' in input)
+    }
+
+    private fun normalize(input: String, allowUnderscores: Boolean): String? {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return null
 
         val ascii = try {
-            IDN.toASCII(trimmed, IDN.USE_STD3_ASCII_RULES)
+            IDN.toASCII(trimmed, if (allowUnderscores) 0 else IDN.USE_STD3_ASCII_RULES)
                 .removeSuffix(".")
                 .lowercase(Locale.ROOT)
         } catch (_: IllegalArgumentException) {
             return null
         }
 
-        if (
-            ascii.isEmpty() || ascii.length > MAX_DOMAIN_LENGTH || ascii.startsWith('.') ||
-            ascii.endsWith('.') || ".." in ascii
-        ) {
-            return null
-        }
+        return ascii.takeIf { isCanonicalAscii(it, allowUnderscores) }
+    }
 
-        val labels = ascii.split('.')
-        if (labels.any { label ->
-                label.isEmpty() || label.length > MAX_LABEL_LENGTH ||
-                    label.first() == '-' || label.last() == '-'
+    private fun isCanonicalAscii(name: String, allowUnderscores: Boolean): Boolean {
+        if (name.length !in 1..MAX_DOMAIN_LENGTH) return false
+        var labelLength = 0
+        for (i in name.indices) {
+            when (name[i]) {
+                '.' -> {
+                    if (labelLength == 0 || name[i - 1] == '-') return false
+                    labelLength = 0
+                    continue
+                }
+                in 'a'..'z', in '0'..'9' -> Unit
+                '-' -> if (labelLength == 0) return false
+                '_' -> if (!allowUnderscores) return false
+                else -> return false
             }
-        ) {
-            return null
+            if (++labelLength > MAX_LABEL_LENGTH) return false
         }
-
-        return ascii
+        return labelLength > 0 && name.last() != '-'
     }
 
     private const val MAX_LABEL_LENGTH = 63
@@ -53,52 +66,54 @@ object DomainNameNormalizer {
 
 /** An immutable snapshot of user rules, resolved by the most-specific matching domain. */
 class UserDomainRuleMatcher(rules: Iterable<UserDomainRule>) {
-    private val rulesByDomain: Map<String, RulesAtDomain>
+    private val apex: Map<String, DomainRuleAction>
+    private val parents: Array<Map.Entry<String, DomainRuleAction>>
+    private val parentHashes: IntArray
 
     init {
-        val mutableRules = LinkedHashMap<String, MutableRulesAtDomain>()
+        val exact = HashMap<String, DomainRuleAction>()
+        val subtrees = HashMap<String, DomainRuleAction>()
         for (rule in rules) {
             val domain = DomainNameNormalizer.normalize(rule.domain) ?: continue
-            val atDomain = mutableRules.getOrPut(domain, ::MutableRulesAtDomain)
-            if (rule.includeSubdomains) {
-                atDomain.includeSubdomains = rule.action
-            } else {
-                atDomain.exact = rule.action
-            }
+            if (rule.includeSubdomains) subtrees[domain] = rule.action else exact[domain] = rule.action
         }
-        rulesByDomain = mutableRules.mapValues { (_, rulesAtDomain) ->
-            RulesAtDomain(
-                exact = rulesAtDomain.exact,
-                includeSubdomains = rulesAtDomain.includeSubdomains
-            )
-        }
+        // An exact rule takes precedence only at the apex.
+        apex = subtrees + exact
+        parents = subtrees.entries.sortedBy { it.key.hashCode() }.toTypedArray()
+        parentHashes = IntArray(parents.size) { parents[it].key.hashCode() }
     }
 
     fun decisionFor(domain: String): DomainRuleAction? {
-        val normalized = DomainNameNormalizer.normalize(domain) ?: return null
+        if (apex.isEmpty()) return null
+        val normalized = DomainNameNormalizer.normalizeQuery(domain) ?: return null
+        apex[normalized]?.let { return it }
+        if (parents.isEmpty()) return null
 
-        val atQuery = rulesByDomain[normalized]
-        // When both scopes exist on the queried apex, the exact rule is more specific.
-        atQuery?.exact?.let { return it }
-        atQuery?.includeSubdomains?.let { return it }
-
-        var separator = normalized.indexOf('.')
-        while (separator >= 0) {
-            val parent = normalized.substring(separator + 1)
-            rulesByDomain[parent]?.includeSubdomains?.let { return it }
-            separator = normalized.indexOf('.', separator + 1)
+        // Build String.hashCode for each suffix in one backwards scan, without copying substrings.
+        // Later matches are more specific. Always verify the full suffix, including on collisions.
+        var hash = 0
+        var power = 1
+        var action: DomainRuleAction? = null
+        for (i in normalized.lastIndex downTo 0) {
+            val c = normalized[i]
+            if (c == '.') {
+                parentAction(normalized, i + 1, hash)?.let { action = it }
+            }
+            hash += c.code * power
+            power *= 31
         }
-
-        return null
+        return action
     }
 
-    private data class RulesAtDomain(
-        val exact: DomainRuleAction?,
-        val includeSubdomains: DomainRuleAction?
-    )
-
-    private class MutableRulesAtDomain(
-        var exact: DomainRuleAction? = null,
-        var includeSubdomains: DomainRuleAction? = null
-    )
+    private fun parentAction(domain: String, start: Int, hash: Int): DomainRuleAction? {
+        var index = parentHashes.binarySearch(hash)
+        if (index < 0) return null
+        while (index > 0 && parentHashes[index - 1] == hash) index--
+        while (index < parents.size && parentHashes[index] == hash) {
+            val rule = parents[index]
+            if (rule.key.length == domain.length - start && domain.endsWith(rule.key)) return rule.value
+            index++
+        }
+        return null
+    }
 }

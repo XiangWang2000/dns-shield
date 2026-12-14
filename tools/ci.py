@@ -78,7 +78,9 @@ def select_scope(paths):
 
 
 def classify(event, root=ROOT):
-    return select_scope(changed_paths(event, root))[0] == "Docs"
+    scope, variants = select_scope(changed_paths(event, root))
+    # The isolated CI job consumes the same variant IDs for Full and Selected.
+    return scope, sorted(VARIANT_DIRS.values()) if scope == "Full" else variants
 
 
 def documentation_errors(text, document, tracked):
@@ -161,7 +163,7 @@ def main():
     args = parser.parse_args()
     if args.command == "classify":
         event = json.loads(args.event.read_text(encoding="utf-8"))
-        scope, variants = select_scope(changed_paths(event))
+        scope, variants = classify(event)
         docs_only = scope == "Docs"
         with args.output.open("a", encoding="utf-8") as output:
             output.write(f"docs_only={str(docs_only).lower()}\nscope={scope}\nvariants={','.join(variants)}\n")

@@ -61,9 +61,7 @@ class UdpPrimaryFailoverInstrumentedTest {
                         Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
                     )
                     withTimeout(25_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING } }
-                    withTimeout(15_000) {
-                        DnsVpnService.underlyingNetworkConnectivityFlow.first { it == UnderlyingNetworkConnectivity.ONLINE }
-                    }
+                    awaitUpstreamLoopbackNetwork(context, 15_000)
 
                     val elapsed = (1..6).map { index -> query("sample-$index.$suffix", index, expectedAnswer = 10) }
                     val expectedPrimaryRequests = if (expectAdaptive) 2 else elapsed.size

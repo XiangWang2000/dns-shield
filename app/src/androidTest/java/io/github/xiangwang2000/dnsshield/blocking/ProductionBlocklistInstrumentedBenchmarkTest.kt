@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.max
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -206,10 +207,10 @@ class ProductionBlocklistInstrumentedBenchmarkTest {
     ) {
         fun toJson(): String = buildString {
             append("{\n")
-            append("  \"model\": \"").append(escapeJson(model)).append("\",\n")
-            append("  \"android_release\": \"").append(escapeJson(androidRelease)).append("\",\n")
+            append("  \"model\": ").append(JSONObject.quote(model)).append(",\n")
+            append("  \"android_release\": ").append(JSONObject.quote(androidRelease)).append(",\n")
             append("  \"api_level\": ").append(apiLevel).append(",\n")
-            append("  \"abi\": \"").append(escapeJson(abi)).append("\",\n")
+            append("  \"abi\": ").append(JSONObject.quote(abi)).append(",\n")
             append("  \"artifact_bytes\": ").append(artifactBytes).append(",\n")
             append("  \"entry_count\": ").append(entryCount).append(",\n")
             append("  \"assembly_iterations\": ").append(assemblyIterations).append(",\n")
@@ -251,19 +252,6 @@ class ProductionBlocklistInstrumentedBenchmarkTest {
             val started = System.nanoTime()
             block()
             return max(0L, System.nanoTime() - started)
-        }
-
-        fun escapeJson(value: String): String = buildString {
-            for (character in value) {
-                when (character) {
-                    '\\' -> append("\\\\")
-                    '"' -> append("\\\"")
-                    '\n' -> append("\\n")
-                    '\r' -> append("\\r")
-                    '\t' -> append("\\t")
-                    else -> append(character)
-                }
-            }
         }
     }
 }

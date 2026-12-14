@@ -1,66 +1,47 @@
 [CmdletBinding()]
 param(
     [switch]$ReuseGradleDaemon,
-    [ValidateSet("Full", "Core", "Selected", "Isolated")]
+    [ValidateSet("Full", "Core", "Selected", "Isolated", "Tools")]
     [string]$Scope = "Full",
-    [ValidateSet("d03", "d04", "d08", "d14", "d15")]
     [string[]]$Variants = @()
 )
 
 $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
+$buildTypes = [ordered]@{
+    d14 = "d14DeviceTest"
+    d04 = "d04DeviceTest"
+    d03 = "d03test"
+    d08 = "d08test"
+    d15 = "d15test"
+}
+# Windows PowerShell -File passes comma-separated values as one string.
+$Variants = @($Variants | ForEach-Object { $_ -split ',' })
 if (($Scope -in @("Selected", "Isolated")) -ne ($Variants.Count -gt 0)) {
-    throw "Selected/Isolated scopes require -Variants; Full/Core must not specify variants."
+    throw "Only Selected and Isolated require and accept -Variants."
+}
+foreach ($variant in $Variants) {
+    if (-not $buildTypes.Contains($variant)) {
+        throw "Unknown variant '$variant'. Expected one of: $($buildTypes.Keys -join ', ')."
+    }
 }
 Write-Host "Verification scope: $Scope; variants: $($Variants -join ',')"
-# CI reuses one JVM across the isolated builds; local verification stays one-shot.
-$GradleDaemonOption = if ($ReuseGradleDaemon) { "--daemon" } else { "--no-daemon" }
-$OnWindows = $env:OS -eq "Windows_NT"
-$JavaExecutable = if ($OnWindows) { "bin/java.exe" } else { "bin/java" }
-$GradleWrapper = if ($OnWindows) { "./gradlew.bat" } else { "./gradlew" }
-$AndroidStudioJbr = "C:\Program Files\Android\Android Studio\jbr"
-
-if ($OnWindows -and (-not $env:JAVA_HOME -or -not (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME $JavaExecutable))) -and
-    (Test-Path -LiteralPath (Join-Path $AndroidStudioJbr $JavaExecutable))) {
-    $env:JAVA_HOME = $AndroidStudioJbr
-}
-
-if (-not $env:JAVA_HOME -or -not (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME $JavaExecutable))) {
-    throw "JAVA_HOME is invalid and Android Studio JBR was not found."
-}
-
 Set-Location $Root
 
 Write-Host "==> PowerShell script syntax"
-foreach ($scriptName in @(
-    "tools/prepare-active-blocklist-production.ps1",
-    "tools/install-active-blocklist-asset.ps1",
-    "tools/benchmark-production-blocklist-android.ps1",
-    "tools/benchmark-public-suffix-android.ps1",
-    "tools/benchmark-public-suffix.ps1",
-    "tools/prepare-public-suffix-production.ps1",
-    "tools/install-public-suffix-asset.ps1",
-    "tools/benchmark-runtime-domain-policy-android.ps1",
-    "tools/benchmark_dns_hotpath.ps1",
-    "tools/d14-device-test.ps1",
-    "tools/d04-device-test.ps1",
-    "tools/release.ps1",
-    "tools/setup-release-signing.ps1"
-)) {
+foreach ($scriptFile in Get-ChildItem -LiteralPath (Join-Path $Root "tools") -File -Filter "*.ps1" -Recurse) {
     $tokens = $null
     $parseErrors = $null
     [System.Management.Automation.Language.Parser]::ParseFile(
-        (Join-Path $Root $scriptName),
-        [ref]$tokens,
-        [ref]$parseErrors
+        $scriptFile.FullName, [ref]$tokens, [ref]$parseErrors
     ) | Out-Null
     if ($parseErrors.Count -ne 0) {
         $messages = ($parseErrors | ForEach-Object { $_.Message }) -join "; "
-        throw "PowerShell syntax verification failed for $scriptName`: $messages"
+        throw "PowerShell syntax verification failed for $($scriptFile.Name): $messages"
     }
 }
 
-Write-Host "==> Python blocklist compiler tests"
+Write-Host "==> Python tooling tests"
 & python -m unittest discover tools/tests
 if ($LASTEXITCODE -ne 0) {
     throw "Python verification failed with exit code $LASTEXITCODE."
@@ -91,54 +72,46 @@ if ($LASTEXITCODE -ne 0) {
     throw "Packaged production active blocklist verification failed with exit code $LASTEXITCODE."
 }
 
+# The Gradle verifyTools task stops here. Never start another Gradle build from it.
+if ($Scope -eq "Tools") { return }
+
+# CI reuses one JVM across the isolated builds; local verification stays one-shot.
+$GradleDaemonOption = if ($ReuseGradleDaemon) { "--daemon" } else { "--no-daemon" }
+$OnWindows = $env:OS -eq "Windows_NT"
+$JavaExecutable = if ($OnWindows) { "bin/java.exe" } else { "bin/java" }
+$GradleWrapper = if ($OnWindows) { "./gradlew.bat" } else { "./gradlew" }
+$AndroidStudioJbr = "C:\Program Files\Android\Android Studio\jbr"
+
+if ($OnWindows -and (-not $env:JAVA_HOME -or -not (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME $JavaExecutable))) -and
+    (Test-Path -LiteralPath (Join-Path $AndroidStudioJbr $JavaExecutable))) {
+    $env:JAVA_HOME = $AndroidStudioJbr
+}
+
+if (-not $env:JAVA_HOME -or -not (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME $JavaExecutable))) {
+    throw "JAVA_HOME is invalid and Android Studio JBR was not found."
+}
+
 if ($Scope -ne "Isolated") {
     Write-Host "==> Gradle build and tests"
     & $GradleWrapper $GradleDaemonOption --console=plain `
         :app:assembleDebug `
         :app:assembleDebugAndroidTest `
         :app:lintDebug `
-        :app:testDebugUnitTest `
-        :app:compileDebugKotlin
+        :app:testDebugUnitTest
     if ($LASTEXITCODE -ne 0) {
         throw "Gradle verification failed with exit code $LASTEXITCODE."
     }
 }
 
-if ($Scope -eq "Full" -or $Variants -contains "d14") {
-    Write-Host "==> Isolated D14 device-test APKs"
-    & $GradleWrapper $GradleDaemonOption --console=plain `
-        -PandroidTestBuildType=d14DeviceTest `
-        :app:assembleD14DeviceTest `
-        :app:assembleD14DeviceTestAndroidTest
-    if ($LASTEXITCODE -ne 0) {
-        throw "D14 Gradle verification failed with exit code $LASTEXITCODE."
-    }
-}
-
-if ($Scope -eq "Full" -or $Variants -contains "d04") {
-    Write-Host "==> Isolated D04 device-test APKs"
-    & $GradleWrapper $GradleDaemonOption --console=plain -PandroidTestBuildType=d04DeviceTest :app:assembleD04DeviceTest :app:assembleD04DeviceTestAndroidTest
-    if ($LASTEXITCODE -ne 0) {
-        throw "D04 Gradle verification failed with exit code $LASTEXITCODE."
-    }
-}
-
-if ($Scope -eq "Full" -or $Variants -contains "d03") {
-    Write-Host "==> Isolated D03 IPv6 pass-through acceptance APKs"
-    & $GradleWrapper $GradleDaemonOption --console=plain -PandroidTestBuildType=d03test :app:assembleD03test :app:assembleD03testAndroidTest
-    if ($LASTEXITCODE -ne 0) { throw "D03 APK build failed: $LASTEXITCODE" }
-}
-
-if ($Scope -eq "Full" -or $Variants -contains "d08") {
-    Write-Host "==> Isolated D08 TLS/strict/resolver acceptance APKs (build only)"
-    & $GradleWrapper $GradleDaemonOption --console=plain -PandroidTestBuildType=d08test :app:assembleD08test :app:assembleD08testAndroidTest
-    if ($LASTEXITCODE -ne 0) { throw "D08 APK build failed: $LASTEXITCODE" }
-}
-
-if ($Scope -eq "Full" -or $Variants -contains "d15") {
-    Write-Host "==> Isolated D15 lifecycle acceptance APKs (build only)"
-    & $GradleWrapper $GradleDaemonOption --console=plain -PandroidTestBuildType=d15test :app:assembleD15test :app:assembleD15testAndroidTest
-    if ($LASTEXITCODE -ne 0) { throw "D15 APK build failed: $LASTEXITCODE" }
+# Android selects one instrumentation build type per Gradle invocation.
+foreach ($id in $buildTypes.Keys) {
+    if ($Scope -ne "Full" -and $id -notin $Variants) { continue }
+    $buildType = $buildTypes[$id]
+    $task = ":app:assemble" + [char]::ToUpperInvariant($buildType[0]) + $buildType.Substring(1)
+    $label = $id.ToUpperInvariant()
+    Write-Host "==> Isolated $label device-test APKs (build only)"
+    & $GradleWrapper $GradleDaemonOption --console=plain "-PandroidTestBuildType=$buildType" $task "${task}AndroidTest"
+    if ($LASTEXITCODE -ne 0) { throw "$label APK build failed: $LASTEXITCODE" }
 }
 
 Write-Host "Verification passed."

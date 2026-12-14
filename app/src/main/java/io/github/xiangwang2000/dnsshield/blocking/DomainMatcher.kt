@@ -8,6 +8,17 @@ package io.github.xiangwang2000.dnsshield.blocking
  */
 fun interface DomainMatcher {
     fun shouldBlock(domain: String): Boolean
+
+    fun decisionFor(domain: String): DomainPolicyDecision =
+        if (shouldBlock(domain)) DomainPolicyDecision.LIST_BLOCK else DomainPolicyDecision.DEFAULT_ALLOW
+}
+
+/** The cached outcome also identifies which decisions belong in the user's event history. */
+enum class DomainPolicyDecision(val blocked: Boolean) {
+    DEFAULT_ALLOW(false),
+    USER_ALLOW(false),
+    USER_BLOCK(true),
+    LIST_BLOCK(true)
 }
 
 /**

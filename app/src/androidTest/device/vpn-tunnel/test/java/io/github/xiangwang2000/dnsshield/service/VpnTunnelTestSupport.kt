@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.os.SystemClock
-import io.github.xiangwang2000.dnsshield.D14VpnConsentActivity
+import io.github.xiangwang2000.dnsshield.TunnelVpnConsentActivity
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -218,7 +218,7 @@ internal const val D14_VPN_CONSENT_TIMEOUT_MS = 120_000L
 internal fun ensureD14VpnConsent(context: Context) {
     if (VpnService.prepare(context) == null) return
     context.startActivity(
-        Intent(context, D14VpnConsentActivity::class.java)
+        Intent(context, TunnelVpnConsentActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
     val deadline = SystemClock.elapsedRealtime() + D14_VPN_CONSENT_TIMEOUT_MS

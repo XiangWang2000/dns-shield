@@ -26,6 +26,9 @@ class DnsIpv4UdpQueryParserTest {
             PacketRejectionReason.INVALID_READ_LENGTH,
             assertIs<Ipv4UdpDnsParseResult.Rejected>(DnsIpv4UdpQueryParser.parse(packet, packet.size + 1)).reason
         )
+        packet.fill(0)
+        assertContentEquals(dnsQuery, parsed.query.wire)
+        assertContentEquals(dnsQuery, parsed.payload)
     }
 
     @Test

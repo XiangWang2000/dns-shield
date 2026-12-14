@@ -50,14 +50,19 @@ jobs:
         run: python tools/ci.py classify --event "$env:GITHUB_EVENT_PATH" --output "$env:GITHUB_OUTPUT"
         shell: pwsh
 
-      - name: Verify CI routing and documentation
+      # Non-docs builds already run the full Python suite in verify.ps1.
+      - name: Verify CI routing for documentation-only changes
+        if: matrix.partition == 'core' && steps.scope.outputs.docs_only == 'true'
         run: |
           python -m unittest discover tools/tests -p "test_ci*.py"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover tools/tests -p test_verify_scope.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tools/ci.py verify-docs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: pwsh
+
+      - name: Verify documentation
+        if: matrix.partition == 'core'
+        run: python tools/ci.py verify-docs
         shell: pwsh
 
       - name: Check out native submodules
@@ -100,6 +105,7 @@ jobs:
           key: gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ matrix.partition }}-${{ github.sha }}
           restore-keys: |
             gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ matrix.partition }}-
+            gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-
 
       - name: Verify repository
         if: steps.scope.outputs.docs_only != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected')
@@ -109,50 +115,17 @@ jobs:
           VERIFY_VARIANTS: ${{ steps.scope.outputs.variants }}
         run: |
           $verification = @{ Scope = 'Core'; ReuseGradleDaemon = $true }
+          # Balance Full builds across the existing runners. Selected keeps its exact list.
+          $withCore = @()
+          if ($env:VERIFY_SCOPE -eq 'Full') { $withCore = @('d03', 'd04') }
           if ($env:VERIFY_PARTITION -eq 'isolated') {
             $verification.Scope = 'Isolated'
-            $verification.Variants = if ($env:VERIFY_SCOPE -eq 'Full') {
-              @('d03', 'd04', 'd08', 'd14', 'd15')
-            } else {
-              $env:VERIFY_VARIANTS -split ','
-            }
+            $verification.Variants = @($env:VERIFY_VARIANTS -split ',' | Where-Object { $_ -notin $withCore })
+          } elseif ($withCore.Count) {
+            $verification.Scope = 'Selected'
+            $verification.Variants = $withCore
           }
           & .\verify.ps1 @verification
-        shell: pwsh
-
-      - name: Build and verify signed Release APK
-        if: steps.scope.outputs.docs_only != 'true' && matrix.partition == 'core'
-        run: |
-          $keystorePath = Join-Path $env:RUNNER_TEMP 'dns-shield-ci-release.p12'
-          $testPassword = [guid]::NewGuid().ToString('N')
-          & keytool -genkeypair -alias ci-release -keyalg RSA -keysize 2048 -validity 2 `
-            -dname 'CN=DNS Shield CI Test' -storetype PKCS12 -keystore $keystorePath `
-            -storepass $testPassword -keypass $testPassword -noprompt
-          if ($LASTEXITCODE -ne 0) { throw 'Could not create the temporary CI signing key.' }
-
-          $env:KEYSTORE_PATH = $keystorePath
-          $env:STORE_PASSWORD = $testPassword
-          $env:KEY_ALIAS = 'ci-release'
-          $env:KEY_PASSWORD = $testPassword
-          $gradleWrapper = if ($IsWindows) { '.\gradlew.bat' } else { './gradlew' }
-          & $gradleWrapper --no-daemon --console=plain :app:assembleRelease
-          if ($LASTEXITCODE -ne 0) { throw 'Release APK build failed.' }
-
-          $buildTools = Get-ChildItem -LiteralPath (Join-Path $env:ANDROID_HOME 'build-tools') -Directory |
-            Sort-Object LastWriteTime -Descending
-          $signerName = if ($IsWindows) { 'apksigner.bat' } else { 'apksigner' }
-          $apksigner = $buildTools | ForEach-Object { Join-Path $_.FullName $signerName } |
-            Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-          if (-not $apksigner) { throw 'Could not find apksigner in the Android SDK.' }
-
-          $apkPath = Join-Path $PWD 'app/build/outputs/apk/release/app-release.apk'
-          $verification = (& $apksigner verify --verbose --print-certs $apkPath 2>&1 | Out-String)
-          if ($LASTEXITCODE -ne 0) { throw 'Release APK signature verification failed.' }
-          . (Join-Path $PWD 'tools/release-guards.ps1')
-          $null = Get-CertificateSha256Digests -VerificationOutput $verification -ApkPath $apkPath
-          python tools/verify_release_apk_assets.py --apk $apkPath
-          if ($LASTEXITCODE -ne 0) { throw 'Release APK asset verification failed.' }
-          'Built a Release APK and verified both packaged assets and the ephemeral CI signature.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
         shell: pwsh
 
       - name: Stop CI Gradle daemons
@@ -265,12 +238,31 @@ jobs:
           retention-days: 14
 
   device:
-    name: Instrumented device tests
+    name: Instrumented device tests (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: debug
+            cache: core
+            commands: |
+              ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEVICE_TEST_CLASSES"
+          - suite: vpn
+            cache: isolated
+            commands: |
+              ./gradlew --daemon --console=plain -PandroidTestBuildType=d15test :app:connectedD15testAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnFailedStartRecoveryInstrumentedTest
+              ./gradlew --daemon --console=plain -PandroidTestBuildType=d14DeviceTest :app:installD14DeviceTest
+              adb shell cmd appops set --user current io.github.xiangwang2000.dnsshield.d14test ACTIVATE_VPN allow
+              adb shell pm grant io.github.xiangwang2000.dnsshield.d14test android.permission.POST_NOTIFICATIONS
+              ./gradlew --daemon --console=plain -PandroidTestBuildType=d14DeviceTest :app:connectedD14DeviceTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnTunnelRegressionInstrumentedTest#committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent
+          - suite: release
+            cache: device
+            commands: bash tools/verify-release-logcat.sh
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       # Consent-free coverage that must pass on a freshly booted emulator.
-      # D04 and remaining VPN-consent scenarios stay manual; targeted D14 consent is granted below.
+      # The VPN suite grants D14 consent only after D15 tests the unapproved state.
       DEVICE_TEST_CLASSES: >-
         io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsBackupInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest,io.github.xiangwang2000.dnsshield.data.UserDomainRuleSaveInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionBlocklistAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionPublicSuffixMainAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.service.Ipv6ResolverSettingsInstrumentedTest,io.github.xiangwang2000.dnsshield.service.NativeDnsTcpRuntimeInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.InstalledAppsLoadingInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.VpnStartAuthorizationInstrumentedTest,io.github.xiangwang2000.dnsshield.update.GitHubAppUpdatesInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AndroidUpdateArchiveInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.LocalBlocklistControllerInstrumentedTest,io.github.xiangwang2000.dnsshield.ui.LocalBlocklistManagerInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AppUpdateViewModelInstrumentedTest
     steps:
@@ -312,19 +304,21 @@ jobs:
           java-version: "21.0.12+101.0.LTS"
           cache-jdk: ${{ !inputs.cold_cache }}
 
+      # Debug and VPN reuse the caches already saved by the two Android build jobs.
       - name: Restore Gradle dependencies and build cache
+        id: device-cache
         if: steps.scope.outputs.docs_only != 'true' && !inputs.cold_cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ env.GRADLE_USER_HOME }}/caches
             ${{ env.GRADLE_USER_HOME }}/wrapper
             !${{ env.GRADLE_USER_HOME }}/caches/**/*.lock
             !${{ env.GRADLE_USER_HOME }}/caches/**/gc.properties
-          key: gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-device-${{ github.sha }}
+          key: gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ matrix.cache }}-${{ github.sha }}
           restore-keys: |
-            gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-device-
-            gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-core-
+            gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ matrix.cache }}-
+            gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-
 
       - name: Enable KVM for the emulator
         if: steps.scope.outputs.docs_only != 'true'
@@ -345,17 +339,39 @@ jobs:
           emulator-options: >-
             -no-snapshot -no-window -gpu swiftshader_indirect -noaudio
             -no-boot-anim -camera-back none
-          script: |
-            ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEVICE_TEST_CLASSES"
-            ./gradlew --no-daemon --console=plain -PandroidTestBuildType=d15test :app:connectedD15testAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnFailedStartRecoveryInstrumentedTest
-            ./gradlew --no-daemon --console=plain -PandroidTestBuildType=d14DeviceTest :app:installD14DeviceTest
-            adb shell cmd appops set --user current io.github.xiangwang2000.dnsshield.d14test ACTIVATE_VPN allow
-            adb shell pm grant io.github.xiangwang2000.dnsshield.d14test android.permission.POST_NOTIFICATIONS
-            ./gradlew --no-daemon --console=plain -PandroidTestBuildType=d14DeviceTest :app:connectedD14DeviceTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnTunnelRegressionInstrumentedTest#committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent
-            bash tools/verify-release-logcat.sh
+          script: ${{ matrix.commands }}
+
+      - name: Stop VPN Gradle daemon
+        if: always() && matrix.suite == 'vpn' && steps.java.outcome == 'success'
+        run: ./gradlew --stop
+
+      - name: Verify Release APK signature
+        if: matrix.suite == 'release' && steps.scope.outputs.docs_only != 'true'
+        shell: pwsh
+        run: |
+          # The privacy probe built and installed this exact APK with an ephemeral CI key.
+          $buildTools = Get-ChildItem -LiteralPath (Join-Path $env:ANDROID_HOME 'build-tools') -Directory |
+            Sort-Object LastWriteTime -Descending
+          $apksigner = $buildTools | ForEach-Object { Join-Path $_.FullName 'apksigner' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (-not $apksigner) { throw 'Could not find apksigner in the Android SDK.' }
+          . (Join-Path $PWD 'tools/release-guards.ps1')
+          $null = Get-ApkSignerDigests -ApkSignerPath $apksigner -ApkPath 'app/build/outputs/apk/release/app-release.apk'
+          'Verified the Release APK signature, packaged assets and Logcat privacy on the same build.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      - name: Save Release Gradle cache
+        if: matrix.suite == 'release' && steps.device-cache.outcome == 'success' && steps.device-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.device-cache.outputs.cache-primary-key }}
+          path: |
+            ${{ env.GRADLE_USER_HOME }}/caches
+            ${{ env.GRADLE_USER_HOME }}/wrapper
+            !${{ env.GRADLE_USER_HOME }}/caches/**/*.lock
+            !${{ env.GRADLE_USER_HOME }}/caches/**/gc.properties
 
       - name: Verify D14 reload report
-        if: steps.scope.outputs.docs_only != 'true'
+        if: matrix.suite == 'vpn' && steps.scope.outputs.docs_only != 'true'
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -384,7 +400,7 @@ jobs:
         if: always() && steps.scope.outputs.docs_only != 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: device-reports-${{ github.run_id }}
+          name: device-reports-${{ github.run_id }}-${{ matrix.suite }}
           path: |
             app/build/outputs/androidTest-results/connected/
             app/build/reports/androidTests/connected/

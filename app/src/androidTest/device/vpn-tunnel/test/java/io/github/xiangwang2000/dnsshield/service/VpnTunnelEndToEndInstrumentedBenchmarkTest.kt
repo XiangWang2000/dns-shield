@@ -13,7 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.BuildConfig
-import io.github.xiangwang2000.dnsshield.D14DeviceTestApplication
+import io.github.xiangwang2000.dnsshield.TunnelTestApplication
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -77,7 +77,7 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
         val runId = System.currentTimeMillis().toString(36)
         val latencySamples = LinkedHashMap<String, MutableList<Double>>()
         val scenarioResults = JSONObject()
-        val processStartedNanos = D14DeviceTestApplication.processCreatedAtElapsedRealtimeNanos
+        val processStartedNanos = TunnelTestApplication.processCreatedAtElapsedRealtimeNanos
         val cpuBeforeMillis = Process.getElapsedCpuTime()
         val heapBeforeBytes = usedHeapBytes()
         val pssBeforeKb = Debug.getPss()

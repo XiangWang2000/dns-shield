@@ -12,6 +12,7 @@ import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class DnsResolvedResponseCommitterTest {
@@ -116,6 +117,20 @@ class DnsResolvedResponseCommitterTest {
         )
         assertFalse(accepted)
         assertFalse(sent)
+    }
+
+    @Test
+    fun matchingIdCanReuseReadOnlyBytesWhileAnotherWaiterGetsItsOwnId() {
+        val shared = byteArrayOf(1, 2, 3)
+        val sent = mutableListOf<ByteArray>()
+        for (id in listOf(2, 7, 2)) {
+            assertTrue(DnsResolvedResponseCommitter.sendIfCurrent(
+                Any(), { true }, shared, byteArrayOf(1, id.toByte()), DnsResponseWriter { sent.add(it) }
+            ))
+        }
+        assertSame(shared, sent.first())
+        assertContentEquals(byteArrayOf(1, 7, 3), sent[1])
+        assertContentEquals(byteArrayOf(1, 2, 3), sent.last())
     }
 
     @Test

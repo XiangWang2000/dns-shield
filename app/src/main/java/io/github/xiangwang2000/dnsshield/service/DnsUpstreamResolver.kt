@@ -90,7 +90,6 @@ internal class DnsUpstreamResolver(
                         dohFailureBackoff.cancelAttempt(endpoint, backoffGeneration)
                         throw exception
                     } catch (exception: Exception) {
-                        dohFailureBackoff.recordFailure(endpoint, backoffGeneration)
                         DnsLogRuntime.logDnsTransportFailure(
                             "DoH request failed: ${exception.javaClass.simpleName}"
                         )

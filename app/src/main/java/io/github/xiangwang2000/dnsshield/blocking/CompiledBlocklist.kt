@@ -118,10 +118,25 @@ class CompiledBlocklist private constructor(
 class CompiledBlocklistMatcher(
     private val blocklist: CompiledBlocklist
 ) : DomainMatcher {
-    override fun shouldBlock(domain: String): Boolean {
-        val normalized = domain.lowercase().trim()
-        if (normalized.isEmpty() || normalized == "unknown") return false
-        return blocklist.containsHash(fnv1a64(normalized))
+    override fun shouldBlock(domain: String): Boolean =
+        matchesNormalizedSuffix(domain.lowercase().trim(), 0)
+
+    /** Matches a normalized parent suffix without allocating its substring when it is ASCII. */
+    internal fun matchesNormalizedSuffix(domain: String, start: Int): Boolean {
+        require(start in 0..domain.length)
+        if (start == domain.length) return false
+        if (domain.length - start == "unknown".length && domain.endsWith("unknown")) return false
+        if (domain[start].isWhitespace() || domain.last().isWhitespace()) {
+            return shouldBlock(domain.substring(start))
+        }
+
+        var hash = FNV_OFFSET_BASIS
+        for (index in start until domain.length) {
+            val code = domain[index].code
+            if (code > 0x7F) return blocklist.containsHash(fnv1a64(domain.substring(start)))
+            hash = (hash xor code.toLong()) * FNV_PRIME
+        }
+        return blocklist.containsHash(hash)
     }
 }
 

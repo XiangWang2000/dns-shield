@@ -31,9 +31,9 @@ class DnsBlockingPauseTest {
 
         assertFalse(first.policy.matcher.shouldBlock("ads.example"))
         assertTrue(configuredPolicy.matcher.shouldBlock("ads.example"))
-        val configuredKey = DnsVpnService.Companion.DnsQueryKey(payload, 1, 0, configuredPolicy)
-        val firstKey = DnsVpnService.Companion.DnsQueryKey(payload, 1, 0, first.policy)
-        val secondKey = DnsVpnService.Companion.DnsQueryKey(payload, 1, 0, second.policy)
+        val configuredKey = DnsQueryKey(payload, 1, 0, configuredPolicy)
+        val firstKey = DnsQueryKey(payload, 1, 0, first.policy)
+        val secondKey = DnsQueryKey(payload, 1, 0, second.policy)
         assertNotEquals(configuredKey, firstKey)
         assertNotEquals(firstKey, secondKey)
         assertEquals(firstKey, firstKey.copyForStorage())

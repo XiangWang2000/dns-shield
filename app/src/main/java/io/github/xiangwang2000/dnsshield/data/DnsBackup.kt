@@ -246,15 +246,14 @@ private object DnsBackupCodec {
             }
 
             val resolvers = mutableListOf<DnsServer>()
+            val resolverIndex = DnsResolverIndex()
             var duplicateResolvers = 0
             for (index in 0 until resolversArray.length()) {
                 val resolver = parseResolver(resolversArray.requireObject(index))
-                val collision = resolvers.firstOrNull {
-                    it.name.equals(resolver.name, ignoreCase = true) ||
-                        canonicalIp(it.primaryIp) == resolver.primaryIp
-                }
+                val collision = resolverIndex.findBackupCollision(resolver)
                 if (collision == null) {
                     resolvers += resolver
+                    resolverIndex.add(resolver)
                 } else if (sameResolver(collision, resolver)) {
                     duplicateResolvers++
                 } else {
@@ -398,14 +397,13 @@ private object DnsBackupCodec {
 
     private fun validateResolverSet(servers: List<DnsServer>): List<DnsServer> {
         val result = mutableListOf<DnsServer>()
+        val resolverIndex = DnsResolverIndex()
         for (server in servers) {
             val normalized = normalizeResolver(server)
-            val collision = result.firstOrNull {
-                it.name.equals(normalized.name, ignoreCase = true) ||
-                    canonicalIp(it.primaryIp) == normalized.primaryIp
-            }
+            val collision = resolverIndex.findBackupCollision(normalized)
             if (collision == null) {
                 result += normalized
+                resolverIndex.add(normalized)
             } else if (!sameResolver(collision, normalized)) {
                 throw DnsBackupException(DnsBackupFailure.INVALID_CONTENT)
             }
@@ -524,19 +522,17 @@ internal object DnsBackupMergePlanner {
             }
         }
 
-        val resolverRows = snapshot.dnsServers.toMutableList()
+        val resolverIndex = DnsResolverIndex(snapshot.dnsServers)
         val resolversToAdd = mutableListOf<DnsServer>()
         var duplicateResolvers = payload.duplicateResolversInFile
         var conflictingResolvers = 0
         payload.customResolvers.forEach { incoming ->
-            val current = resolverRows.firstOrNull {
-                it.name.equals(incoming.name, ignoreCase = true) ||
-                    canonicalIp(it.primaryIp) == incoming.primaryIp
-            }
+            val current = resolverIndex.findBackupCollision(incoming)
             when {
                 current == null -> {
-                    resolversToAdd += incoming.copy(id = 0, isCustom = true, isActive = false)
-                    resolverRows += incoming.copy(id = 0, isCustom = true, isActive = false)
+                    val resolver = incoming.copy(id = 0, isCustom = true, isActive = false)
+                    resolversToAdd += resolver
+                    resolverIndex.add(resolver)
                 }
                 current.isCustom && sameResolver(current, incoming) -> duplicateResolvers++
                 else -> conflictingResolvers++
@@ -591,15 +587,12 @@ private data class RuleKey(val domain: String, val includeSubdomains: Boolean)
 private fun normalizedRuleKey(domain: String, includeSubdomains: Boolean): RuleKey =
     RuleKey(DomainNameNormalizer.normalize(domain) ?: domain.trim().lowercase(Locale.ROOT), includeSubdomains)
 
-private fun canonicalIp(value: String): String =
-    IpAddressLiteral.parse(value)?.normalized ?: value.trim()
-
 private fun sameResolver(left: DnsServer, right: DnsServer): Boolean =
     left.isCustom &&
         right.isCustom &&
         left.name.equals(right.name, ignoreCase = true) &&
-        canonicalIp(left.primaryIp) == canonicalIp(right.primaryIp) &&
-        canonicalIp(left.secondaryIp.orEmpty()) == canonicalIp(right.secondaryIp.orEmpty()) &&
+        normalizedResolverIp(left.primaryIp) == normalizedResolverIp(right.primaryIp) &&
+        normalizedResolverIp(left.secondaryIp).orEmpty() == normalizedResolverIp(right.secondaryIp).orEmpty() &&
         left.allowPlaintextFallback == right.allowPlaintextFallback &&
         left.primaryDohUrl == right.primaryDohUrl &&
         left.primaryDohBootstrapIps == right.primaryDohBootstrapIps &&

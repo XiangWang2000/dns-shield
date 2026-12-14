@@ -24,7 +24,11 @@ class ParentDomainMatcher(
     override fun shouldBlock(domain: String): Boolean {
         val normalized = normalizeDomain(domain)
         if (!isUsableDomain(normalized)) return false
-        if (exactMatcher.shouldBlock(normalized)) return true
+
+        val compiledMatcher = exactMatcher as? CompiledBlocklistMatcher
+        val exactBlocked = compiledMatcher?.matchesNormalizedSuffix(normalized, 0)
+            ?: exactMatcher.shouldBlock(normalized)
+        if (exactBlocked) return true
 
         val registrableDomain = registrableDomainResolver
             .registrableDomain(normalized)
@@ -33,12 +37,17 @@ class ParentDomainMatcher(
             ?.takeIf { boundary -> isSameDomainOrSubdomain(normalized, boundary) }
             ?: return false
 
-        var candidate = normalized
-        while (candidate != registrableDomain) {
-            val separator = candidate.indexOf('.')
-            if (separator < 0 || separator == candidate.lastIndex) return false
-            candidate = candidate.substring(separator + 1)
-            if (exactMatcher.shouldBlock(candidate)) return true
+        val boundaryStart = normalized.length - registrableDomain.length
+        var candidateStart = 0
+        while (candidateStart < boundaryStart) {
+            // The validated boundary guarantees another separator at or before boundaryStart - 1.
+            candidateStart = normalized.indexOf('.', candidateStart) + 1
+            val blocked = if (compiledMatcher != null) {
+                compiledMatcher.matchesNormalizedSuffix(normalized, candidateStart)
+            } else {
+                exactMatcher.shouldBlock(normalized.substring(candidateStart))
+            }
+            if (blocked) return true
         }
         return false
     }
@@ -56,5 +65,9 @@ private fun isUsableDomain(domain: String): Boolean =
 private fun isRegistrableDomain(domain: String): Boolean =
     isUsableDomain(domain) && '.' in domain
 
-private fun isSameDomainOrSubdomain(domain: String, boundary: String): Boolean =
-    domain == boundary || domain.endsWith(".$boundary")
+private fun isSameDomainOrSubdomain(domain: String, boundary: String): Boolean {
+    if (domain.length < boundary.length) return false
+    val boundaryStart = domain.length - boundary.length
+    if (!domain.regionMatches(boundaryStart, boundary, 0, boundary.length)) return false
+    return boundaryStart == 0 || domain[boundaryStart - 1] == '.'
+}

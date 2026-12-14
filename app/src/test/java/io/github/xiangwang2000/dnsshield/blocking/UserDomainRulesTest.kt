@@ -49,6 +49,24 @@ class UserDomainRulesTest {
     }
 
     @Test
+    fun queryNamesRespectLabelBoundariesAndKeepTheIdnFallback() {
+        val label = "a".repeat(63)
+        val longest = "$label.$label.$label." + "b".repeat(61)
+        for (name in listOf("a", "a-9.test", "_sip._tcp.example.com", "xn--bcher-kva.example", longest)) {
+            assertEquals(name, DomainNameNormalizer.normalizeQuery(name))
+        }
+        for (name in listOf(
+            "", ".", ".a", "a..b", "a..", "-a.b", "a-.b", "a.-b", "a.b-",
+            "_sip.-host", "a.._tcp", "a._bad!", "a:b", "${label}a.test", longest + "c"
+        )) {
+            assertNull(DomainNameNormalizer.normalizeQuery(name), name)
+        }
+        assertEquals("_sip._tcp.example.com", DomainNameNormalizer.normalizeQuery(" _SIP._TCP.Example.COM. "))
+        assertEquals("xn--bcher-kva.example", DomainNameNormalizer.normalizeQuery("B\u00dcCHER\u3002Example."))
+        assertNull(DomainNameNormalizer.normalize("_sip._tcp.example.com"))
+    }
+
+    @Test
     fun exactRuleMatchesOnlyApex() {
         val matcher = matcher(
             UserDomainRule("example.com", DomainRuleAction.BLOCK, includeSubdomains = false)
@@ -76,6 +94,22 @@ class UserDomainRulesTest {
 
         assertNull(matcher.decisionFor("lookalike-example.com"))
         assertNull(matcher.decisionFor("example.com.attacker.test"))
+    }
+
+    @Test
+    fun equalHashesAndNestedParentsNeverCrossRuleBoundaries() {
+        assertEquals("ap.test".hashCode(), "c2.test".hashCode())
+        val matcher = matcher(
+            UserDomainRule("ap.test", DomainRuleAction.ALLOW, true),
+            UserDomainRule("c2.test", DomainRuleAction.BLOCK, true),
+            UserDomainRule("only.ap.test", DomainRuleAction.BLOCK, false),
+            UserDomainRule("nested.c2.test", DomainRuleAction.ALLOW, true)
+        )
+        assertEquals(DomainRuleAction.ALLOW, matcher.decisionFor("_sip._tcp.only.ap.test"))
+        assertEquals(DomainRuleAction.BLOCK, matcher.decisionFor("only.ap.test"))
+        assertEquals(DomainRuleAction.BLOCK, matcher.decisionFor("www.c2.test"))
+        assertEquals(DomainRuleAction.ALLOW, matcher.decisionFor("a.b.nested.c2.test"))
+        assertNull(matcher.decisionFor("myap.test"))
     }
 
     @Test

@@ -12,15 +12,19 @@ DNS Shield keeps domain policy separate from the VPN lifecycle so precedence and
 4. Ask each `DomainMatcher` in order and stop at the first blocking result.
 5. Allow the domain when no blocker matches.
 
-The service-level `blockDecisionCache` remains outside this composition and caches the final policy decision using both the normalized domain and the exact published policy assembly.
+The service-level `blockDecisionCache` keys each decision by the normalized domain and the exact published policy assembly. It retains the source of the decision (user rule, protection list, or default) so logging can reuse the result. A DNS answer cache hit skips the full policy evaluation and checks the captured user rules once to identify an explicit allow.
 
 ## Room-backed user rules
 
 The `user_domain_rules` Room table stores ALLOW or BLOCK rules with an exact-domain or include-subdomains scope. Rules are retained across app restarts. The unique key is `(domain, includeSubdomains)`, so a domain can have one rule for each scope. The UI asks for confirmation before changing the action of an existing rule with the same domain and scope; revision checks prevent a stale edit from replacing a newer rule.
 
-User rules are normalized to lowercase ASCII domain names. A rule that includes subdomains must pass the Public Suffix List check, so a public suffix cannot be selected as a parent rule. The most-specific matching domain wins; for the same domain, an exact rule takes precedence over its include-subdomains rule for the apex. A matching ALLOW bypasses every blocker, while a matching BLOCK overrides the protection lists.
+User rules are normalized to lowercase ASCII domain names. The editor and import validator reject underscores in stored rule names. DNS queries with service labels such as `_sip._tcp.example.com` still inherit include-subdomains rules for `example.com`. The decision log retains these service queries and omits the exact allow action for names containing underscores. An exact rule for `example.com` applies only to the apex. A rule that includes subdomains must pass the Public Suffix List check, so a public suffix cannot be selected as a parent rule. The most-specific matching domain wins; for the same domain, an exact rule takes precedence over its include-subdomains rule for the apex. A matching ALLOW bypasses every blocker, while a matching BLOCK overrides the protection lists.
+
+`UserDomainRuleMatcher` checks the complete name first. For parent rules it computes suffix hashes at label boundaries without copying each suffix. A hash match only identifies candidates. The matcher checks the length and full suffix text and keeps the most specific match.
 
 ## Bounded parent-domain matching
+
+The Public Suffix resolver builds one index from the validated exact, wildcard and exception rules. It scans each query from right to left, checks only label boundaries and compares the full suffix text before accepting a hash candidate. An exception takes precedence over a wildcard. The compiled blocklist hashes normalized ASCII parents directly from the query string and uses UTF-8 for non-ASCII names.
 
 `ParentDomainMatcher` extends an exact matcher without blindly walking to the top-level domain. It checks the queried name first, then asks a required `RegistrableDomainResolver` for the effective TLD plus one boundary and checks parents only through that boundary.
 
@@ -74,9 +78,9 @@ The runtime source does not create directories, download a blocklist, or replace
 
 `ReloadableDomainPolicy` stores one complete `DomainPolicyAssembly` in an atomic reference. DNS readers therefore observe either the previous matcher and status or the replacement matcher and status; they never observe a partially updated policy.
 
-`DnsVpnService` assembles and installs runtime policy on each tunnel start, including starts reached through `ACTION_RESTART`. It includes the current Room rule snapshot; saving or deleting a rule while the VPN is running requests a policy reload. One lazy `ProductionBlocklistAssetLoader` and one lazy `PublicSuffixResolverOwner` belong to the service instance. The production blocklist bytes and resolver are verified once and reused by later policy reloads in the same service lifecycle. With no valid compiled blocklist, the resolver owner is never touched.
+`DnsVpnService` assembles and installs runtime policy on each tunnel start, including starts reached through `ACTION_RESTART`. It includes the current Room rule snapshot; saving or deleting a rule while the VPN is running requests a policy reload. One lazy `ProductionBlocklistAssetLoader` and one lazy `PublicSuffixResolverOwner` belong to the service instance. The production blocklist bytes and resolver are verified once and reused by later policy reloads in the same service lifecycle. The resolver is also needed to validate stored subdomain rules, even when no compiled blocklist loads.
 
-The installation callback clears DNS responses, in-flight requests, and block decisions before the replacement assembly is published. Missing or rejected blocklists still publish a built-in-only fallback assembly. A Public Suffix load rejection keeps a valid compiled blocklist exact-only.
+The installation callback clears cached DNS responses and block decisions before the replacement assembly is published. In-flight requests keep their original assembly identity. Missing or rejected blocklists still publish a built-in-only fallback assembly. A Public Suffix load rejection keeps a valid compiled blocklist exact-only.
 
 Every DNS query snapshots the same `DomainPolicyAssembly` used for its block decision. DNS cache keys, in-flight keys, block-decision keys, and current-state checks use assembly identity, so a query that started under an old policy cannot populate or satisfy cache entries for a newer publication. Upstream resolver changes remain separated by their resolver generation.
 

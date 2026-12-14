@@ -6,6 +6,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
 import java.io.DataInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -360,9 +361,11 @@ class DnsUdpUpstreamClientTest {
         val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(queryBytes)).query
         val requestReceived = CountDownLatch(1)
         val fakeUpstream = thread(name = "silent-dns-upstream") {
-            runCatching {
+            try {
                 server.receive(DatagramPacket(ByteArray(4096), 4096))
                 requestReceived.countDown()
+            } catch (failure: SocketException) {
+                if (!server.isClosed) throw failure
             }
         }
 
@@ -447,9 +450,11 @@ class DnsUdpUpstreamClientTest {
         val udpRetries = AtomicInteger()
         val receiveBufferAllocations = AtomicInteger()
         val silentPrimary = thread(name = "silent-primary-dns") {
-            runCatching {
+            try {
                 primary.receive(DatagramPacket(ByteArray(4096), 4096))
                 primaryReceived.countDown()
+            } catch (failure: SocketException) {
+                if (!primary.isClosed) throw failure
             }
         }
         val respondingSecondary = thread(name = "secondary-dns") {

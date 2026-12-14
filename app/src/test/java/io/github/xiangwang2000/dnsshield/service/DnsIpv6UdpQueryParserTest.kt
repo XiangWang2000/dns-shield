@@ -32,6 +32,9 @@ class DnsIpv6UdpQueryParserTest {
             Ipv6PacketRejectionReason.SHORT_IPV6_HEADER,
             rejected(DnsIpv6UdpQueryParser.parse(packet, 39)).reason
         )
+        padded.fill(0)
+        assertContentEquals(query, parsed.query.wire)
+        assertContentEquals(query, parsed.payload)
     }
 
     @Test

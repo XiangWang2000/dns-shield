@@ -157,7 +157,7 @@ class InstalledAppsLoadingInstrumentedTest {
             firstFailureRelease.complete(Unit)
 
             val failure = withTimeout(5_000) {
-                viewModel.uiState.first { it.appLoadError != null && !it.isLoadingApps }
+                viewModel.uiState.first { it.appLoadError != null }
             }
             assertFalse(failure.isLoadingApps)
             assertEquals(application.getString(R.string.excluded_apps_load_error), failure.appLoadError)

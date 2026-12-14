@@ -4,7 +4,7 @@ import android.app.Application
 import android.os.SystemClock
 
 /** Captures the first app lifecycle timestamp for D14 cold-process measurements. */
-class D14DeviceTestApplication : Application() {
+class TunnelTestApplication : Application() {
     override fun onCreate() {
         processCreatedAtElapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
         super.onCreate()
