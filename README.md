@@ -2,9 +2,18 @@
 
 English · [繁體中文](docs/README.zh-TW.md)
 
-DNS Shield filters DNS on Android to block common ad, tracking, and malicious domains, with your choice of resolver and your own domain rules.
+DNS Shield uses a local VPN on Android to block DNS queries for known ad, tracking, and malicious domains. You choose the DNS resolver and can add your own rules. Other traffic stays on its usual network path.
 
-[**Download the APK**](https://github.com/XiangWang2000/dns-shield/releases/latest/download/app-release.apk) · Android 7.0 or later · No root required
+[**Download the APK**](https://github.com/XiangWang2000/dns-shield/releases/latest/download/app-release.apk) · [Release notes](https://github.com/XiangWang2000/dns-shield/releases/latest) · Android 7.0 or later · No root required
+
+## Install and turn on protection
+
+1. Download and install `app-release.apk` from [GitHub Releases](https://github.com/XiangWang2000/dns-shield/releases/latest).
+2. Open **Protection**. A fresh install uses Google DNS. To use a different resolver, tap **Change resolver** and select one.
+3. Tap **Turn on protection**. Android 13 and later may ask for notification permission first. Protection can still run if you decline.
+4. Approve Android’s VPN request if prompted. Once connected to the internet, look for **DNS protection on** in the app.
+
+Android allows one active VPN per user or profile. Starting DNS Shield can disconnect another VPN.
 
 <p>
   <a href="docs/screenshots/v1.6.2/protection.png"><img src="docs/screenshots/v1.6.2/protection.png" width="224" alt="Protection screen with DNS filtering enabled"></a>
@@ -12,47 +21,50 @@ DNS Shield filters DNS on Android to block common ad, tracking, and malicious do
   <a href="docs/screenshots/v1.6.2/activity-log.png"><img src="docs/screenshots/v1.6.2/activity-log.png" width="224" alt="Activity log showing a blocked test lookup and its cause"></a>
 </p>
 
-Protection · Domain rules · Activity log. Screenshots show the Traditional Chinese interface in [v1.6.2](https://github.com/XiangWang2000/dns-shield/releases/tag/v1.6.2) on Android 15. Version 1.7.0 adds an English interface on English-language Android devices.
+Protection · Domain rules · Activity log. These screenshots show the Traditional Chinese interface in v1.6.2 on Android 15. The current layout may differ. DNS Shield supports English and Traditional Chinese.
 
-## What you can choose
+## Choose what to filter
 
-- **Which domains to block.** The APK bundles a combined list from 1Hosts Lite and AdGuard DNS Filter. Add your own allow or block rules for a domain and choose whether to include its subdomains. Your rules stay on the device. The bundled list updates with the APK.
-- **Which DNS resolver handles your queries.** Choose Google, Cloudflare, AdGuard, Quad9, or a custom resolver. Custom resolvers support DNS over HTTPS (DoH) endpoints and IPv4 or IPv6 addresses for DNS and DoH bootstrap. On Android 10 and later, **System DNS** (系統 DNS) follows the current network and Android's Private DNS setting. DNS Shield applies local rules before sending allowed queries to the resolver. **AdGuard (AdBlock)** also filters at the resolver.
-- **What happens if encrypted DNS fails.** Built-in third-party resolvers on a fresh install and newly added custom resolvers default to encrypted DNS only. Enable **Allow unencrypted fallback** (允許未加密備援) if you want queries to fall back to unencrypted DNS. Upgrades keep saved preferences.
-- **App exclusions and logs.** Exclude specific apps from the VPN. Search and filter the activity log, copy a full domain name, and see the latest result and count for repeated queries to the same domain.
+- **Domain rules.** The APK includes a combined list from 1Hosts Lite and AdGuard DNS Filter. It updates with the APK. Your own allow and block rules take priority. Match a single domain or select **Include subdomains**. If several rules match, the most specific one wins.
+- **Excluded apps.** Choose which apps bypass the local VPN. If protection is running when you change the list, tap **Restart now** to apply the change.
+- **Activity log → Domain decisions.** Only blocked queries and matches for your own allow rules appear here. Search, filter, or copy a domain. The log groups the latest result, time, and count for up to 100 domains in memory. It clears when the app process ends.
 
-## Install and update
+## Choose a resolver
 
-1. Download `app-release.apk` from [GitHub Releases](https://github.com/XiangWang2000/dns-shield/releases/latest) and install it.
-2. Open DNS Shield, choose a resolver, and tap **Turn on protection** (開啟防護).
-3. Approve Android's VPN request and check the protection status in the app. Android 13 and later also ask for notification permission. If you decline notifications, DNS protection can still run.
+On **Protection**, tap **Change resolver** to select Google, Cloudflare, AdGuard, Quad9, or a custom resolver. DNS Shield applies local rules first. **AdGuard (AdBlock)** can also filter queries at the resolver.
 
-To update from within the app, open **App update** (App 更新) in the top-right corner and tap **Check for updates** (檢查更新). Choose whether to download and confirm installation in Android. On Android 8 and later, allow DNS Shield to install apps if Android asks. **Check for updates automatically** (自動檢查更新) is off by default. When enabled, the app checks at most once every 24 hours when you open or return to it. An in-place upgrade requires an APK signed with the same certificate.
+- **System DNS** is available on Android 10 and later. It follows the current network and Android’s Private DNS setting.
+- **Custom resolvers** support DNS over HTTPS (DoH) endpoints and IPv4 or IPv6 addresses for DNS and DoH bootstrap. Use a unique name and primary IP address. Different spellings of the same IPv6 address count as one address.
+- **Allow unencrypted fallback** lets DNS queries use unencrypted UDP or TCP if DoH fails. This is off by default for built-in third-party resolvers on fresh installs and for new custom resolvers. Upgrades keep your saved preferences.
 
 ## Local blocklists
 
-Open **Domain rules** and choose **Manage local blocklists** to preview a UTF-8 domain list or a hosts file with 0.0.0.0 and 127.0.0.1 entries. You can turn off or remove each imported list. A list blocks the exact names it contains, and your allow rules still take priority. Each file can be up to 4 MiB. All saved lists together can contain up to 50,000 entries, including disabled lists. Settings backup excludes local blocklists. Keep the source files to import the lists again after reinstalling or switching devices.
+Open **Domain rules → Manage local blocklists**. Choose a UTF-8 domain list or a hosts file with `0.0.0.0` or `127.0.0.1` entries. Review the preview before importing. The list blocks only the exact names it contains. You can disable or remove each list without restarting protection.
 
-## Settings backup
+Each file can be up to 4 MiB. All saved lists together can contain up to 50,000 entries, including disabled lists. **Settings backups exclude local blocklists.** Keep the source files to reimport after reinstalling or switching devices.
 
-Open **Settings backup** on the Protection tab to export your domain rules, custom resolvers, and excluded apps as JSON. Before importing, the app shows how many entries it will add or skip. It keeps your existing settings when there is a conflict. A backup can include private resolver addresses.
+## Updates and backups
+
+- **App update → Check for updates.** Open the update menu in the top-right corner. If a new version is available, tap **Download and install** and confirm in Android. On Android 8 and later, allow DNS Shield to install apps if prompted. In-place updates require an APK signed with the same certificate.
+- **Check for updates automatically** is off by default. When enabled, the app checks at most once every 24 hours when you open or return to it.
+- **Protection → Settings backup.** Export domain rules, custom resolvers, and excluded apps as JSON. The import preview shows how many entries will be added or skipped. Existing settings win conflicts. Keep the backup private: it can contain resolver addresses.
 
 ## Troubleshooting
 
-Starting in v1.7.0, you can pause blocking for five minutes from the app or Quick Settings while keeping the VPN connected.
+If an app stops working, tap **Pause blocking for 5 minutes** and retry the same action. The VPN stays connected and keeps using your resolver. Tap **Resume blocking now** when done. You can also pause and resume from the DNS Shield Quick Settings tile.
 
-See the [troubleshooting guide](docs/troubleshooting.md) if an app stops connecting, public Wi-Fi needs sign-in, DNS lookups fail, or protection does not resume after a reboot.
+See the [troubleshooting guide](docs/troubleshooting.md) for blocked domains, DNS failures, public Wi-Fi sign-in, and protection after reboot.
 
 ## Scope and limitations
 
 - The local VPN filters IPv4 and IPv6 DNS queries sent to its virtual DNS addresses over UDP or TCP port 53. Apps can bypass this filtering by contacting another DNS server directly, using their own DoH or DoT connection, or connecting to an IP address. Ads and regular content served from the same domain are handled together.
-- When the underlying network overlaps a virtual IPv4 address, protection stops or stays off. Switch networks before turning protection back on.
+- If DNS Shield detects a conflict between the current network and a virtual IPv4 or IPv6 address it uses, protection stops or cannot start. Switch networks before turning protection on again.
 - IPv6-only networks without 464XLAT need a resolver reachable over IPv6. When DNS64 and NAT64 are needed, the resolver supplies DNS64 and the network supplies NAT64.
-- For protection to resume after reboot, enable **Always-on VPN** for DNS Shield with **Block connections without VPN** turned off. Some devices' battery settings affect whether protection resumes.
+- For protection to resume after reboot, enable **Always-on VPN** for DNS Shield with **Block connections without VPN** turned off. Some devices’ battery settings affect whether protection resumes.
 
 ## Privacy
 
-DNS Shield runs on your device without accounts, analytics, ad SDKs, or a developer backend. Settings, domain rules, and app exclusions stay on the device. Allowed queries go to your selected DNS resolver and follow its data policy. DoH uses HTTPS. UDP and TCP fallback sends queries unencrypted, and DNSSEC validation depends on the selected resolver. Starting in v1.7.0, you can see the latest upstream AD flag and its transport in advanced connection diagnostics. Query counts and recent logs are kept in memory. See the [privacy policy](PRIVACY.md) for details.
+DNS Shield runs on your device without accounts, analytics, ad SDKs, or a developer backend. Your settings, rules, and app exclusions stay on the device unless you export them. Allowed queries sent upstream are subject to your resolver’s data policy. DNS Shield does not validate DNSSEC locally. Advanced connection diagnostics show the latest upstream AD flag and transport. Query counts and recent logs stay in memory. See the [privacy policy](PRIVACY.md) for details.
 
 ## Development
 
