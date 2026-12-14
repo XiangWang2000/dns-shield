@@ -2,9 +2,18 @@
 
 [English](../README.md) · 繁體中文
 
-DNS Shield 在 Android 上透過 DNS 攔截常見的廣告、追蹤和惡意網域，你可以自訂規則與解析器。
+DNS Shield 透過 Android 的本機 VPN 攔截已知廣告、追蹤與惡意網域的 DNS 查詢。你可以選擇解析器並自訂規則，其他流量仍走原本的網路。
 
-[**下載 APK**](https://github.com/XiangWang2000/dns-shield/releases/latest/download/app-release.apk) · Android 7.0 以上 · 免 Root
+[**下載 APK**](https://github.com/XiangWang2000/dns-shield/releases/latest/download/app-release.apk) · [最新版說明](https://github.com/XiangWang2000/dns-shield/releases/latest) · Android 7.0 以上 · 免 Root
+
+## 安裝與開啟防護
+
+1. 從 [GitHub Releases](https://github.com/XiangWang2000/dns-shield/releases/latest) 下載並安裝 `app-release.apk`。
+2. 開啟「防護」頁。全新安裝預設使用 Google DNS，如要改用其他 DNS，點「更換解析器」選擇。
+3. 點「開啟防護」。Android 13 以上可能先詢問通知權限，即使拒絕通知，防護仍可運作。
+4. 若 Android 詢問是否允許 VPN 連線，請同意。連上網際網路後，確認畫面顯示「DNS 防護中」。
+
+Android 的每個使用者或工作設定檔同一時間只能啟用一個 VPN。開啟 DNS Shield 可能會中斷其他 VPN。
 
 <p>
   <a href="screenshots/v1.6.2/protection.png"><img src="screenshots/v1.6.2/protection.png" width="224" alt="防護已開啟的主畫面"></a>
@@ -12,47 +21,50 @@ DNS Shield 在 Android 上透過 DNS 攔截常見的廣告、追蹤和惡意網�
   <a href="screenshots/v1.6.2/activity-log.png"><img src="screenshots/v1.6.2/activity-log.png" width="224" alt="運作記錄顯示被封鎖的測試查詢與原因"></a>
 </p>
 
-**防護** · **網域規則** · **運作記錄**。畫面擷取自 Android 15 上的 [v1.6.2](https://github.com/XiangWang2000/dns-shield/releases/tag/v1.6.2)。v1.7.0 加入英文介面，會依 Android 語系顯示英文或繁中。
+**防護** · **網域規則** · **運作記錄**。截圖來自 Android 15 上的 v1.6.2，與目前介面可能略有不同。App 支援繁體中文和英文。
 
-## 你可以決定
+## 設定過濾範圍
 
-- **擋哪些網域。** APK 內附 1Hosts Lite 和 AdGuard DNS Filter 合併清單。你可以新增允許或封鎖規則，設定只比對指定網域或包含子網域。自訂規則留在裝置上，內建名單隨 APK 更新。
-- **交給誰解析。** 可選 Google、Cloudflare、AdGuard、Quad9，或自訂解析器。自訂解析器可設定 DoH 端點，DNS 與 DoH bootstrap 位址都支援 IPv4 和 IPv6。Android 10 以上可選「系統 DNS」，跟著目前的網路和 Android 的「私人 DNS」設定。DNS Shield 會先套用本機規則，再把放行的查詢送給解析器。選擇「AdGuard (AdBlock)」也會使用 AdGuard 本身的過濾。
-- **加密失敗怎麼辦。** 全新安裝的內建第三方解析器和新增的自訂解析器預設只用加密 DNS。若需要在加密查詢失敗時改用未加密 DNS，可開啟「允許未加密備援」。升級會沿用已儲存的設定。
-- **App 例外與記錄。** 可排除指定 App。運作記錄可搜尋、篩選與複製完整網域，同一網域的查詢會合併顯示最近一次結果和累計次數。
+- **網域規則**：APK 內附 1Hosts Lite 和 AdGuard DNS Filter 的合併清單，隨 APK 更新。自訂允許與封鎖規則優先，可只比對指定網域，也可勾選「包含子網域」。同時符合多條規則時，以範圍最精確的為準。
+- **排除 App**：選擇哪些 App 略過本機 VPN。防護運作中若變更排除名單，請點「重啟套用」讓變更生效。
+- **運作記錄 → 網域判斷**：只列出遭封鎖或符合自訂允許規則的查詢，可搜尋、篩選與複製網域。相同網域合併顯示最新結果、時間與累計次數。記憶體最多保留 100 個網域，App 程序結束後清除。
 
-## 安裝與更新
+## 選擇解析器
 
-1. 從 [GitHub Releases](https://github.com/XiangWang2000/dns-shield/releases/latest) 下載並安裝 `app-release.apk`。
-2. 開啟 DNS Shield，選擇解析器，再點「開啟防護」。
-3. 同意 Android 的 VPN 連線要求，在 App 確認防護狀態。Android 13 以上會另外詢問通知權限。即使拒絕通知，防護仍可運作。
+在「防護」頁點「更換解析器」，可選 Google、Cloudflare、AdGuard、Quad9 或自訂解析器。DNS Shield 會先套用本機規則。若選擇「AdGuard (AdBlock)」，解析器本身也會過濾查詢。
 
-要在 App 內更新，從右上角開啟「App 更新」，再點「檢查更新」。有新版時，可選擇下載並在 Android 安裝畫面確認。Android 8 以上若詢問安裝來源，請允許 DNS Shield 安裝應用程式。「自動檢查更新」預設關閉，開啟後在進入或回到 App 時每 24 小時最多檢查一次。原地升級需使用相同簽名的 APK。
+- **系統 DNS**：Android 10 以上可選，跟隨目前的網路和 Android「私人 DNS」設定。
+- **自訂解析器**：支援 DNS over HTTPS（DoH）端點，DNS 與 DoH bootstrap 位址都可使用 IPv4 或 IPv6。名稱與主要 IP 位址各自不能重複。同一個 IPv6 位址即使寫法不同，也視為相同。
+- **允許未加密備援**：開啟後，DoH 失敗時可改用未加密的 UDP 或 TCP 查詢。全新安裝的內建第三方解析器和新增的自訂解析器預設關閉此選項。升級會沿用已儲存的設定。
 
 ## 本機封鎖清單
 
-到「網域規則」開啟「管理本機封鎖清單」，選擇 UTF-8 純網域清單或使用 0.0.0.0、127.0.0.1 的 hosts 檔。確認預覽後即可匯入，也能整份停用或移除。清單只比對檔案列出的完整名稱，手動允許規則仍然優先。每份檔案最多 4 MiB，所有已匯入清單合計最多 50,000 筆，停用的清單也計入。設定備份不包含本機封鎖清單。請保留來源檔，換機或重裝後再匯入。
+到「網域規則 → 管理本機封鎖清單」，選擇 UTF-8 純網域清單或使用 `0.0.0.0`、`127.0.0.1` 的 hosts 檔，確認預覽後再匯入。清單只封鎖檔案列出的完整網域。停用或移除清單時，不必重啟防護。
 
-## 設定備份
+每份檔案最多 4 MiB，所有已匯入清單合計最多 50,000 筆，停用的清單也計入。**設定備份不包含本機封鎖清單。** 請保留來源檔，換機或重裝後再匯入。
 
-在「防護」頁開啟「設定備份」，可將網域規則、自訂解析器和排除 App 匯出成 JSON 檔，也可匯入備份。匯入前會顯示新增與略過的項目數，有衝突時保留現有設定。新增的解析器可在清單中選用。備份檔可能含私人解析器位址，請妥善保管。
+## 更新與備份
+
+- **App 更新 → 檢查更新**：從右上角開啟更新選單。有新版時，點「下載並安裝」，再到 Android 安裝畫面確認。Android 8 以上若詢問安裝來源，請允許 DNS Shield 安裝應用程式。原地升級需使用相同簽章的 APK。
+- **自動檢查更新**：預設關閉。開啟後，在進入或回到 App 時每 24 小時最多檢查一次。
+- **防護 → 設定備份**：可將網域規則、自訂解析器和排除 App 匯出成 JSON 檔。匯入前會顯示新增與略過的項目數，有衝突時保留現有設定。備份檔可能含私人解析器位址，請妥善保管。
 
 ## 疑難排解
 
-從 v1.7.0 開始，可在 App 或快速設定暫停攔截 5 分鐘。暫停時，VPN 會維持連線。
+如果某個 App 無法連線，可點「暫停攔截 5 分鐘」再試一次。暫停時 VPN 維持連線，仍使用所選的解析器。測試後點「立即恢復攔截」。也可以從 Android 快速設定中的 DNS Shield 圖塊暫停或恢復攔截。
 
-如果開啟防護後某個 App 連不上、公共 Wi-Fi 需要登入、DNS 解析失敗，或重開機後防護沒有恢復，請看[疑難排解指南](troubleshooting.zh-TW.md)。
+網域誤擋、DNS 解析失敗、公共 Wi-Fi 登入和重開機後防護未恢復的處理方式，請看[疑難排解指南](troubleshooting.zh-TW.md)。
 
 ## 防護範圍與限制
 
 - 本機 VPN 只過濾送往虛擬 IPv4／IPv6 DNS 位址的 UDP／TCP 53 查詢。App 直接使用其他 DNS 伺服器、自帶 DoH／DoT 或直接連線到 IP 位址時，可以略過這層過濾。廣告和正常內容若共用同一網域，會一起被放行或封鎖。
-- 目前網路與 VPN 的虛擬 IPv4 位址衝突時，防護會停止或暫時無法啟動。請切換網路後再開啟防護。
+- 偵測到目前網路與防護使用的虛擬 IPv4 或 IPv6 位址衝突時，防護會停止或無法啟動。請切換網路後再開啟防護。
 - 在沒有 464XLAT 的 IPv6-only 網路，解析器須可經 IPv6 連線。需要 DNS64／NAT64 時，DNS64 由解析器提供，NAT64 由網路提供。
 - 若要在重開機後恢復防護，請為 DNS Shield 開啟「永久連線的 VPN」，並保持「封鎖未經 VPN 的連線」關閉。部分手機的電池管理會影響防護恢復。
 
 ## 隱私
 
-DNS Shield 在裝置上執行，沒有帳號、分析服務、廣告 SDK 或開發者後端。DNS 設定、網域規則與 App 排除名單留在裝置上。放行的查詢交給你選擇的 DNS 解析器，資料處理方式依該解析器的政策。DoH 使用 HTTPS。UDP／TCP 備援採未加密傳輸，DNSSEC 驗證取決於選用的解析器。從 v1.7.0 開始，可在進階連線診斷查看最近一次上游回報的 AD 位元與傳輸方式。查詢計數與最近的運作記錄保存在記憶體。詳見[隱私權說明](../PRIVACY.md)。
+DNS Shield 在裝置上執行，沒有帳號、分析服務、廣告 SDK 或開發者後端。除非自行匯出，設定、規則與排除名單都留在裝置上。送往上游的查詢適用所選解析器的資料政策。DNS Shield 不在本機驗證 DNSSEC。展開「連線診斷」的進階資訊，可查看最近一次上游回報的 AD 位元與傳輸方式。查詢計數與最近的運作記錄保存在記憶體。詳見[隱私權說明](../PRIVACY.md)。
 
 ## 開發
 
