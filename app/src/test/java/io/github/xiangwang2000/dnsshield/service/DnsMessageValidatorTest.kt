@@ -12,6 +12,16 @@ import kotlin.test.assertTrue
 
 class DnsMessageValidatorTest {
     @Test
+    fun onlyDetachedUdpPayloadsAreTakenByOwnership() {
+        val wire = DnsTestMessages.query()
+        val snapshot = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(wire)).query
+        val owned = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseOwnedUdpQuery(wire)).query
+        assertTrue(owned.wire === wire)
+        assertFalse(snapshot.wire === wire)
+        assertContentEquals(snapshot.wire, owned.wire)
+    }
+
+    @Test
     fun parsesAaaaAndEdnsQueriesWithoutTreatingMalformedNamesAsDomains() {
         val aResult = DnsMessageValidator.parseQuery(DnsTestMessages.query(name = "Ads.Example", type = 1))
         val aaaaResult = DnsMessageValidator.parseQuery(DnsTestMessages.query(name = "ads.example", type = 28))
@@ -29,6 +39,23 @@ class DnsMessageValidatorTest {
         val binaryLabel = DnsTestMessages.query(name = "binary.example").also { it[13] = 0xFF.toByte() }
         val parsedBinaryLabel = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(binaryLabel)).query
         assertNull(parsedBinaryLabel.question.domainName)
+    }
+
+    @Test
+    fun displayNameFoldsOnlyAsciiLettersAndNeverChangesWireLabels() {
+        for (value in 0..255) {
+            val wire = DnsTestMessages.query("A.B").also { it[15] = value.toByte() }
+            val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(wire)).query
+            val expected = if (value in 0x21..0x7E && value != '.'.code && value != '\\'.code) {
+                "a." + value.toChar().lowercaseChar()
+            } else null
+            assertEquals(expected, query.question.domainName, "byte=$value")
+            assertContentEquals(byteArrayOf(65), query.question.labels.first())
+            assertContentEquals(byteArrayOf(value.toByte()), query.question.labels.last())
+            assertContentEquals(wire, query.wire)
+        }
+        val root = DnsTestMessages.query("a").copyOf(12) + byteArrayOf(0, 0, 1, 0, 1)
+        assertEquals(".", assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(root)).query.question.domainName)
     }
 
     @Test
@@ -449,7 +476,9 @@ class DnsMessageValidatorTest {
         assertTrue(signedValidation.hasSig0)
         assertTrue(DnsMessageValidator.hasSig0Response(signedResponse, query))
         assertFalse(DnsMessageValidator.isCacheableResponse(signedResponse, query))
-        assertNull(DnsMessageValidator.parseCacheRecordMetadata(signedResponse, query))
+        val validated = assertNotNull(DnsMessageValidator.validateResponseForCache(signedResponse, query))
+        assertNull(validated.cacheRecords)
+        assertContentEquals(signedResponse, validated.wire)
         assertContentEquals(
             signedResponse,
             assertNotNull(DnsMessageValidator.truncateResponseForClient(signedResponse, query, signedResponse.size))
@@ -840,6 +869,9 @@ class DnsMessageValidatorTest {
         val duplicateOpt = DnsTestMessages.responseWithOpt(queryBytes, extendedRcode = 0, copies = 2)
 
         assertTrue(DnsMessageValidator.isValidResponse(badVersion, query))
+        assertEquals(16, assertNotNull(DnsMessageValidator.validateResponseForCache(badVersion, query)).responseCode)
+        assertNull(DnsMessageValidator.validateResponseForCache(misplacedOpt, query))
+        assertNull(DnsMessageValidator.validateResponseForCache(duplicateOpt, query))
         assertFalse(DnsMessageValidator.isCacheableResponse(noError, query))
         assertFalse(DnsMessageValidator.isCacheableResponse(badVersion, query))
         assertFalse(DnsMessageValidator.isValidResponse(misplacedOpt, query))
@@ -869,6 +901,7 @@ class DnsMessageValidatorTest {
         val unsolicitedOpt = DnsTestMessages.responseWithOpt(queryBytes, extendedRcode = 0)
 
         assertFalse(DnsMessageValidator.isValidResponse(unsolicitedOpt, query))
+        assertNull(DnsMessageValidator.validateResponseForCache(unsolicitedOpt, query))
     }
 
     @Test

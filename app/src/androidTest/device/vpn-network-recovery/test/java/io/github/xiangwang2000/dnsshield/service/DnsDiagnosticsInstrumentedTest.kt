@@ -49,6 +49,10 @@ class DnsDiagnosticsInstrumentedTest {
                 Intent(context, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             )
+            // A cold Activity launch can outlast the separate card scrolling deadline.
+            withTimeout(15_000) {
+                while (findNode("control_center_list")?.isVisibleToUser != true) delay(100)
+            }
             assertTrue("Diagnostics card was not rendered", waitForDiagnosticsCard())
 
             DnsVpnService.clearLogs()

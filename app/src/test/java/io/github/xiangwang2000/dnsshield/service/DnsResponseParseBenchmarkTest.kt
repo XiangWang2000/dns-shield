@@ -321,7 +321,7 @@ class DnsResponseParseBenchmarkTest {
         private val threadBean: ThreadMXBean = ManagementFactory.getThreadMXBean()
         private val allocationBean = (threadBean as? com.sun.management.ThreadMXBean)?.also { bean ->
             if (bean.isThreadAllocatedMemorySupported && !bean.isThreadAllocatedMemoryEnabled) {
-                runCatching { bean.setThreadAllocatedMemoryEnabled(true) }
+                val _ = runCatching { bean.setThreadAllocatedMemoryEnabled(true) }
             }
         }
 

@@ -32,11 +32,16 @@ verify.ps1 會檢查 PowerShell 腳本語法、Python 工具、production blockl
 
 | 路徑 | 責任 |
 | --- | --- |
-| [MainActivity.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/MainActivity.kt)、[ManagementTabs.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ui/ManagementTabs.kt) 與 ui/theme | Compose 控制中心、設定與狀態呈現。 |
+| [MainActivity.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/MainActivity.kt)、[ManagementTabs.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ui/ManagementTabs.kt)、[DnsServerDialogs.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ui/DnsServerDialogs.kt)、[ExemptAppsTab.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ui/ExemptAppsTab.kt) 與 ui/theme | Compose 控制中心、設定與狀態呈現。 |
 | [viewmodel/DnsVpnViewModel.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/viewmodel/DnsVpnViewModel.kt) | UI state、Room 資料、App 排除名單與 VPN 操作。 |
 | [data/](../app/src/main/java/io/github/xiangwang2000/dnsshield/data) | DNS 設定、網域規則與排除 App 的 Room 資料。 |
 | [blocking/](../app/src/main/java/io/github/xiangwang2000/dnsshield/blocking) | 規則比對、compiled blocklist、Public Suffix 載入及政策組裝。 |
-| [service/DnsVpnService.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnService.kt) | VPN／TUN 生命週期、查詢排程、網路選擇、快取與網域規則。 |
+| [service/DnsVpnService.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnService.kt) | VPN／TUN 生命週期、查詢排程、網路切換、規則更新與回覆前的狀態檢查。 |
+| [VpnNetworkRegistration.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnNetworkRegistration.kt) | 註冊及解除 Android 網路回呼，收集網路資訊並檢查 VPN 位址衝突。 |
+| [VpnDnsPacketHandler.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnDnsPacketHandler.kt) | 解析 IPv4／IPv6 UDP 封包與 TCP DNS 訊息，將查詢交給服務並組裝用戶端回覆。 |
+| [DnsAnswerCache.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsAnswerCache.kt) | DNS 查詢鍵與答案快取的讀取、寫入及清除。服務負責判定答案是否仍可寫入。 |
+| [VpnNotifications.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnNotifications.kt) | 建立 VPN 通知頻道、狀態文字與通知操作。由服務決定何時進入前景與更新通知。 |
+| [VpnDomainPolicyLoader.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnDomainPolicyLoader.kt) | 讀取一致的 Room 規則快照，驗證規則並組裝封鎖政策。由 VPN 服務依序發布。 |
 | [DnsUpstreamResolver.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsUpstreamResolver.kt) | 單筆 DNS 查詢的 DoH、UDP／TCP 備援與系統 DNS 分派。使用服務擷取的解析器與網路狀態。 |
 | [DnsLogRuntime.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsLogRuntime.kt) | DNS 日誌、決策事件和診斷快照的保留與發布。資料隨 App 程序存續，可跨 VPN 服務重啟。 |
 | [DnsVpnServiceTestHooks.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnServiceTestHooks.kt) | 隔離建置的測試設定與觀測入口。D07 的即時規則重載由 D14 裝置測試覆蓋。 |
@@ -48,22 +53,29 @@ DNS Shield 是 DNS 層工具：VPN 只攔截送往本機虛擬 IPv4／IPv6 DNS �
 
 ## 驗證範圍與 CI
 
-verify.ps1 支援 Full、Core、Selected、Isolated。Selected 與 Isolated 必須指定 -Variants；可用 d03、d04、d08、d14、d15。
+[verify.ps1](../verify.ps1) 統一管理檢查項目。只有 Selected 與 Isolated 需要且接受 `-Variants`，可用 d03、d04、d08、d14、d15。從 PowerShell 直接呼叫可傳陣列，透過 `powershell -File` 則使用半形逗號分隔。
 
 | Scope | 執行內容 |
 | --- | --- |
-| Full | 預設範圍；一般驗證加上全部隔離 variants 的 APK 建置。 |
-| Core | 共用 preflight 與一般 Android build、lint、JVM 測試。 |
-| Selected | Core 加上指定 variants 的 APK 建置。 |
-| Isolated | 共用 preflight 加上指定 variants；略過一般 Android build 區塊。 |
+| Tools | 共用前置檢查。掃描 tools/ 內的 PowerShell 腳本語法，執行 Python 工具測試，驗證 active.bin 與 public_suffix.bin。 |
+| Full | 預設範圍。一般驗證加上全部隔離變體的 APK 建置。 |
+| Core | 執行共用前置檢查、Debug 建置、Lint 與 JVM 測試。 |
+| Selected | 執行 Core，再建置指定隔離變體的 APK。 |
+| Isolated | 執行共用前置檢查，只建置指定隔離變體的 APK。 |
+
+只檢查工具與資料時，可以從 Android Studio 的 Gradle verification 群組執行 [verifyTools](../build.gradle.kts)，或直接執行 `./verify.ps1 -Scope Tools`。後者不需要啟動 Gradle。兩種入口都需要 Python 3 和 PowerShell。Windows 使用 Windows PowerShell，其他平台使用 pwsh。開發時可以一起指定 JVM 測試。
 
 ~~~powershell
+.\gradlew.bat verifyTools
+.\gradlew.bat verifyTools :app:testDebugUnitTest
 powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Core
 powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Selected -Variants d04,d14
 powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Isolated -Variants d15
 ~~~
 
-CI 依變更分類分派同一個 verify.ps1，Full 由 Core 與 Isolated partitions 合作完成。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。更動 `DnsVpnServiceTestHooks.kt` 時，也會建置使用該介面的 D08 與 D14。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 另在 API 24 和 API 34 模擬器上執行指定的裝置測試。CI 會執行文件檢查：
+[Android 建置設定](../app/build.gradle.kts) 每次只選擇一個 instrumentation build type。Full 先建置 Debug，再分五次建置各隔離變體。Gradle 的 verifyTools 只呼叫 Tools 範圍，避免在 Gradle 任務內重啟同一專案的 Gradle。完整驗證和正式發版仍使用 verify.ps1。
+
+CI 依[變更分類](../tools/ci.py)分派同一個 verify.ps1，Full 由 Core 與 Isolated 分組完成。兩組都保留共用前置檢查，可獨立執行。一般建置已包含分派測試，只有純文件變更才在 Linux Core 單獨跑分派測試。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。更動 `DnsVpnServiceTestHooks.kt` 時，也會建置使用該介面的 D08 與 D14。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 另在 API 24 和 API 34 模擬器上執行指定的裝置測試。CI 會執行文件檢查：
 
 ~~~powershell
 python tools/ci.py verify-docs
@@ -73,21 +85,23 @@ python tools/ci.py verify-docs
 
 API 24 的清單定義在 `API24_TEST_CLASSES`，涵蓋目前最低支援版本上的 DAO 與資料庫遷移。API 34 的 `DEVICE_TEST_CLASSES` 涵蓋 DAO／migration、使用者網域規則、本機封鎖清單匯入與管理、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取。CI 會核對 Debug 裝置測試清單所列的類別有唯一的宣告。
 
-API 34 也會執行 D15 的未同意啟動案例，以及在專用模擬器預先授權 VPN 後，執行 D14 本機封鎖清單的熱更新案例。D04、D14 和 D15 其他需要人工同意 VPN 或切換實體網路的案例，可用 [tools/](../tools) 下的裝置腳本手動執行。
+API 34 也會執行 D15 的未同意啟動案例，以及在專用模擬器預先授權 VPN 後，執行 D14 本機封鎖清單的熱更新案例。
 
-[Release Logcat 檢查](../tools/verify-release-logcat.sh) 會在 API 34 專用模擬器安裝以臨時金鑰簽署的縮減版 Release APK。測試確認本機 DoH 上游接到連線、DNS 查詢回傳 `SERVFAIL`，並檢查 App UID 的 Logcat 是否留下測試網域、解析器主機名或端點路徑。僅變更文件時，CI 會略過裝置測試。
+手動執行 D04 的 `VpnLifecycleInstrumentedTest` 請用 [test-vpn-network-recovery.ps1](../tools/test-vpn-network-recovery.ps1)。D14 的隧道測試請用 [test-vpn-tunnel.ps1](../tools/test-vpn-tunnel.ps1)。兩者共用 [VPN 測試套件管理](../tools/vpn-device.ps1)，安裝前會先比對 App 和測試 APK 的識別碼及變體。D04 會重新安裝隔離套件以重設 VPN 授權，D14 使用覆蓋安裝保留既有授權。腳本和測試輔助檔依用途命名，建置變體、測試套件 ID 及歷史量測紀錄保留原編號。
+
+[Release Logcat 檢查](../tools/verify-release-logcat.sh) 會在 API 34 專用模擬器安裝以臨時金鑰簽署的縮減版 Release APK。測試確認本機 DoH 上游接到連線、DNS 查詢回傳 `SERVFAIL`，並檢查 App UID 的 Logcat 是否留下測試網域、解析器主機名、端點路徑或未安裝的排除 App 套件名稱。僅變更文件時，CI 會略過裝置測試。
 
 裝置測試類別以驗證的行為命名，使用 `InstrumentedTest` 結尾，裝置基準測試使用 `InstrumentedBenchmarkTest` 結尾。
 
 共用裝置測試位於 `app/src/androidTest/java/`。隔離測試集中在 `app/src/androidTest/device/`，依用途分為 `ipv6-pass-through`、`vpn-network-recovery`、`upstream-dns`、`vpn-tunnel` 和 `vpn-lifecycle`。各目錄的 `test/` 存放測試程式及資產。有額外 manifest 或輔助程式的變體會放在 `app/`。CI 依這些目錄選擇對應的隔離建置。`vpn-tunnel` 使用 `d14DeviceTest` 建置變體。
 
-`VpnTunnelRegressionInstrumentedTest` 涵蓋網域規則及本機清單即時重載、暫停到期後恢復封鎖且維持同一條 VPN 隧道、查詢過載及停止時清空待處理查詢、失敗後還原測試設定，以及 VPN 啟動後發生 IPv4 衝突時停止防護。IPv4 案例在隔離測試包模擬位址重疊，使用模擬器實際的預設底層網路資訊判定。其中實際經過 TUN 的案例需要系統 VPN 同意。連接多台裝置時，請在兩個指令都加上 `-Serial` 指定裝置。
+`VpnTunnelRegressionInstrumentedTest` 涵蓋網域規則及本機清單即時重載、暫停到期後恢復封鎖且維持同一條 VPN 隧道、查詢過載及停止時清空待處理查詢、停止後收到延遲的規則重載命令時正常結束服務、失敗後還原測試設定，以及 VPN 啟動後發生 IPv4 衝突時停止防護。IPv4 案例在隔離測試包模擬位址重疊，使用模擬器實際的預設底層網路資訊判定。其中實際經過 TUN 的案例需要系統 VPN 同意。連接多台裝置時，請在兩個指令都加上 `-Serial` 指定裝置。
 
 過載案例會逐筆確認前 24 筆都抵達假上游並保留為待處理，再送第 25 筆，確認收到 `SERVFAIL` 且沒有轉送。停用防護後，測試也會確認待處理查詢歸零。
 
 ~~~powershell
-.\tools\d14-device-test.ps1 -Action Install
-.\tools\d14-device-test.ps1 -Action Run -RegressionTests
+.\tools\test-vpn-tunnel.ps1 -Action Install
+.\tools\test-vpn-tunnel.ps1 -Action Run -RegressionTests
 ~~~
 
 ### 虛擬 DNS 位址與 IPv6 驗證限制
@@ -147,4 +161,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/release.ps1 -BaselineA
 
 `BaselineApk` 必須指向可信任的既有正式 APK，建議使用目前最新公開版本。腳本會先驗證基準 APK 簽章與中繼資料，再執行 Full verify.ps1、建置 Release APK，並要求新版的 applicationId 相同、versionCode 較高且簽章憑證相同。相容性檢查前會清除上次產生的 SHA-256 sidecar。寫入新版 sidecar 前，還會透過 [APK 資產檢查](../tools/verify_release_apk_assets.py) 對照 APK 內的 `active.bin` 與 `public_suffix.bin` 和各自的 production manifest。CI 另用短期測試金鑰建置並驗證 Release APK，該金鑰只用於建置檢查，不能用來發布或升級正式安裝。
 
-根目錄的 `.codex-remote-attachments/` 是本機附件暫存目錄，已加入 `.gitignore`，其中檔案不應放入版本控制。
+根目錄的 `.codex-attachments/`、`.codex-remote-attachments/` 和 `state.md` 存放本機附件與工作進度，已加入 `.gitignore`。

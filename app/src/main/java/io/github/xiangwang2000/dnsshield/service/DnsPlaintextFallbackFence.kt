@@ -132,7 +132,7 @@ internal class DnsPlaintextFallbackFence {
         for ((socket, socketRevision) in snapshot) {
             if (!isDeniedAtOrAfter(policy.state.get(), strictRevision)) return
             if (policy.activeTcpSockets.remove(socket, socketRevision)) {
-                runCatching { socket.close() }
+                val _ = runCatching { socket.close() }
             }
         }
     }
@@ -154,13 +154,13 @@ internal class DnsPlaintextFallbackFence {
                 !currentPolicyAllowsPlaintext()
             ) {
                 permit.policy.activeTcpSockets.remove(socket, permit.revision)
-                runCatching { socket.close() }
+                val _ = runCatching { socket.close() }
                 return false
             }
             return true
         } catch (failure: Throwable) {
             permit.policy.activeTcpSockets.remove(socket, permit.revision)
-            runCatching { socket.close() }
+            val _ = runCatching { socket.close() }
             throw failure
         } finally {
             releaseSendPermit(permit)

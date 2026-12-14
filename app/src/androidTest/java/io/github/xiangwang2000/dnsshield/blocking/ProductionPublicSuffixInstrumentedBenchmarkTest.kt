@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.max
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -177,15 +178,15 @@ class ProductionPublicSuffixInstrumentedBenchmarkTest {
     ) {
         fun toJson(): String = """
             {
-              "model": ${model.jsonString()},
-              "android_release": ${androidRelease.jsonString()},
+              "model": ${JSONObject.quote(model)},
+              "android_release": ${JSONObject.quote(androidRelease)},
               "api_level": $apiLevel,
-              "abi": ${abi.jsonString()},
+              "abi": ${JSONObject.quote(abi)},
               "artifact_bytes": $artifactBytes,
               "exact_rules": $exactRules,
               "wildcard_rules": $wildcardRules,
               "exception_rules": $exceptionRules,
-              "source_sha256": ${sourceSha256.jsonString()},
+              "source_sha256": ${JSONObject.quote(sourceSha256)},
               "first_load_nanos": $firstLoadNanos,
               "warm_load_iterations": $warmLoadIterations,
               "warm_load_median_nanos": $warmLoadMedianNanos,
@@ -229,24 +230,4 @@ private inline fun measureNanoTime(block: () -> Unit): Long {
     val started = System.nanoTime()
     block()
     return System.nanoTime() - started
-}
-
-private fun String.jsonString(): String = buildString(length + 2) {
-    append('"')
-    for (character in this@jsonString) {
-        when (character) {
-            '\\' -> append("\\\\")
-            '"' -> append("\\\"")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> if (character.code < 0x20) {
-                append("\\u")
-                append(character.code.toString(16).padStart(4, '0'))
-            } else {
-                append(character)
-            }
-        }
-    }
-    append('"')
 }

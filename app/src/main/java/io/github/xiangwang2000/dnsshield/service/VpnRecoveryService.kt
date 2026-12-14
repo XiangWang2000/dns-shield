@@ -29,22 +29,22 @@ class VpnRecoveryService : Service() {
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
-        DnsVpnService.createVpnNotificationChannel(this)
+        createVpnNotificationChannel(this)
         val currentNotification = if (intent != null) {
             getSystemService(NotificationManager::class.java).activeNotifications
-                .firstOrNull { it.id == DnsVpnService.NOTIFICATION_ID }?.notification
+                .firstOrNull { it.id == VPN_NOTIFICATION_ID }?.notification
         } else null
         val notification = currentNotification
-            ?: DnsVpnService.createVpnNotification(this, getString(R.string.vpn_notification_starting))
+            ?: createVpnNotification(this, getString(R.string.vpn_notification_starting))
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(
-                    DnsVpnService.NOTIFICATION_ID,
+                    VPN_NOTIFICATION_ID,
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED
                 )
             } else {
-                startForeground(DnsVpnService.NOTIFICATION_ID, notification)
+                startForeground(VPN_NOTIFICATION_ID, notification)
             }
         } catch (exception: SecurityException) {
             // Authorization can disappear between prepare() and promotion.

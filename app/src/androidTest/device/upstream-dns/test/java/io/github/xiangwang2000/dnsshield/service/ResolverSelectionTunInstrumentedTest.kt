@@ -3,8 +3,6 @@ package io.github.xiangwang2000.dnsshield.service
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -127,12 +125,7 @@ class ResolverSelectionTunInstrumentedTest {
             DnsVpnService.setUiForeground(true)
             DnsVpnService.clearLogs()
             startVpn(context)
-            awaitActiveVpnNetwork(context)
-            withTimeout(SERVICE_TIMEOUT_MILLIS) {
-                DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { it.startsWith(context.getString(R.string.vpn_network_online, "")) }
-                }
-            }
+            awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
             withTimeout(SERVICE_TIMEOUT_MILLIS) {
                 DnsVpnService.activeDnsFlow.first { it == resolverLabel(requireNotNull(resolverB)) }
             }
@@ -248,7 +241,7 @@ class ResolverSelectionTunInstrumentedTest {
                     barrierResult?.await()
                     ResolverCommandRuntime.coordinator.awaitPriorCommands()
                 }
-            }
+            }.onFailure { android.util.Log.w("D08", "Could not drain resolver commands during cleanup") }
             activeMonitor?.cancelAndJoin()
             DnsVpnService.setUiForeground(false)
             try {
@@ -300,17 +293,6 @@ class ResolverSelectionTunInstrumentedTest {
         )
         withTimeout(SERVICE_TIMEOUT_MILLIS) {
             DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.STOPPED }
-        }
-    }
-
-    private suspend fun awaitActiveVpnNetwork(context: Context) {
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        withTimeout(SERVICE_TIMEOUT_MILLIS) {
-            while (connectivity.activeNetwork?.let(connectivity::getNetworkCapabilities)
-                    ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true
-            ) {
-                kotlinx.coroutines.delay(100)
-            }
         }
     }
 

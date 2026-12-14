@@ -14,15 +14,20 @@ class CompositeDomainMatcher(
 ) : DomainMatcher {
     private val blockers = blockers.toList()
 
-    override fun shouldBlock(domain: String): Boolean {
+    override fun shouldBlock(domain: String): Boolean = decisionFor(domain).blocked
+
+    override fun decisionFor(domain: String): DomainPolicyDecision {
         val normalized = normalizeDomain(domain)
-        if (!isUsableDomain(normalized)) return false
-        when (userRules.decisionFor(normalized)) {
-            DomainRuleAction.ALLOW -> return false
-            DomainRuleAction.BLOCK -> return true
-            null -> Unit
+        if (!isUsableDomain(normalized)) return DomainPolicyDecision.DEFAULT_ALLOW
+        return when (userRules.decisionFor(normalized)) {
+            DomainRuleAction.ALLOW -> DomainPolicyDecision.USER_ALLOW
+            DomainRuleAction.BLOCK -> DomainPolicyDecision.USER_BLOCK
+            null -> if (blockers.any { it.shouldBlock(normalized) }) {
+                DomainPolicyDecision.LIST_BLOCK
+            } else {
+                DomainPolicyDecision.DEFAULT_ALLOW
+            }
         }
-        return blockers.any { it.shouldBlock(normalized) }
     }
 }
 

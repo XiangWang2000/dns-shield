@@ -50,14 +50,19 @@ jobs:
         run: python tools/ci.py classify --event "$env:GITHUB_EVENT_PATH" --output "$env:GITHUB_OUTPUT"
         shell: pwsh
 
-      - name: Verify CI routing and documentation
+      # Non-docs builds already run the full Python suite in verify.ps1.
+      - name: Verify CI routing for documentation-only changes
+        if: matrix.partition == 'core' && steps.scope.outputs.docs_only == 'true'
         run: |
           python -m unittest discover tools/tests -p "test_ci*.py"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover tools/tests -p test_verify_scope.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tools/ci.py verify-docs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: pwsh
+
+      - name: Verify documentation
+        if: matrix.partition == 'core'
+        run: python tools/ci.py verify-docs
         shell: pwsh
 
       - name: Check out native submodules
@@ -105,17 +110,12 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected')
         env:
           VERIFY_PARTITION: ${{ matrix.partition }}
-          VERIFY_SCOPE: ${{ steps.scope.outputs.scope }}
           VERIFY_VARIANTS: ${{ steps.scope.outputs.variants }}
         run: |
           $verification = @{ Scope = 'Core'; ReuseGradleDaemon = $true }
           if ($env:VERIFY_PARTITION -eq 'isolated') {
             $verification.Scope = 'Isolated'
-            $verification.Variants = if ($env:VERIFY_SCOPE -eq 'Full') {
-              @('d03', 'd04', 'd08', 'd14', 'd15')
-            } else {
-              $env:VERIFY_VARIANTS -split ','
-            }
+            $verification.Variants = $env:VERIFY_VARIANTS
           }
           & .\verify.ps1 @verification
         shell: pwsh

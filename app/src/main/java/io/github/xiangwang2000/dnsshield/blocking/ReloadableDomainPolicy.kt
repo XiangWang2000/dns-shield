@@ -18,6 +18,9 @@ class ReloadableDomainPolicy(
     override fun shouldBlock(domain: String): Boolean =
         currentAssembly.get().matcher.shouldBlock(domain)
 
+    override fun decisionFor(domain: String): DomainPolicyDecision =
+        currentAssembly.get().matcher.decisionFor(domain)
+
     fun snapshot(): DomainPolicyAssembly = currentAssembly.get()
 
     /**

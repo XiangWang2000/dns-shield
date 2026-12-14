@@ -170,6 +170,102 @@ class CompiledPublicSuffixListTest {
         }
     }
 
+    @Test
+    fun indexedSuffixLookupsMatchTheReferenceAcrossEveryFixtureRule() {
+        val resolver = readSharedFixture()
+        val exactRules = listOf("blogspot.com", "ck", "co.uk", "com", "github.io", "io", "jp", "org", "uk")
+        val wildcardRules = listOf("ck", "kawasaki.jp")
+        val exceptionRules = listOf("city.kawasaki.jp", "www.ck")
+        val endings = exactRules + listOf(
+            "tenant.github.io", "site.blogspot.com", "a.b.ck", "foo.ck",
+            "city.kawasaki.jp", "www.ck", "example.unknown"
+        )
+        val prefixes = listOf("", "a.", "a.b.", "_sip._tcp.", "x._sip._tcp.")
+
+        val inputs = endings.flatMap { ending -> prefixes.map { it + ending } } +
+            listOf(
+                "", "unknown", ".example.com", "example.com.", "a..example.com",
+                "-bad.example.com", "bad-.example.com", "bad domain.example",
+                "公司.cn", "A.B.CO.UK", " ADS.EXAMPLE.COM ", "a_b.co.uk",
+                "\u212A.com", "a/b.example.com", "a!b.example.com"
+            )
+
+        for (input in inputs) {
+            assertEquals(
+                referenceRegistrableDomain(input, exactRules, wildcardRules, exceptionRules),
+                resolver.registrableDomain(input),
+                input
+            )
+        }
+    }
+
+    @Test
+    fun suffixIndexChecksFullNamesWhenBucketsCollide() {
+        // These unequal suffixes have identical reverse hashes.
+        assertEquals("pa.test".reversed().hashCode(), "2c.test".reversed().hashCode())
+        val resolver = CompiledPublicSuffixList.fromByteBuffer(
+            ByteBuffer.wrap(encodeExactRules(listOf("bar.net", "foo.com", "pa.test")))
+        )
+        assertEquals("x.pa.test", resolver.registrableDomain("x.pa.test"))
+        assertEquals("2c.test", resolver.registrableDomain("x.2c.test"))
+
+        assertEquals("x.bar.net", resolver.registrableDomain("x.bar.net"))
+        assertEquals("x.foo.com", resolver.registrableDomain("x.foo.com"))
+        assertEquals("foo.net", resolver.registrableDomain("x.foo.net"))
+    }
+
+    private fun referenceRegistrableDomain(
+        domain: String,
+        exactRules: List<String>,
+        wildcardRules: List<String>,
+        exceptionRules: List<String>
+    ): String? {
+        val normalized = domain.lowercase().trim()
+        val usable = normalized.isNotEmpty() &&
+            normalized != "unknown" &&
+            !normalized.startsWith('.') &&
+            !normalized.endsWith('.') &&
+            ".." !in normalized &&
+            normalized.all { it.code in 0x21..0x7E } &&
+            normalized.none { it == '/' || it == '*' || it == '!' } &&
+            normalized.split('.').all { it.isNotEmpty() && !it.startsWith('-') && !it.endsWith('-') }
+        if (!usable) return null
+
+        val labels = normalized.split('.')
+        if (labels.size < 2) return null
+        var prevailingRuleLabels = 1
+        var exceptionRuleLabels = 0
+        for (index in labels.indices) {
+            val suffix = labels.subList(index, labels.size).joinToString(".")
+            val suffixLabelCount = labels.size - index
+            if (suffix in exceptionRules) exceptionRuleLabels = maxOf(exceptionRuleLabels, suffixLabelCount)
+            if (suffix in exactRules) prevailingRuleLabels = maxOf(prevailingRuleLabels, suffixLabelCount)
+            if (index > 0 && suffix in wildcardRules) {
+                prevailingRuleLabels = maxOf(prevailingRuleLabels, suffixLabelCount + 1)
+            }
+        }
+        val publicSuffixLabels = if (exceptionRuleLabels > 0) exceptionRuleLabels - 1 else prevailingRuleLabels
+        if (labels.size <= publicSuffixLabels) return null
+        return labels.takeLast(publicSuffixLabels + 1).joinToString(".")
+    }
+
+    private fun encodeExactRules(rules: List<String>): ByteArray {
+        val encodedRules = rules.sorted().map { it.toByteArray(StandardCharsets.UTF_8) }
+        val payloadSize = encodedRules.sumOf { Short.SIZE_BYTES + it.size }
+        val artifact = ByteBuffer.allocate(60 + payloadSize).order(ByteOrder.LITTLE_ENDIAN)
+        artifact.put("DNSHPS01".toByteArray(StandardCharsets.US_ASCII))
+            .putInt(1)
+            .putInt(1)
+            .putInt(encodedRules.size)
+            .putInt(0)
+            .putInt(0)
+            .put(ByteArray(32))
+        for (rule in encodedRules) {
+            artifact.putShort(rule.size.toShort()).put(rule)
+        }
+        return artifact.array()
+    }
+
     private fun readSharedFixture(): CompiledPublicSuffixList =
         CompiledPublicSuffixList.fromByteBuffer(ByteBuffer.wrap(decodeSharedFixture()))
 

@@ -161,6 +161,7 @@ internal class AndroidUpdateInstaller(context: Context) {
             route?.let(InstallStatusRegistry::unregister)
             if (sessionId >= 0 && !terminalStatusReceived) {
                 runCatching { installer.abandonSession(sessionId) }
+                    .onFailure { Log.w("AppUpdate", "Could not abandon the installation session") }
             }
         }
     }
@@ -232,6 +233,7 @@ internal class AndroidUpdateStatusReceiver : BroadcastReceiver() {
         }
         if (!InstallStatusRegistry.dispatch(nonce, intent.action.orEmpty(), sessionId, status, userActionIntent)) {
             runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
+                .onFailure { Log.w("AppUpdate", "Could not abandon the installation session") }
         }
     }
 

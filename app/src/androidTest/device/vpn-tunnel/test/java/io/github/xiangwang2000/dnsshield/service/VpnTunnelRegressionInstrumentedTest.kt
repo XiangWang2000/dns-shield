@@ -1,10 +1,12 @@
 package io.github.xiangwang2000.dnsshield.service
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -54,8 +56,21 @@ class VpnTunnelRegressionInstrumentedTest {
         var ruleInserted = false
         var testFailure: Throwable? = null
 
+        suspend fun awaitRuleEvent(decision: DnsDecision, afterCount: Long = 0): Long {
+            val events = withTimeout(5_000) {
+                DnsVpnService.liveDecisionEventsFlow.first { snapshot ->
+                    snapshot.any { it.domain == domain && it.recordCount > afterCount && it.decision == decision }
+                }
+            }
+            val event = events.single { it.domain == domain }
+            assertEquals(DnsDecisionReason.USER_RULE, event.reason)
+            return event.recordCount
+        }
+
+        val wasForeground = DnsLogRuntime.isUiForeground
         try {
             fixture.install()
+            DnsVpnService.setUiForeground(true)
 
             ruleInserted = true
             dao.replaceUserDomainRule(
@@ -72,6 +87,7 @@ class VpnTunnelRegressionInstrumentedTest {
             assertEquals(3, d14ResponseCode(d14AwaitRcode(domain, 3)))
             assertEquals("A blocked query must not reach the fake upstream.", 0, upstream.count(domain))
 
+            val blockedCount = awaitRuleEvent(DnsDecision.BLOCK)
             dao.replaceUserDomainRule(
                 UserDomainRuleEntity(domain = domain, action = "ALLOW", includeSubdomains = false)
             )
@@ -79,7 +95,9 @@ class VpnTunnelRegressionInstrumentedTest {
             d14AssertDnsAnswer(d14AwaitRcode(domain, 0))
             assertTrue("The allowed query must reach the fake upstream.", upstream.waitForCount(domain, 1, 2_000L))
 
+            val allowedCount = awaitRuleEvent(DnsDecision.ALLOW, blockedCount)
             d14AssertDnsAnswer(d14AwaitRcode(domain, 0))
+            val cachedCount = awaitRuleEvent(DnsDecision.ALLOW, allowedCount)
             assertEquals("A repeated allowed query must use its cache entry.", 1, upstream.count(domain))
 
             dao.replaceUserDomainRule(
@@ -92,14 +110,60 @@ class VpnTunnelRegressionInstrumentedTest {
                 1,
                 upstream.count(domain)
             )
+            awaitRuleEvent(DnsDecision.BLOCK, cachedCount)
             assertNull("Fake upstream thread failed.", upstream.failure)
         } catch (failure: Throwable) {
             testFailure = failure
             throw failure
         } finally {
+            DnsVpnService.setUiForeground(wasForeground)
             fixture.cleanup(serviceStartRequested, testFailure) {
                 if (ruleInserted) dao.deleteUserDomainRule(domain, false)
             }
+        }
+    }
+
+    @Test
+    @Suppress("DEPRECATION") // Android still reports the caller's own started services.
+    fun latePolicyReloadAfterStopDoesNotLeaveServiceStarted() = runBlocking {
+        val context = isolatedD14Context()
+        ensureD14VpnConsent(context)
+        assertEquals(VpnLifecycleState.STOPPED, DnsVpnService.lifecycleStateFlow.value)
+        val fixture = D14FakeUpstreamFixture(context)
+        var testFailure: Throwable? = null
+        var startRequested = false
+        try {
+            fixture.install()
+            startRequested = true
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
+            )
+            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+            val manager = context.getSystemService(ActivityManager::class.java)
+            fun serviceStarted() = manager.getRunningServices(Int.MAX_VALUE).any {
+                it.service == ComponentName(context, DnsVpnService::class.java) && it.started
+            }
+            assertTrue("The running VPN must be a started service.", serviceStarted())
+            // Submit both requests before the main thread can handle STOP.
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                context.startService(Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
+                context.startService(reloadIntent(context))
+            }
+            d14WaitForLifecycle(VpnLifecycleState.STOPPED, 10_000L)
+            assertTrue(
+                "A late reload left the stopped VPN service started.",
+                withTimeoutOrNull(5_000L) {
+                    while (serviceStarted()) delay(50L)
+                    true
+                } == true
+            )
+            startRequested = false
+        } catch (failure: Throwable) {
+            testFailure = failure
+            throw failure
+        } finally {
+            fixture.cleanup(startRequested, testFailure) {}
         }
     }
 
@@ -369,6 +433,15 @@ class VpnTunnelRegressionInstrumentedTest {
             }
             assertTrue("The fake upstream must observe the drain marker.", upstream.waitForCount(markerDomain, 1, 2_000L))
             assertEquals("The rejected overflow must not reach upstream.", 0, upstream.count(overflowDomain))
+
+            // A stopped reader must leave the next session able to read from its own TUN.
+            serviceStartRequested = true
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
+            )
+            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+            d14AssertDnsAnswer(d14AwaitRcode("d14-restart-$runId.example.invalid", 0))
         } catch (failure: Throwable) {
             testFailure = failure
             throw failure
@@ -433,7 +506,18 @@ class VpnTunnelRegressionInstrumentedTest {
         val context = isolatedD14Context()
         ensureD14VpnConsent(context)
         val manager = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
-        val physicalDefault = checkNotNull(manager.activeNetwork)
+        // The previous fixture may have stopped before Android switches the app default off its VPN.
+        fun physicalDefaultNetwork() = manager.activeNetwork?.takeIf {
+            manager.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true
+        }
+        val physicalDefault = checkNotNull(withTimeoutOrNull(5_000L) {
+            var network = physicalDefaultNetwork()
+            while (network == null) {
+                delay(50)
+                network = physicalDefaultNetwork()
+            }
+            network
+        }) { "Expected a non-VPN default network before starting the overlap test." }
         val fixture = D14FakeUpstreamFixture(context)
         val hooks = DnsVpnService.testHooks
         val previousObservation = hooks.d14UnderlyingNetworkSnapshot.get()
@@ -447,7 +531,7 @@ class VpnTunnelRegressionInstrumentedTest {
                 Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
             )
             d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
-            val observed = withTimeout(10_000) {
+            val observed = checkNotNull(withTimeoutOrNull(10_000) {
                 var snapshot = hooks.d14UnderlyingNetworkSnapshot.get()
                 while (snapshot == null || snapshot === previousObservation ||
                     (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -457,6 +541,9 @@ class VpnTunnelRegressionInstrumentedTest {
                     snapshot = hooks.d14UnderlyingNetworkSnapshot.get()
                 }
                 snapshot
+            }) {
+                "Expected fresh physical network ${physicalDefault.networkHandle}, " +
+                    "selected ${hooks.d14UnderlyingNetworkSnapshot.get()?.selectedNetworkId}."
             }
 
             hooks.reportD14Ipv4Overlap(physicalDefault.networkHandle)

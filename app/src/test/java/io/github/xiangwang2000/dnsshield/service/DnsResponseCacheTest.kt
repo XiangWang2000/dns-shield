@@ -17,6 +17,47 @@ import kotlin.test.assertTrue
 
 class DnsResponseCacheTest {
     @Test
+    fun validatedRepliesSeparateMalformedPacketsFromUncacheableAnswers() {
+        val wire = DnsTestMessages.query()
+        val query = parsedQuery(wire)
+        val good = positiveResponse(wire, ttl = 60)
+        val entry = assertNotNull(DnsResponseCacheEntry.create(
+            assertNotNull(DnsMessageValidator.validateResponseForCache(good, query))
+        ) { 0L })
+        val original = good.copyOf()
+        good.fill(0)
+        assertContentEquals(original, entry.responseAtCurrentTime())
+
+        for (bad in listOf(original + byteArrayOf(0), original.copyOf(original.size - 1),
+            original.clone().also { it[0]++ }, original.clone().also { it[13] = 'z'.code.toByte() })) {
+            assertNull(DnsMessageValidator.validateResponseForCache(bad, query))
+        }
+        for (flags in listOf(0x8182, 0x8185, 0x8380)) {
+            val reply = DnsTestMessages.responseWithRecords(wire, flags = flags)
+            val validated = assertNotNull(DnsMessageValidator.validateResponseForCache(reply, query))
+            assertContentEquals(reply, validated.wire)
+            assertNull(DnsResponseCacheEntry.create(validated) { 0L })
+        }
+    }
+
+    @Test
+    fun cacheHitsStampEachClientIdWithoutChangingStoredBytesOrTtlOrigin() {
+        val wire = DnsTestMessages.query(transactionId = 0x1234)
+        var now = 100L
+        val entry = assertNotNull(DnsResponseCacheEntry.create(positiveResponse(wire, 60), parsedQuery(wire)) { now })
+        now += 1_000
+        val first = assertNotNull(entry.responseAtCurrentTime(0xFE01))
+        assertEquals(0xFE01, transactionId(first))
+        assertEquals(59L, onlyRecord(first).ttl)
+        first.fill(0)
+        now += 1_000
+        val second = assertNotNull(entry.responseAtCurrentTime(0x00FF))
+        assertEquals(0x00FF, transactionId(second))
+        assertEquals(58L, onlyRecord(second).ttl)
+        assertEquals(0x1234, transactionId(assertNotNull(entry.responseAtCurrentTime())))
+    }
+
+    @Test
     fun weightsEntriesByResponseAndTtlMetadataWithASmallEntryFloor() {
         val queryBytes = DnsTestMessages.query(type = 16)
         val query = parsedQuery(queryBytes)

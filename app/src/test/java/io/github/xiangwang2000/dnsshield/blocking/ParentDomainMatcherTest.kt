@@ -1,11 +1,32 @@
 package io.github.xiangwang2000.dnsshield.blocking
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.charset.StandardCharsets
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ParentDomainMatcherTest {
+    private fun compiledBlocklist(vararg domains: String): CompiledBlocklist {
+        val hashes = domains.map(::fnv1a64)
+            .sortedWith(Comparator(java.lang.Long::compareUnsigned))
+        val magic = "DNSHBL01".toByteArray(StandardCharsets.US_ASCII)
+        return CompiledBlocklist.fromByteBuffer(
+            ByteBuffer.allocate(24 + hashes.size * Long.SIZE_BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN)
+                .apply {
+                    put(magic)
+                    putInt(1)
+                    putInt(1)
+                    putLong(hashes.size.toLong())
+                    hashes.forEach(::putLong)
+                    flip()
+                }
+        )
+    }
+
     @Test
     fun exactMatchShortCircuitsWithoutResolvingBoundary() {
         var resolverCalls = 0
@@ -19,6 +40,26 @@ class ParentDomainMatcherTest {
 
         assertTrue(matcher.shouldBlock(" ADS.EXAMPLE.COM "))
         assertEquals(0, resolverCalls)
+    }
+
+    @Test
+    fun compiledMatcherChecksParentRangesOnlyThroughTheRegistrableBoundary() {
+        val publicSuffixOnly = CompiledBlocklistMatcher(compiledBlocklist("co.uk"))
+        val parentMatcher = ParentDomainMatcher(
+            exactMatcher = publicSuffixOnly,
+            registrableDomainResolver = RegistrableDomainResolver { "example.co.uk" }
+        )
+
+        assertFalse(parentMatcher.shouldBlock("ads.example.co.uk"))
+
+        val registrableDomain = CompiledBlocklistMatcher(compiledBlocklist("example.co.uk"))
+        val nestedMatcher = ParentDomainMatcher(
+            exactMatcher = registrableDomain,
+            registrableDomainResolver = RegistrableDomainResolver { "example.co.uk" }
+        )
+        assertTrue(nestedMatcher.shouldBlock("ads.api.example.co.uk"))
+        assertTrue(nestedMatcher.shouldBlock("ADS.API.EXAMPLE.CO.UK"))
+        assertTrue(nestedMatcher.shouldBlock(" ads.api.example.co.uk "))
     }
 
     @Test

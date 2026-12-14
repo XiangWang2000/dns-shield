@@ -150,7 +150,7 @@ class CiRoutingTest(unittest.TestCase):
         suites = {
             "ipv6-pass-through/test/java/Ipv6VpnPassThroughInstrumentedTest.kt": "d03",
             "vpn-network-recovery/test/java/WifiAndAirplaneRecoveryInstrumentedTest.kt": "d04",
-            "upstream-dns/test/assets/d08-test-server.p12": "d08",
+            "upstream-dns/test/assets/upstream-test-server.p12": "d08",
             "vpn-tunnel/test/java/VpnTunnelRegressionInstrumentedTest.kt": "d14",
             "vpn-lifecycle/app/AndroidManifest.xml": "d15",
         }
@@ -337,12 +337,13 @@ class CiRoutingTest(unittest.TestCase):
             git("commit", "-qam", "docs")
             head = git("rev-parse", "HEAD")
             event = {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}
-            self.assertTrue(ci.classify(event, root))
-            self.assertTrue(ci.classify({"before": base, "after": head}, root))
-            self.assertFalse(ci.classify({"before": head, "after": head}, root))
-            self.assertFalse(ci.classify({"before": "0" * 40, "after": head}, root))
-            self.assertFalse(ci.classify({"before": "f" * 40, "after": head}, root))
-            self.assertFalse(ci.classify({}))
+            docs = ("Docs", [])
+            full = ("Full", ["d03", "d04", "d08", "d14", "d15"])
+            self.assertEqual(ci.classify(event, root), docs)
+            self.assertEqual(ci.classify({"before": base, "after": head}, root), docs)
+            for before in (head, "0" * 40, "f" * 40):
+                self.assertEqual(ci.classify({"before": before, "after": head}, root), full)
+            self.assertEqual(ci.classify({}), full)
             (root / "source.kt").write_text("source\n")
             git("add", ".")
             git("commit", "-qm", "source")
@@ -350,12 +351,10 @@ class CiRoutingTest(unittest.TestCase):
             (root / "docs").mkdir()
             git("mv", "source.kt", "docs/source.md")
             git("commit", "-qm", "rename")
-            self.assertFalse(ci.classify({"before": source, "after": git("rev-parse", "HEAD")}, root))
-            self.assertEqual(ci.select_scope(ci.changed_paths(
-                {"before": source, "after": git("rev-parse", "HEAD")}, root)), ("Full", []))
+            self.assertEqual(ci.classify({"before": source, "after": git("rev-parse", "HEAD")}, root), full)
             # Net documentation-only changes are safe even if an intermediate commit had source.
             event["pull_request"]["head"]["sha"] = git("rev-parse", "HEAD")
-            self.assertTrue(ci.classify(event, root))
+            self.assertEqual(ci.classify(event, root), docs)
             (root / "retained.kt").write_text("source\n")
             git("add", ".")
             git("commit", "-qm", "retained source")
@@ -363,7 +362,7 @@ class CiRoutingTest(unittest.TestCase):
             git("commit", "-qam", "last docs")
             # The PR includes source even when its most recent commit is documentation.
             event["pull_request"]["head"]["sha"] = git("rev-parse", "HEAD")
-            self.assertFalse(ci.classify(event, root))
+            self.assertEqual(ci.classify(event, root), full)
 
 
     def test_docs_validation_rejects_missing_and_empty_links(self):

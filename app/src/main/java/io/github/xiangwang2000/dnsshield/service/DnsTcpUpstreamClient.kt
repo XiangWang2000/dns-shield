@@ -43,7 +43,9 @@ internal object DnsTcpUpstreamClient {
         )
 
         return suspendCancellableCoroutine { continuation ->
-            continuation.invokeOnCancellation { runCatching { socket.close() } }
+            continuation.invokeOnCancellation {
+                val _ = runCatching { socket.close() }
+            }
             ioDispatcher.dispatch(continuation.context, Runnable {
                 if (!continuation.isActive) return@Runnable
                 val result = runCatching {

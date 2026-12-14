@@ -16,17 +16,23 @@ import java.security.Signature
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 
 class DnsUpstreamResolverTest {
     @Test
@@ -105,6 +111,62 @@ class DnsUpstreamResolverTest {
         assertEquals(DnsTransport.UNAVAILABLE, run.outcome.transport)
         assertEquals(2, run.protectedTcpSockets.size)
         assertNotSame(run.protectedTcpSockets[0], run.protectedTcpSockets[1])
+    }
+
+    @Test
+    fun dohClientConstructionExceptionCountsOnceAndCancellationDoesNotCount() = runBlocking {
+        var clientConstructionAttempts = 0
+        val (resolver, state) = newDohResolver { _, _ ->
+            clientConstructionAttempts++
+            if (clientConstructionAttempts == 2) {
+                throw CancellationException("cancel the DoH lookup")
+            }
+            throw IllegalStateException("DoH client construction failed")
+        }
+
+        assertEquals(DnsTransport.UNAVAILABLE, resolveDohAttempt(resolver, state).transport)
+        assertEquals(1, clientConstructionAttempts)
+        assertFailsWith<CancellationException> { resolveDohAttempt(resolver, state) }
+        assertEquals(2, clientConstructionAttempts)
+        assertEquals(DnsTransport.UNAVAILABLE, resolveDohAttempt(resolver, state).transport)
+        assertEquals(3, clientConstructionAttempts)
+        assertEquals(DnsTransport.UNAVAILABLE, resolveDohAttempt(resolver, state).transport)
+        assertEquals(4, clientConstructionAttempts)
+
+        assertEquals(DnsTransport.UNAVAILABLE, resolveDohAttempt(resolver, state).transport)
+        assertEquals(4, clientConstructionAttempts)
+    }
+
+    @Test
+    fun nullDohResponsesCountOncePerLookup() = runBlocking {
+        var dohRequests = 0
+        var clientLookups = 0
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                dohRequests++
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(503)
+                    .message("Unavailable")
+                    .body(ByteArray(0).toResponseBody())
+                    .build()
+            }
+            .build()
+        val (resolver, state) = newDohResolver { _, _ ->
+            clientLookups++
+            client
+        }
+
+        repeat(3) { index ->
+            assertEquals(DnsTransport.UNAVAILABLE, resolveDohAttempt(resolver, state).transport)
+            assertEquals(index + 1, dohRequests)
+            assertEquals(index + 1, clientLookups)
+        }
+
+        assertEquals(DnsTransport.UNAVAILABLE, resolveDohAttempt(resolver, state).transport)
+        assertEquals(3, dohRequests)
+        assertEquals(3, clientLookups)
     }
 
     private data class ResolverRun(
@@ -288,6 +350,59 @@ class DnsUpstreamResolverTest {
             isCurrentDnsState = { it === state }
         )
         return resolver to state
+    }
+
+    private fun newDohResolver(
+        getDohClient: (List<DnsDohEndpoint>, DnsDohEndpoint) -> OkHttpClient
+    ): Pair<DnsUpstreamResolver, DnsStateSnapshot> {
+        val endpoint = DnsDohEndpoint(
+            url = "https://dns.example/dns-query",
+            hostname = "dns.example",
+            bootstrapAddresses = listOf("192.0.2.1"),
+            isCustom = true
+        )
+        val state = DnsStateSnapshot(
+            server = DnsServer(
+                id = TEST_RESOLVER_ID,
+                name = "DoH test resolver",
+                primaryIp = "192.0.2.1",
+                secondaryIp = null,
+                allowPlaintextFallback = false,
+                resolverMode = DnsResolverMode.CONFIGURED
+            ),
+            dohEndpoints = listOf(endpoint),
+            udpEndpoints = emptyList(),
+            udpPrimaryBackoff = UdpPrimaryBackoff(),
+            resolverGeneration = 1,
+            underlyingNetworkGeneration = 1L,
+            systemDnsNetwork = null,
+            policyAssembly = DomainPolicyAssembly(
+                matcher = DomainMatcher { false },
+                compiledBlocklistStatus = CompiledBlocklistStatus.NotConfigured
+            )
+        )
+        val resolver = DnsUpstreamResolver(
+            plaintextFallbackFence = DnsPlaintextFallbackFence(),
+            protectUdpSocket = { true },
+            protectTcpSocket = { true },
+            getDohClient = getDohClient,
+            isCurrentDnsState = { it === state }
+        )
+        resolver.resetBackoff(state.resolverGeneration, state.underlyingNetworkGeneration)
+        return resolver to state
+    }
+
+    private suspend fun resolveDohAttempt(
+        resolver: DnsUpstreamResolver,
+        state: DnsStateSnapshot
+    ): DnsResolutionOutcome {
+        val receivedAtNanos = System.nanoTime()
+        return resolver.resolve(
+            query = assertIsValidUdpQuery(DnsTestMessages.query(name = QUERY_NAME)),
+            dnsState = state,
+            deadline = DnsRequestDeadline.fromReceivedAt(receivedAtNanos, timeoutMillis = 2_000L),
+            request = DnsDiagnosticMetrics().begin(receivedAtNanos)
+        )
     }
 
     private fun signedTransactionResponse(queryWire: ByteArray, keyPair: KeyPair): ByteArray {

@@ -3,7 +3,6 @@ package io.github.xiangwang2000.dnsshield.service
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.security.SecureRandom
-import java.util.Locale
 
 internal data class DnsQuestion(
     internal val labels: List<ByteArray>,
@@ -62,6 +61,14 @@ internal data class DnsCacheRecordMetadata(
     val rrsigTypeCovered: Int?
 )
 
+/** Validated client-ID wire. A signed response can be forwarded but cannot be cached. */
+internal class ValidatedDnsResponse(
+    val wire: ByteArray,
+    val questionType: Int,
+    val responseCode: Int,
+    val cacheRecords: List<DnsCacheRecordMetadata>?
+)
+
 @JvmInline
 internal value class DnsResponseValidation private constructor(private val encoded: Int) {
     val isValid: Boolean
@@ -95,7 +102,13 @@ internal object DnsMessageValidator {
     fun parseQuery(
         message: ByteArray,
         maxMessageBytes: Int = MAX_UDP_QUERY_BYTES
-    ): DnsQueryParseResult {
+    ): DnsQueryParseResult = parseQuery(message, maxMessageBytes, copyWire = true)
+
+    /** Takes ownership of the detached UDP payload, never the reusable TUN read buffer. */
+    internal fun parseOwnedUdpQuery(payload: ByteArray): DnsQueryParseResult =
+        parseQuery(payload, MAX_UDP_QUERY_BYTES, copyWire = false)
+
+    private fun parseQuery(message: ByteArray, maxMessageBytes: Int, copyWire: Boolean): DnsQueryParseResult {
         if (message.size < HEADER_BYTES) return DnsQueryParseResult.Rejected(RejectionReason.TOO_SHORT)
         if (message.size > maxMessageBytes) return DnsQueryParseResult.Rejected(RejectionReason.TOO_LARGE)
 
@@ -127,7 +140,7 @@ internal object DnsMessageValidator {
 
         return DnsQueryParseResult.Valid(
             ParsedDnsQuery(
-                wire = message.copyOf(),
+                wire = if (copyWire) message.copyOf() else message,
                 question = parsedQuestion.question,
                 questionEndOffset = parsedQuestion.nextOffset,
                 opcode = opcode,
@@ -165,7 +178,7 @@ internal object DnsMessageValidator {
         response: ByteArray,
         query: ParsedDnsQuery,
         expectedTransactionId: Int = query.transactionId,
-        onOptRecord: (ParsedRecord, Int, Int, Int) -> Unit
+        onRecord: (ParsedRecord, Int, Int, Int) -> Unit
     ): DnsResponseValidation {
         if (response.size < HEADER_BYTES || response.size > MAX_DNS_RESPONSE_BYTES) return DnsResponseValidation.Invalid
         if (readUnsignedShort(response, 0) != expectedTransactionId) return DnsResponseValidation.Invalid
@@ -194,8 +207,8 @@ internal object DnsMessageValidator {
             if (record.type == 41) {
                 hasOptRecord = true
                 extendedRcode = ((record.ttlSeconds ushr 24) and 0xFFL).toInt()
-                onOptRecord(record, recordOffset, section, index)
             }
+            onRecord(record, recordOffset, section, index)
             if (section == 2 && index == additionalCount - 1 && record.type == 24 &&
                 record.rdataLength >= 2 && readUnsignedShort(response, record.rdataOffset) == 0
             ) {
@@ -203,7 +216,7 @@ internal object DnsMessageValidator {
             }
         } ?: return DnsResponseValidation.Invalid
         if (endOffset != response.size) return DnsResponseValidation.Invalid
-        if (hasOptRecord && !containsOptRecord(query.wire)) return DnsResponseValidation.Invalid
+        if (hasOptRecord && query.udpPayloadSizeOffset == null) return DnsResponseValidation.Invalid
 
         return DnsResponseValidation.valid((extendedRcode shl 4) or (flags and 0x000F), hasSig0)
     }
@@ -310,49 +323,29 @@ internal object DnsMessageValidator {
         return DnsResponseCacheEntry.create(response, query) { 0L } != null
     }
 
-    internal fun parseCacheRecordMetadata(
-        response: ByteArray,
-        query: ParsedDnsQuery
-    ): List<DnsCacheRecordMetadata>? {
-        if (query.hasSig0) return null
-        val validation = validateResponse(response, query)
-        if (!validation.isValid || validation.hasSig0) return null
-        val parsedQuestion = parseQuestion(response, HEADER_BYTES) ?: return null
-        val sectionCounts = intArrayOf(
-            readUnsignedShort(response, 6),
-            readUnsignedShort(response, 8),
-            readUnsignedShort(response, 10)
-        )
-        val sections = DnsRecordSection.values()
+    /** Validate the entire reply before exposing any metadata collected along the way. */
+    internal fun validateResponseForCache(response: ByteArray, query: ParsedDnsQuery): ValidatedDnsResponse? {
         val records = ArrayList<DnsCacheRecordMetadata>()
-        var offset = parsedQuestion.nextOffset
-
-        sectionCounts.forEachIndexed { sectionIndex, count ->
-            repeat(count) {
-                val record = parseRecord(response, offset) ?: return null
-                val soaMinimum = if (record.type == 6) {
-                    parseSoaMinimum(response, record.rdataOffset, record.rdataOffset + record.rdataLength)
-                        ?: return null
-                } else {
-                    null
-                }
-                if (record.type == 46 && record.rdataLength < 2) return null
-                records += DnsCacheRecordMetadata(
-                    type = record.type,
-                    section = sections[sectionIndex],
-                    ttlOffset = record.ttlOffset,
-                    ttlSeconds = record.ttlSeconds,
-                    soaMinimumSeconds = soaMinimum,
-                    rrsigTypeCovered = if (record.type == 46) {
-                        readUnsignedShort(response, record.rdataOffset)
-                    } else {
-                        null
-                    }
-                )
-                offset = record.nextOffset
-            }
+        val validation = validateResponseWithRecords(response, query) { record, _, section, _ ->
+            // OPT contributes to the validated RCODE but its flags are not an expiring TTL.
+            if (record.type == 41) return@validateResponseWithRecords
+            // parseRecord already checked SOA layout and the RRSIG header.
+            records += DnsCacheRecordMetadata(
+                type = record.type,
+                section = DnsRecordSection.entries[section],
+                ttlOffset = record.ttlOffset,
+                ttlSeconds = record.ttlSeconds,
+                soaMinimumSeconds = if (record.type == 6) readUnsignedInt(response, record.nextOffset - 4) else null,
+                rrsigTypeCovered = if (record.type == 46) readUnsignedShort(response, record.rdataOffset) else null
+            )
         }
-        return records.takeIf { offset == response.size }
+        if (!validation.isValid) return null
+        return ValidatedDnsResponse(
+            wire = response,
+            questionType = query.question.type,
+            responseCode = validation.responseCode,
+            cacheRecords = records.takeUnless { query.hasSig0 || validation.hasSig0 }
+        )
     }
 
     fun prepareUpstreamQuery(query: ParsedDnsQuery): ByteArray = query.wire.copyOf().also { wire ->
@@ -431,7 +424,7 @@ internal object DnsMessageValidator {
         var optAdditionalIndex = -1
         var hasUnsupportedVersion = false
         val validation = validateResponseWithRecords(response, retryQuery) { record, offset, section, index ->
-            if (section == 2) {
+            if (record.type == 41 && section == 2) {
                 optRecordOffset = offset
                 optAdditionalIndex = index
                 hasUnsupportedVersion = ((record.ttlSeconds ushr 16) and 0xFFL) != 0L
@@ -551,7 +544,9 @@ internal object DnsMessageValidator {
         return response
     }
 
-    private data class ParsedName(val nextOffset: Int, val isRoot: Boolean)
+    private data class ParsedName(val nextOffset: Int, val expandedLength: Int) {
+        val isRoot: Boolean get() = expandedLength == 1
+    }
     private data class ParsedQuestion(val question: DnsQuestion, val nextOffset: Int)
     private data class ParsedRecord(
         val type: Int,
@@ -575,12 +570,11 @@ internal object DnsMessageValidator {
         val type = readUnsignedShort(message, name.nextOffset)
         val clazz = readUnsignedShort(message, name.nextOffset + 2)
         return ParsedQuestion(
-            question = DnsQuestion(labels, type, clazz, if (includeDomainName) toDomainName(labels) else null),
+            question = DnsQuestion(labels, type, clazz, if (includeDomainName) toDomainName(labels, name) else null),
             nextOffset = name.nextOffset + 4
         )
     }
 
-    // Record validation only needs the end offset and whether the expanded name is root.
     private fun parseName(
         message: ByteArray,
         offset: Int,
@@ -600,7 +594,7 @@ internal object DnsMessageValidator {
             when {
                 length == 0 -> {
                     if (nextOffset < 0) nextOffset = position + 1
-                    return ParsedName(nextOffset, isRoot = expandedLength == 1)
+                    return ParsedName(nextOffset, expandedLength)
                 }
                 length and 0xC0 == 0xC0 -> {
                     if (position + 1 >= message.size) return null
@@ -637,7 +631,12 @@ internal object DnsMessageValidator {
         if (recordCount > message.size / 11) return null
 
         var optSeen = false
-        intArrayOf(answerCount, authorityCount, additionalCount).forEachIndexed { section, count ->
+        for (section in 0..2) {
+            val count = when (section) {
+                0 -> answerCount
+                1 -> authorityCount
+                else -> additionalCount
+            }
             repeat(count) { index ->
                 val record = parseRecord(message, offset) ?: return null
                 if (record.type == 41) {
@@ -649,25 +648,6 @@ internal object DnsMessageValidator {
             }
         }
         return offset
-    }
-
-    private fun containsOptRecord(message: ByteArray): Boolean {
-        val question = parseQuestion(message, HEADER_BYTES) ?: return false
-        val counts = intArrayOf(
-            readUnsignedShort(message, 6),
-            readUnsignedShort(message, 8),
-            readUnsignedShort(message, 10)
-        )
-        var offset = question.nextOffset
-
-        counts.forEach { count ->
-            repeat(count) {
-                val record = parseRecord(message, offset) ?: return false
-                if (record.type == 41) return true
-                offset = record.nextOffset
-            }
-        }
-        return false
     }
 
     private fun parseRecord(message: ByteArray, offset: Int): ParsedRecord? {
@@ -692,16 +672,6 @@ internal object DnsMessageValidator {
             rdataLength = dataLength,
             nextOffset = dataEnd
         )
-    }
-
-    private fun parseSoaMinimum(message: ByteArray, dataStart: Int, dataEnd: Int): Long? {
-        val primaryServer = parseName(message, dataStart) ?: return null
-        if (primaryServer.nextOffset > dataEnd) return null
-        val responsibleMailbox = parseName(message, primaryServer.nextOffset) ?: return null
-        if (responsibleMailbox.nextOffset > dataEnd - 20 || dataEnd - responsibleMailbox.nextOffset != 20) {
-            return null
-        }
-        return readUnsignedInt(message, dataEnd - 4)
     }
 
     private fun isValidRecordData(
@@ -838,17 +808,20 @@ internal object DnsMessageValidator {
             ((message[offset + 2].toLong() and 0xFF) shl 8) or
             (message[offset + 3].toLong() and 0xFF)
 
-    private fun toDomainName(labels: List<ByteArray>): String? {
-        if (labels.isEmpty()) return "."
-        val decoded = ArrayList<String>(labels.size)
-        for (label in labels) {
-            if (label.isEmpty() || label.any { byte ->
-                    val value = byte.toInt() and 0xFF
-                    value < 0x21 || value > 0x7E || value == '.'.code || value == '\\'.code
-                }) return null
-            decoded += String(label, Charsets.US_ASCII)
+    private fun toDomainName(labels: List<ByteArray>, name: ParsedName): String? {
+        if (name.isRoot) return "."
+        // Dots replace label lengths except the first. The final root byte is omitted.
+        val text = CharArray(name.expandedLength - 2)
+        var offset = 0
+        for (index in labels.indices) {
+            if (index > 0) text[offset++] = '.'
+            for (byte in labels[index]) {
+                val value = byte.toInt() and 0xFF
+                if (value !in 0x21..0x7E || value == '.'.code || value == '\\'.code) return null
+                text[offset++] = lowerAscii(value).toChar()
+            }
         }
-        return decoded.joinToString(".").lowercase(Locale.ROOT)
+        return text.concatToString()
     }
 }
 

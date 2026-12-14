@@ -10,54 +10,52 @@ import kotlin.math.max
  * Deterministic Public Suffix resolver backed by the compact artifact produced by
  * `tools/build_public_suffix.py`.
  *
- * The artifact contains rules from both ICANN and PRIVATE sections. This component is pure Kotlin
- * and is not installed into runtime policy until a production source and performance measurements
- * are reviewed separately.
+ * The artifact contains both ICANN and PRIVATE rules. Its validated strings are indexed once
+ * per resolver and reused across policy reloads.
  */
 class CompiledPublicSuffixList private constructor(
-    private val exactRules: Array<String>,
-    private val wildcardSuffixes: Array<String>,
-    private val exceptionRules: Array<String>,
+    exactRules: Array<String>,
+    wildcardSuffixes: Array<String>,
+    exceptionRules: Array<String>,
     sourceSha256: ByteArray
 ) : RegistrableDomainResolver {
     val exactRuleCount: Int = exactRules.size
     val wildcardRuleCount: Int = wildcardSuffixes.size
     val exceptionRuleCount: Int = exceptionRules.size
+    private val ruleIndex = PublicSuffixRuleIndex(exactRules, wildcardSuffixes, exceptionRules)
     val sourceSha256Hex: String = sourceSha256.toHexString()
 
     override fun registrableDomain(domain: String): String? {
         val normalized = domain.lowercase().trim()
-        if (!isUsableDomain(normalized)) return null
+        // The default rule is "*". Scanning right to left visits more specific rules last.
+        var suffixStart = normalized.lastIndexOf('.') + 1
+        if (suffixStart == 0) return null
+        var exceptionStart = -1
+        var hash = 0
+        for (i in normalized.lastIndex downTo 0) {
+            val c = normalized[i]
+            if (c.code !in 0x21..0x7E || c == '/' || c == '*' || c == '!') return null
+            if (c == '.' && (i == 0 || i == normalized.lastIndex || normalized[i - 1] == '.')) return null
+            if (c == '-' && (i == 0 || i == normalized.lastIndex ||
+                    normalized[i - 1] == '.' || normalized[i + 1] == '.')
+            ) return null
 
-        val labels = normalized.split('.')
-        if (labels.size < 2) return null
-
-        var prevailingRuleLabels = 1 // Public Suffix default rule: "*".
-        var exceptionRuleLabels = 0
-
-        for (index in labels.indices) {
-            val suffix = labels.subList(index, labels.size).joinToString(".")
-            val suffixLabelCount = labels.size - index
-
-            if (exceptionRules.containsSorted(suffix)) {
-                exceptionRuleLabels = max(exceptionRuleLabels, suffixLabelCount)
+            // Keep validating the prefix even after the suffix exceeds every stored rule.
+            if (normalized.length - i > ruleIndex.maxRuleLength) continue
+            hash = 31 * hash + c.code
+            if (i > 0 && normalized[i - 1] != '.') continue
+            val types = ruleIndex.findTypes(normalized, i, hash)
+            if (types and PublicSuffixRuleIndex.EXACT != 0) suffixStart = i
+            if (types and PublicSuffixRuleIndex.WILDCARD != 0 && i > 0) {
+                suffixStart = normalized.lastIndexOf('.', i - 2) + 1
             }
-            if (exactRules.containsSorted(suffix)) {
-                prevailingRuleLabels = max(prevailingRuleLabels, suffixLabelCount)
-            }
-            if (index > 0 && wildcardSuffixes.containsSorted(suffix)) {
-                prevailingRuleLabels = max(prevailingRuleLabels, suffixLabelCount + 1)
-            }
+            if (types and PublicSuffixRuleIndex.EXCEPTION != 0) exceptionStart = i
         }
 
-        val publicSuffixLabels = if (exceptionRuleLabels > 0) {
-            exceptionRuleLabels - 1
-        } else {
-            prevailingRuleLabels
-        }
-        if (labels.size <= publicSuffixLabels) return null
-
-        return labels.takeLast(publicSuffixLabels + 1).joinToString(".")
+        // An exception itself is registrable. A public suffix without a preceding label is not.
+        if (exceptionStart >= 0) return normalized.substring(exceptionStart)
+        if (suffixStart == 0) return null
+        return normalized.substring(normalized.lastIndexOf('.', suffixStart - 2) + 1)
     }
 
     companion object {
@@ -192,8 +190,77 @@ class CompiledPublicSuffixList private constructor(
     }
 }
 
-private fun Array<String>.containsSorted(value: String): Boolean =
-    binarySearch(value) >= 0
+/** Linear probing at <= 50% occupancy. A bucket match always requires a full text comparison. */
+private class PublicSuffixRuleIndex(
+    exactRules: Array<String>,
+    wildcardSuffixes: Array<String>,
+    exceptionRules: Array<String>
+) {
+    private val keys: Array<String?>
+    private val ruleTypes: ByteArray
+    private val mask: Int
+    val maxRuleLength: Int
+
+    init {
+        val ruleCount = exactRules.size + wildcardSuffixes.size + exceptionRules.size
+        var capacity = 2
+        val requiredCapacity = ruleCount.toLong() * 2
+        while (capacity.toLong() < requiredCapacity) {
+            require(capacity <= Int.MAX_VALUE / 2) { "Too many Public Suffix rules" }
+            capacity = capacity shl 1
+        }
+
+        keys = arrayOfNulls(capacity)
+        ruleTypes = ByteArray(capacity)
+        mask = capacity - 1
+
+        var longestRule = 0
+        fun insert(rules: Array<String>, type: Int) {
+            for (rule in rules) {
+                longestRule = max(longestRule, rule.length)
+                var slot = bucket(reverseHash(rule))
+                while (keys[slot] != null && keys[slot] != rule) {
+                    slot = (slot + 1) and mask
+                }
+                keys[slot] = rule
+                ruleTypes[slot] = (ruleTypes[slot].toInt() or type).toByte()
+            }
+        }
+
+        insert(exactRules, EXACT)
+        insert(wildcardSuffixes, WILDCARD)
+        insert(exceptionRules, EXCEPTION)
+        maxRuleLength = longestRule
+    }
+
+    fun findTypes(domain: String, start: Int, hash: Int): Int {
+        var slot = bucket(hash)
+        while (true) {
+            val key = keys[slot] ?: return 0
+            if (key.length == domain.length - start && domain.endsWith(key)) {
+                return ruleTypes[slot].toInt()
+            }
+            slot = (slot + 1) and mask
+        }
+    }
+
+    private fun bucket(hash: Int): Int =
+        (hash xor (hash ushr 16)) and mask
+
+    private fun reverseHash(value: String): Int {
+        var hash = 0
+        for (index in value.lastIndex downTo 0) {
+            hash = 31 * hash + value[index].code
+        }
+        return hash
+    }
+
+    companion object {
+        const val EXACT = 1
+        const val WILDCARD = 2
+        const val EXCEPTION = 4
+    }
+}
 
 private fun ByteArray.toHexString(): String {
     val digits = "0123456789abcdef"

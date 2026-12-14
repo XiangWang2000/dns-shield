@@ -32,7 +32,7 @@ internal class DnsDecisionEventBuffer(
         reason: DnsDecisionReason,
         decision: DnsDecision = DnsDecision.BLOCK
     ) = synchronized(lock) {
-        val normalizedDomain = DomainNameNormalizer.normalize(domain) ?: return@synchronized
+        val normalizedDomain = DomainNameNormalizer.normalizeQuery(domain) ?: return@synchronized
         val occurredAtMillis = currentTimeMillis()
         val previous = events[normalizedDomain]
         val event = previous?.copy(
@@ -50,7 +50,7 @@ internal class DnsDecisionEventBuffer(
         events[normalizedDomain] = event
         if (events.size > capacity) {
             val oldest = events.entries.iterator()
-            oldest.next()
+            val _ = oldest.next()
             oldest.remove()
         }
         dirty = true

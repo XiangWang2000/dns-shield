@@ -4,11 +4,13 @@ import android.app.UiAutomation
 import android.app.Application
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -91,7 +93,7 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
             }
             withTimeout(10_000) {
                 val onlinePrefix = context.getString(R.string.vpn_network_online, "")
-                while (DnsVpnService.liveLogsFlow.value.none { it.startsWith(onlinePrefix) }) {
+                while (DnsVpnService.liveLogsFlow.value.none { it.logMessage().startsWith(onlinePrefix) }) {
                     delay(50)
                 }
             }
@@ -112,13 +114,11 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
             }
             assertNetworkUi(requireNotNull(viewModel), unavailableConnectivity)
             automation.executeShellCommand("svc wifi enable").close()
-            withTimeout(40_000) {
-                while (!wifi.hasMatchingNetwork()) delay(250)
-            }
+            awaitValidatedWifi()
             withTimeout(20_000) {
                 val recoveredPattern = recoveryMessagePattern()
                 DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { recoveredPattern.matches(it) }
+                    lines.any { recoveredPattern.matches(it.logMessage()) }
                 }
             }
             assertNetworkUi(requireNotNull(viewModel), UnderlyingNetworkConnectivity.ONLINE)
@@ -199,7 +199,7 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
             // Android may report UNKNOWN before a selected underlay is observable.
             assertFalse(DnsVpnService.underlyingNetworkConnectivityFlow.value == UnderlyingNetworkConnectivity.ONLINE)
             automation.executeShellCommand("svc wifi enable").close()
-            withTimeout(40_000) { while (!wifi.hasMatchingNetwork()) delay(250) }
+            awaitValidatedWifi()
             assertNetworkUi(requireNotNull(viewModel), UnderlyingNetworkConnectivity.ONLINE)
             assertRecoveredDns(0xD090, null)
         } finally {
@@ -245,7 +245,7 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
             }
             withTimeout(10_000) {
                 DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { it.startsWith(context.getString(R.string.vpn_network_online, "")) }
+                    lines.any { it.logMessage().startsWith(context.getString(R.string.vpn_network_online, "")) }
                 }
             }
 
@@ -363,11 +363,16 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
 
     private suspend fun awaitValidatedWifi() {
         withTimeout(40_000) {
-            while (!wifi.hasMatchingNetwork()) delay(250)
+            // Validation can precede IPv6 provisioning. A link change correctly fences in-flight DNS.
+            while (!wifi.hasStableLink()) delay(100)
         }
     }
 
-    private fun isUnavailableNetworkStatus(message: String): Boolean {
+    // DnsLogRuntime prefixes each in-app log line with a bracketed timestamp.
+    private fun String.logMessage(): String = substringAfter("] ")
+
+    private fun isUnavailableNetworkStatus(line: String): Boolean {
+        val message = line.logMessage()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         return message.startsWith(context.getString(R.string.vpn_network_offline, "", "")) ||
             message.startsWith(context.getString(R.string.vpn_network_confirming, "", ""))
@@ -400,13 +405,13 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
 
     private fun recoveryLogCount(lines: List<String>): Int {
         val pattern = recoveryMessagePattern()
-        return lines.count { pattern.matches(it) }
+        return lines.count { pattern.matches(it.logMessage()) }
     }
 
     private fun latestRecoveryGeneration(lines: List<String>): Long? {
         val pattern = recoveryMessagePattern()
         return lines.mapNotNull { line ->
-            val localizedDigits = pattern.matchEntire(line)?.groupValues?.getOrNull(1) ?: return@mapNotNull null
+            val localizedDigits = pattern.matchEntire(line.logMessage())?.groupValues?.getOrNull(1) ?: return@mapNotNull null
             val digits = localizedDigits.map { Character.digit(it, 10) }
             if (digits.any { it < 0 }) null else digits.joinToString("").toLongOrNull()
         }.maxOrNull()
@@ -455,9 +460,15 @@ private class NetworkPresenceObserver(
     request: NetworkRequest
 ) {
     private val matchingNetworks = ConcurrentHashMap.newKeySet<Network>()
+    @Volatile private var lastLinkChange = 0L
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            lastLinkChange = SystemClock.elapsedRealtime()
             matchingNetworks.add(network)
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            lastLinkChange = SystemClock.elapsedRealtime()
         }
 
         override fun onLost(network: Network) {
@@ -470,6 +481,9 @@ private class NetworkPresenceObserver(
     }
 
     fun hasMatchingNetwork(): Boolean = matchingNetworks.isNotEmpty()
+
+    fun hasStableLink(): Boolean =
+        hasMatchingNetwork() && SystemClock.elapsedRealtime() - lastLinkChange >= 1_000
 
     // Registration delivers the initially matching networks asynchronously.
     suspend fun awaitInitialMatchingNetwork(): Boolean = withTimeoutOrNull(5_000) {

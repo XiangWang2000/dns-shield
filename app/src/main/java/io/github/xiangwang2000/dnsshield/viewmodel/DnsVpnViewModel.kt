@@ -20,6 +20,7 @@ import io.github.xiangwang2000.dnsshield.blocking.UserDomainRuleValidator
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.DnsBackupRepository
 import io.github.xiangwang2000.dnsshield.data.BypassedApp
+import io.github.xiangwang2000.dnsshield.data.DnsResolverIndex
 import io.github.xiangwang2000.dnsshield.data.DnsResolverMode
 import io.github.xiangwang2000.dnsshield.data.DnsServer
 import io.github.xiangwang2000.dnsshield.service.DnsDiagnosticsSnapshot
@@ -907,21 +908,14 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
             }
 
             val currentServers = dnsDao.getDnsServersList()
-            if (currentServers.any { it.name.equals(trimmedName, ignoreCase = true) }) {
+            val resolverIndex = DnsResolverIndex(currentServers)
+            if (resolverIndex.hasName(trimmedName)) {
                 return@withContext application.getString(R.string.resolver_duplicate_name, trimmedName)
             }
-            fun canonicalOrOriginalIp(value: String?): String? {
-                val normalized = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
-                return IpAddressLiteral.parse(normalized)?.normalized ?: normalized
-            }
-            if (currentServers.any {
-                    canonicalOrOriginalIp(it.primaryIp) == trimmedPrimary &&
-                        canonicalOrOriginalIp(it.secondaryIp) == trimmedSec
-                }
-            ) {
+            if (resolverIndex.hasAddress(trimmedPrimary, trimmedSec)) {
                 return@withContext application.getString(R.string.resolver_duplicate_addresses)
             }
-            if (currentServers.any { canonicalOrOriginalIp(it.primaryIp) == trimmedPrimary }) {
+            if (resolverIndex.hasPrimary(trimmedPrimary)) {
                 return@withContext application.getString(R.string.resolver_duplicate_primary_ip, trimmedPrimary)
             }
 

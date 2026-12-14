@@ -289,6 +289,20 @@ class DashboardUsabilityInstrumentedTest {
     }
 
     @Test
+    fun serviceQueryIsVisibleWithoutAnInvalidExactAllowAction() {
+        val state = mutableStateOf(DnsShieldUiState(
+            blockedEvents = listOf(
+                DnsDecisionEvent(9, "_sip._tcp.example.com", DnsDecision.BLOCK, DnsDecisionReason.USER_RULE, 1_000L)
+            )
+        ))
+        render(state = state)
+        click("tab_logs")
+        scrollVisible("decision_event_summary_9", "blocked_events")
+        assertTrue(textIn(requireNode("domain_log_text_9")).contains("_sip._tcp.example.com"))
+        assertNull(findNode("allow_blocked_9"))
+    }
+
+    @Test
     fun loggedDomainActionsHonorParentAllowAndMoreSpecificBlock() {
         val state = mutableStateOf(DnsShieldUiState(
             blockedEvents = listOf(
@@ -302,6 +316,7 @@ class DashboardUsabilityInstrumentedTest {
         ))
         render(state = state)
         click("tab_logs")
+        scrollVisible("allow_blocked_7", "blocked_events")
         assertTrue(requireNode("allow_blocked_7").isEnabled)
         scrollVisible("allowed_rule_8", "blocked_events")
         assertNotNull(requireNode("allowed_rule_8"))
