@@ -98,6 +98,8 @@ data class VpnStatusAndDnsState(
     val isRunning: Boolean get() = lifecycleState.isRunning
 }
 
+private enum class AppLoadStatus { IDLE, LOADING, FAILED }
+
 data class AppListState(
     val searchQuery: String,
     val filteredApps: List<AppInfo>,
@@ -276,9 +278,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
     private val _searchQuery = MutableStateFlow("")
     val searchQuery = _searchQuery.asStateFlow()
 
-    private val _isLoadingApps = MutableStateFlow(false)
-    val isLoadingApps = _isLoadingApps.asStateFlow()
-    private val _appLoadError = MutableStateFlow<String?>(null)
+    private val _appLoadStatus = MutableStateFlow(AppLoadStatus.IDLE)
 
     // Raw list of installed apps
     private val _installedApps = MutableStateFlow<List<AppInfo>>(emptyList())
@@ -345,10 +345,14 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
     private val appListStateFlow: Flow<AppListState> = combine(
         _searchQuery,
         filteredApps,
-        _isLoadingApps,
-        _appLoadError
-    ) { query, apps, loading, error ->
-        AppListState(query, apps, loading, error)
+        _appLoadStatus
+    ) { query, apps, status ->
+        val error = if (status == AppLoadStatus.FAILED) {
+            application.getString(R.string.excluded_apps_load_error)
+        } else {
+            null
+        }
+        AppListState(query, apps, status == AppLoadStatus.LOADING, error)
     }
 
     private val domainRulesAndEventsStateFlow: Flow<DomainRulesAndEventsState> = combine(
@@ -423,13 +427,11 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
             activeDnsServer = null,
             appSearchQuery = _searchQuery.value,
             filteredApps = emptyList(),
-            isLoadingApps = _isLoadingApps.value,
             vpnSettingsModified = vpnSettingsModified.value,
             infoCardVisible = _infoCardVisible.value,
             rulePolicyStatus = _rulePolicyStatus.value,
             resolverNotice = _resolverNotice.value,
             networkConnectivity = _networkConnectivity.value,
-            appLoadError = _appLoadError.value,
             alwaysOnVpnEnabled = _alwaysOnVpnEnabled.value,
             alwaysOnVpnReminderAcknowledged = _alwaysOnVpnReminderAcknowledged.value,
             blockingPauseUntilElapsedRealtimeMillis = DnsVpnService.blockingPauseUntilElapsedRealtimeFlow.value,
@@ -607,16 +609,14 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         _searchQuery.value = query
     }
 
-    fun refreshInstalledAppsIfNeeded() {
-        if (_isLoadingApps.value) return
-        refreshInstalledApps()
-    }
+    fun refreshInstalledAppsIfNeeded() = refreshInstalledApps()
 
     fun refreshInstalledApps() {
-        if (!_isLoadingApps.compareAndSet(false, true)) return
-        _appLoadError.value = null
+        val current = _appLoadStatus.value
+        if (current == AppLoadStatus.LOADING || !_appLoadStatus.compareAndSet(current, AppLoadStatus.LOADING)) return
 
         viewModelScope.launch {
+            var result = AppLoadStatus.IDLE
             try {
                 _installedApps.value = installedAppsLoader()
                 _appInventoryRevision.value += 1
@@ -624,9 +624,9 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
                 throw exception
             } catch (exception: Exception) {
                 Log.e("DnsVpnViewModel", "Failed to load installed apps", exception)
-                _appLoadError.value = application.getString(R.string.excluded_apps_load_error)
+                result = AppLoadStatus.FAILED
             } finally {
-                _isLoadingApps.value = false
+                _appLoadStatus.value = result
             }
         }
     }
