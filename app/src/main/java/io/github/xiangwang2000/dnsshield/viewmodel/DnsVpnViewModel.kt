@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.blocking.DomainNameNormalizer
 import io.github.xiangwang2000.dnsshield.blocking.DomainRuleAction
@@ -20,6 +21,7 @@ import io.github.xiangwang2000.dnsshield.blocking.UserDomainRuleValidator
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.DnsBackupRepository
 import io.github.xiangwang2000.dnsshield.data.BypassedApp
+import io.github.xiangwang2000.dnsshield.data.DnsResolverIndex
 import io.github.xiangwang2000.dnsshield.data.DnsResolverMode
 import io.github.xiangwang2000.dnsshield.data.DnsServer
 import io.github.xiangwang2000.dnsshield.service.DnsDiagnosticsSnapshot
@@ -96,6 +98,8 @@ data class VpnStatusAndDnsState(
 ) {
     val isRunning: Boolean get() = lifecycleState.isRunning
 }
+
+private enum class AppLoadStatus { IDLE, LOADING, FAILED }
 
 data class AppListState(
     val searchQuery: String,
@@ -275,9 +279,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
     private val _searchQuery = MutableStateFlow("")
     val searchQuery = _searchQuery.asStateFlow()
 
-    private val _isLoadingApps = MutableStateFlow(false)
-    val isLoadingApps = _isLoadingApps.asStateFlow()
-    private val _appLoadError = MutableStateFlow<String?>(null)
+    private val _appLoadStatus = MutableStateFlow(AppLoadStatus.IDLE)
 
     // Raw list of installed apps
     private val _installedApps = MutableStateFlow<List<AppInfo>>(emptyList())
@@ -344,10 +346,14 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
     private val appListStateFlow: Flow<AppListState> = combine(
         _searchQuery,
         filteredApps,
-        _isLoadingApps,
-        _appLoadError
-    ) { query, apps, loading, error ->
-        AppListState(query, apps, loading, error)
+        _appLoadStatus
+    ) { query, apps, status ->
+        val error = if (status == AppLoadStatus.FAILED) {
+            application.getString(R.string.excluded_apps_load_error)
+        } else {
+            null
+        }
+        AppListState(query, apps, status == AppLoadStatus.LOADING, error)
     }
 
     private val domainRulesAndEventsStateFlow: Flow<DomainRulesAndEventsState> = combine(
@@ -422,13 +428,11 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
             activeDnsServer = null,
             appSearchQuery = _searchQuery.value,
             filteredApps = emptyList(),
-            isLoadingApps = _isLoadingApps.value,
             vpnSettingsModified = vpnSettingsModified.value,
             infoCardVisible = _infoCardVisible.value,
             rulePolicyStatus = _rulePolicyStatus.value,
             resolverNotice = _resolverNotice.value,
             networkConnectivity = _networkConnectivity.value,
-            appLoadError = _appLoadError.value,
             alwaysOnVpnEnabled = _alwaysOnVpnEnabled.value,
             alwaysOnVpnReminderAcknowledged = _alwaysOnVpnReminderAcknowledged.value,
             blockingPauseUntilElapsedRealtimeMillis = DnsVpnService.blockingPauseUntilElapsedRealtimeFlow.value,
@@ -606,16 +610,14 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         _searchQuery.value = query
     }
 
-    fun refreshInstalledAppsIfNeeded() {
-        if (_isLoadingApps.value) return
-        refreshInstalledApps()
-    }
+    fun refreshInstalledAppsIfNeeded() = refreshInstalledApps()
 
     fun refreshInstalledApps() {
-        if (!_isLoadingApps.compareAndSet(false, true)) return
-        _appLoadError.value = null
+        val current = _appLoadStatus.value
+        if (current == AppLoadStatus.LOADING || !_appLoadStatus.compareAndSet(current, AppLoadStatus.LOADING)) return
 
         viewModelScope.launch {
+            var result = AppLoadStatus.IDLE
             try {
                 _installedApps.value = installedAppsLoader()
                 _appInventoryRevision.value += 1
@@ -623,9 +625,9 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
                 throw exception
             } catch (exception: Exception) {
                 Log.e("DnsVpnViewModel", "Failed to load installed apps", exception)
-                _appLoadError.value = application.getString(R.string.excluded_apps_load_error)
+                result = AppLoadStatus.FAILED
             } finally {
-                _isLoadingApps.value = false
+                _appLoadStatus.value = result
             }
         }
     }
@@ -906,25 +908,6 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
                 return@withContext application.getString(R.string.resolver_requires_encrypted_endpoint)
             }
 
-            val currentServers = dnsDao.getDnsServersList()
-            if (currentServers.any { it.name.equals(trimmedName, ignoreCase = true) }) {
-                return@withContext application.getString(R.string.resolver_duplicate_name, trimmedName)
-            }
-            fun canonicalOrOriginalIp(value: String?): String? {
-                val normalized = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
-                return IpAddressLiteral.parse(normalized)?.normalized ?: normalized
-            }
-            if (currentServers.any {
-                    canonicalOrOriginalIp(it.primaryIp) == trimmedPrimary &&
-                        canonicalOrOriginalIp(it.secondaryIp) == trimmedSec
-                }
-            ) {
-                return@withContext application.getString(R.string.resolver_duplicate_addresses)
-            }
-            if (currentServers.any { canonicalOrOriginalIp(it.primaryIp) == trimmedPrimary }) {
-                return@withContext application.getString(R.string.resolver_duplicate_primary_ip, trimmedPrimary)
-            }
-
             val newDns = DnsServer(
                 name = trimmedName,
                 primaryIp = trimmedPrimary,
@@ -944,7 +927,22 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
                     ?.joinToString(",")
             )
             try {
-                dnsDao.insertDnsServer(newDns)
+                val duplicate = db.withTransaction {
+                    val index = DnsResolverIndex(dnsDao.getDnsServersList())
+                    when {
+                        index.hasName(trimmedName) ->
+                            application.getString(R.string.resolver_duplicate_name, trimmedName)
+                        index.hasAddress(trimmedPrimary, trimmedSec) ->
+                            application.getString(R.string.resolver_duplicate_addresses)
+                        index.hasPrimary(trimmedPrimary) ->
+                            application.getString(R.string.resolver_duplicate_primary_ip, trimmedPrimary)
+                        else -> {
+                            dnsDao.insertDnsServer(newDns)
+                            null
+                        }
+                    }
+                }
+                if (duplicate != null) return@withContext duplicate
                 addLog(application.getString(R.string.resolver_custom_added_log, newDns.name, newDns.primaryIp))
                 null
             } catch (exception: CancellationException) {

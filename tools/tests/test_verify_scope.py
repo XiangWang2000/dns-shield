@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import time
 import unittest
 from contextlib import contextmanager
@@ -33,49 +34,59 @@ def temporary_directory_with_cleanup_retry():
 
 @unittest.skipUnless(POWERSHELL, "PowerShell executable is not installed")
 class VerifyScopeTest(unittest.TestCase):
-    def run_verifier(self, options="", fail=False):
+    def run_verifier(self, options="", failure="", *, invalid_script=False, partition=None):
         with temporary_directory_with_cleanup_retry() as directory:
             root = Path(directory)
             shutil.copyfile(ROOT / "verify.ps1", root / "verify.ps1")
-            # Syntax-only inputs and assets; python is stubbed to prevent recursion.
-            for path in ("tools/prepare-active-blocklist-production.ps1", "tools/install-active-blocklist-asset.ps1",
-                         "tools/benchmark-production-blocklist-android.ps1", "tools/benchmark-public-suffix-android.ps1",
-                         "tools/benchmark-public-suffix.ps1", "tools/prepare-public-suffix-production.ps1",
-                         "tools/install-public-suffix-asset.ps1", "tools/benchmark-runtime-domain-policy-android.ps1",
-                         "tools/benchmark_dns_hotpath.ps1",
-                         "tools/d14-device-test.ps1", "tools/d04-device-test.ps1", "tools/release.ps1", "tools/setup-release-signing.ps1",
-                         "app/src/main/assets/public_suffix.bin", "app/src/main/assets/active.bin",
-                         "jdk/bin/java.exe" if os.name == "nt" else "jdk/bin/java"):
-                target = root / path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.touch()
+            # No real Gradle or Python invocation (the latter would recursively run this test).
+            tools = root / "tools"
+            tools.mkdir()
+            (tools / "sample.ps1").write_text("if (" if invalid_script else "", encoding="utf-8")
+            assets = root / "app/src/main/assets"
+            assets.mkdir(parents=True)
+            for name in ("active.bin", "public_suffix.bin"):
+                (assets / name).touch()
+            java = root / "jdk/bin" / ("java.exe" if os.name == "nt" else "java")
+            java.parent.mkdir(parents=True)
+            java.touch()
             if os.name == "nt":
                 (root / "gradlew.bat").write_bytes(
-                    b'@echo off\r\necho %*>> "%~dp0calls.txt"\r\n'
-                    b'if "%FAIL_GRADLE%"=="1" exit /b 17\r\nexit /b 0\r\n')
+                    b'@echo off\r\necho %*>>"%~dp0calls.txt"\r\n'
+                    b'if defined DNS_SHIELD_GATE_FAILURE echo %* | findstr /L /C:"%DNS_SHIELD_GATE_FAILURE%" >nul\r\n'
+                    b'if not errorlevel 1 if defined DNS_SHIELD_GATE_FAILURE exit /b 7\r\nexit /b 0\r\n')
             else:
                 wrapper = root / "gradlew"
                 wrapper.write_text(
                     '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$(dirname "$0")/calls.txt"\n'
-                    'if [ "${FAIL_GRADLE:-0}" = "1" ]; then exit 17; fi\n'
-                    'exit 0\n', encoding="utf-8")
+                    'if [ -n "${DNS_SHIELD_GATE_FAILURE:-}" ]; then\n'
+                    '  case "$*" in *"$DNS_SHIELD_GATE_FAILURE"*) exit 7 ;; esac\n'
+                    'fi\nexit 0\n', encoding="utf-8")
                 wrapper.chmod(0o755)
             environment = dict(os.environ, JAVA_HOME=str(root / "jdk"),
-                               FAIL_GRADLE="1" if fail else "0")
-            script = str(root / "verify.ps1").replace("'", "''")
-            command = ("function global:python { $global:LASTEXITCODE = 0 }; & '" +
-                       script + "' " + options)
+                               DNS_SHIELD_GATE_FAILURE=failure)
+            invocation = f"& .\\verify.ps1 {options}"
+            if partition:
+                name, scope, variants = partition
+                environment.update(VERIFY_PARTITION=name, VERIFY_SCOPE=scope, VERIFY_VARIANTS=variants)
+                workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+                step = workflow.split("      - name: Verify repository\n", 1)[1].split("        shell: pwsh", 1)[0]
+                invocation = textwrap.dedent(step.split("        run: |\n", 1)[1])
+            command = (
+                "function global:python { Write-Output ('python ' + ($args -join ' ')); "
+                "$global:LASTEXITCODE = if ($env:DNS_SHIELD_GATE_FAILURE -eq $args[0]) { 9 } else { 0 } }; "
+                + invocation
+            )
             result = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass",
                                      "-Command", command], cwd=root, env=environment,
                                     capture_output=True, text=True, errors="replace", timeout=30)
-            calls = (root / "calls.txt").read_text() if (root / "calls.txt").exists() else []
-            return result, calls.splitlines() if isinstance(calls, str) else calls
+            calls = root / "calls.txt"
+            return result, calls.read_text().splitlines() if calls.exists() else []
 
-    def test_temp_directory_cleanup_retries_a_windows_sharing_violation(self):
+    def test_temp_directory_cleanup_retries_once_and_preserves_body_errors(self):
         original_rmtree = shutil.rmtree
         calls = 0
 
-        def fail_once_with_sharing_violation(path, *args, **kwargs):
+        def fail_once(path, *args, **kwargs):
             nonlocal calls
             calls += 1
             if calls == 1:
@@ -84,9 +95,11 @@ class VerifyScopeTest(unittest.TestCase):
                 raise error
             return original_rmtree(path, *args, **kwargs)
 
-        with patch("shutil.rmtree", side_effect=fail_once_with_sharing_violation):
-            with temporary_directory_with_cleanup_retry() as directory:
-                Path(directory, "held-until-cleanup").touch()
+        with patch("shutil.rmtree", side_effect=fail_once), patch("time.sleep"):
+            with self.assertRaisesRegex(RuntimeError, "preserve body error"):
+                with temporary_directory_with_cleanup_retry() as directory:
+                    Path(directory, "held-until-cleanup").touch()
+                    raise RuntimeError("preserve body error")
 
         self.assertEqual(calls, 2)
         self.assertFalse(Path(directory).exists())
@@ -128,46 +141,37 @@ class VerifyScopeTest(unittest.TestCase):
                     if directory is not None:
                         shutil.rmtree(directory)
 
-    def test_temp_directory_cleanup_does_not_suppress_body_errors(self):
-        original_rmtree = shutil.rmtree
-        calls = 0
-
-        def fail_once_with_sharing_violation(path, *args, **kwargs):
-            nonlocal calls
-            calls += 1
-            if calls == 1:
-                error = PermissionError(13, "sharing violation", os.fspath(path))
-                error.winerror = 32
-                raise error
-            return original_rmtree(path, *args, **kwargs)
-
-        with patch("shutil.rmtree", side_effect=fail_once_with_sharing_violation), patch("time.sleep"):
-            with self.assertRaisesRegex(RuntimeError, "preserve body error"):
-                with temporary_directory_with_cleanup_retry() as directory:
-                    raise RuntimeError("preserve body error")
-
-        self.assertEqual(calls, 2)
-        self.assertFalse(Path(directory).exists())
-
-    def test_default_preserves_full_gate(self):
-        result, calls = self.run_verifier()
+    def test_tools_only_runs_preflight_without_gradle(self):
+        result, calls = self.run_verifier("-Scope Tools")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(calls), 6)
-        self.assertTrue(all("--no-daemon" in call for call in calls))
-        for task in ("lintDebug", "testDebugUnitTest", "assembleDebugAndroidTest"):
-            self.assertIn(task, calls[0])
+        self.assertEqual(calls, [])
+        for check in ("-m unittest discover tools/tests", "verify_public_suffix_asset.py",
+                      "verify_active_blocklist_asset.py"):
+            self.assertIn(check, result.stdout)
+
+    def test_preflight_failures_stop_before_gradle(self):
+        for args, diagnostic in (({"invalid_script": True}, "sample.ps1"),
+                                 ({"failure": "-m"}, "Python verification failed"),
+                                 ({"failure": "./tools/verify_public_suffix_asset.py"}, "Public Suffix"),
+                                 ({"failure": "./tools/verify_active_blocklist_asset.py"}, "active blocklist")):
+            with self.subTest(args=args):
+                result, calls = self.run_verifier(**args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertEqual(calls, [])
 
     def test_core_keeps_main_build_tests_and_lint(self):
         result, calls = self.run_verifier("-Scope Core -ReuseGradleDaemon")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(calls), 1)
         self.assertIn("--daemon", calls[0])
+        self.assertIn(":app:assembleDebug", calls[0].split())
         self.assertIn(":app:testDebugUnitTest", calls[0])
         self.assertIn(":app:lintDebug", calls[0])
         self.assertIn(":app:assembleDebugAndroidTest", calls[0])
 
     def test_selected_runs_core_and_only_selected_builds(self):
-        result, calls = self.run_verifier("-Scope Selected -Variants d08,d15")
+        result, calls = self.run_verifier("-Scope Selected -Variants 'd08,d15'")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(calls), 3)
         self.assertIn("-PandroidTestBuildType=d08test", calls[1])
@@ -177,22 +181,52 @@ class VerifyScopeTest(unittest.TestCase):
 
     def test_core_and_isolated_partition_preserve_exact_full_builds(self):
         full, full_calls = self.run_verifier()
-        core, core_calls = self.run_verifier("-Scope Core")
-        isolated, isolated_calls = self.run_verifier(
-            "-Scope Isolated -Variants d03,d04,d08,d14,d15")
+        variants = "d03,d04,d08,d14,d15"
+        core, core_calls = self.run_verifier(partition=("core", "Full", variants))
+        isolated, isolated_calls = self.run_verifier(partition=("isolated", "Full", variants))
         for result in (full, core, isolated):
             self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(isolated_calls), 5)
-        self.assertEqual(full_calls, core_calls + isolated_calls)
+        self.assertEqual(len(full_calls), 6)
+        self.assertTrue(all("--no-daemon" in call for call in full_calls))
+        full_calls = [call.replace("--no-daemon", "--daemon") for call in full_calls]
+        self.assertEqual(len(core_calls), 3)
+        self.assertEqual(len(isolated_calls), 3)
+        self.assertCountEqual(full_calls, core_calls + isolated_calls)
+        self.assertIn(":app:assembleD04DeviceTestAndroidTest", core_calls[1])
+        self.assertIn(":app:assembleD03testAndroidTest", core_calls[2])
+
+        for variant in ("D03test", "D04DeviceTest", "D14DeviceTest", "D08test", "D15test"):
+            matching = [line.split() for line in full_calls if f":app:assemble{variant}AndroidTest" in line]
+            self.assertEqual(len(matching), 1, full_calls)
+            self.assertIn(f"-PandroidTestBuildType={variant[0].lower() + variant[1:]}", matching[0])
+            self.assertIn(f":app:assemble{variant}", matching[0])
+
+    def test_selected_partitions_keep_only_requested_variants(self):
+        selected, expected = self.run_verifier("-Scope Selected -Variants d03,d14 -ReuseGradleDaemon")
+        core, core_calls = self.run_verifier(partition=("core", "Selected", "d03,d14"))
+        isolated, isolated_calls = self.run_verifier(partition=("isolated", "Selected", "d03,d14"))
+        for result in (selected, core, isolated):
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(core_calls), 1)
+        self.assertEqual(len(isolated_calls), 2)
+        self.assertEqual(expected, core_calls + isolated_calls)
 
     def test_failure_stops_before_remaining_builds(self):
-        result, calls = self.run_verifier(fail=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(len(calls), 1)
+        for task, count, diagnostic in (("assembleDebug", 1, "Gradle verification failed"),
+                                        ("assembleD08test", 5, "D08 APK build failed: 7"),
+                                        ("assembleD15test", 6, "D15 APK build failed: 7")):
+            with self.subTest(task=task):
+                result, calls = self.run_verifier(failure=task)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertEqual(len(calls), count)
+                if task != "assembleD15test":
+                    self.assertNotIn("assembleD15test", " ".join(calls))
 
     def test_invalid_scope_selection_does_not_run_builds(self):
         for options in ("-Scope Isolated", "-Scope Selected", "-Scope Core -Variants d08", "-Scope Unknown",
-                        "-Scope Selected -Variants unknown"):
+                        "-Scope Tools -Variants d08", "-Scope Selected -Variants unknown",
+                        "-Scope Selected -Variants 'd08,bad'", "-Scope Selected -Variants 'd08,'"):
             with self.subTest(options=options):
                 result, calls = self.run_verifier(options)
                 self.assertNotEqual(result.returncode, 0)

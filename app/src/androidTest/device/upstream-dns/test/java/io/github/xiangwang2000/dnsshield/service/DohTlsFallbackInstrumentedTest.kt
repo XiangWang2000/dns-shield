@@ -973,7 +973,7 @@ class DohTlsFallbackInstrumentedTest {
 
     companion object {
         private const val RESOLVER_IP = "127.0.0.2"
-        private const val CERT_ASSET = "d08-test-server.p12"
+        private const val CERT_ASSET = "upstream-test-server.p12"
         private const val CERT_PASSWORD = "d08-test-only-password"
         private const val QUERY_TIMEOUT_MILLIS = 12_000
         private const val SERVER_TIMEOUT_MILLIS = 8_000

@@ -3,8 +3,6 @@ package io.github.xiangwang2000.dnsshield.service
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Handler
 import android.os.Looper
@@ -57,16 +55,28 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class DohFailureBackoffTunInstrumentedTest {
+    @Before
+    fun isolateTestTraffic() {
+        DnsVpnService.testHooks.setD08StartupBenchmarkIsolation(true)
+    }
+
+    @After
+    fun restoreTrafficScope() {
+        DnsVpnService.testHooks.setD08StartupBenchmarkIsolation(false)
+    }
+
     @Test
     fun oneTunTransmissionCompletesAfterHeldUpstreamResponse() = runBlocking {
         runSameKeyRetryCapacityScenario(retransmit = false)
@@ -116,8 +126,7 @@ class DohFailureBackoffTunInstrumentedTest {
             DnsVpnService.setUiForeground(true)
             DnsVpnService.clearLogs()
             startVpn(context)
-            awaitActiveVpnNetwork(context)
-            awaitServiceNetworkReady()
+            awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
             DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
 
             val transactionId = if (retransmit) 0x8701 else 0x8700
@@ -186,7 +195,7 @@ class DohFailureBackoffTunInstrumentedTest {
             doh.releaseFirstResponse()
             runCatching {
                 queryTask?.let { withTimeout(QUERY_TIMEOUT_MILLIS.toLong()) { it.await() } }
-            }
+            }.onFailure { android.util.Log.w("D08", "Could not drain the query during cleanup") }
             try {
                 stopVpnIfRunning(context)
             } finally {
@@ -267,8 +276,7 @@ class DohFailureBackoffTunInstrumentedTest {
             DnsVpnService.setUiForeground(true)
             DnsVpnService.clearLogs()
             startVpn(context)
-            awaitActiveVpnNetwork(context)
-            awaitServiceNetworkReady()
+            awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
             DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
 
             val beforeRow = dao.getActiveDnsServer()
@@ -318,7 +326,7 @@ class DohFailureBackoffTunInstrumentedTest {
             runCatching {
                 gateResult?.let { withTimeout(COMMAND_TIMEOUT_MILLIS) { it.await() } }
                 withTimeout(COMMAND_TIMEOUT_MILLIS) { ResolverCommandRuntime.coordinator.awaitPriorCommands() }
-            }
+            }.onFailure { android.util.Log.w("D08", "Could not drain resolver commands during cleanup") }
             try {
                 stopVpnIfRunning(context)
             } finally {
@@ -407,8 +415,7 @@ class DohFailureBackoffTunInstrumentedTest {
             DnsVpnService.setUiForeground(true)
             DnsVpnService.clearLogs()
             startVpn(context)
-            awaitActiveVpnNetwork(context)
-            awaitServiceNetworkReady()
+            awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
             DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
 
             val gateEntered = CompletableDeferred<Unit>()
@@ -492,8 +499,7 @@ class DohFailureBackoffTunInstrumentedTest {
             stopVpnIfRunning(context)
             DnsVpnService.clearLogs()
             startVpn(context)
-            awaitActiveVpnNetwork(context)
-            awaitServiceNetworkReady()
+            awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
             DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
             val restartedResponse = sendQueryThroughTun(buildDnsQuery(restartDomain, 0x8604))
             assertDnsResponseCode(restartedResponse, 2, 0x8604)
@@ -504,7 +510,7 @@ class DohFailureBackoffTunInstrumentedTest {
             runCatching {
                 gateResult?.let { withTimeout(COMMAND_TIMEOUT_MILLIS) { it.await() } }
                 withTimeout(COMMAND_TIMEOUT_MILLIS) { ResolverCommandRuntime.coordinator.awaitPriorCommands() }
-            }
+            }.onFailure { android.util.Log.w("D08", "Could not drain resolver commands during cleanup") }
             try {
                 stopVpnIfRunning(context)
             } finally {
@@ -595,8 +601,7 @@ class DohFailureBackoffTunInstrumentedTest {
             DnsVpnService.setUiForeground(true)
             DnsVpnService.clearLogs()
             startVpn(context)
-            awaitActiveVpnNetwork(context)
-            awaitServiceNetworkReady()
+            awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
 
             sendThread = Thread(
                 {
@@ -714,7 +719,7 @@ class DohFailureBackoffTunInstrumentedTest {
             }
             runCatching {
                 withTimeout(COMMAND_TIMEOUT_MILLIS) { ResolverCommandRuntime.coordinator.awaitPriorCommands() }
-            }
+            }.onFailure { android.util.Log.w("D08", "Could not drain resolver commands during cleanup") }
             sendThread?.join(COMMAND_TIMEOUT_MILLIS)
             try {
                 stopVpnIfRunning(context)
@@ -777,8 +782,7 @@ class DohFailureBackoffTunInstrumentedTest {
 
             ensureVpnConsent(context)
             startVpn(context)
-            awaitActiveVpnNetwork(context)
-            delay(NETWORK_SETTLE_MILLIS)
+            awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
             DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
 
             repeat(3) { index ->
@@ -864,8 +868,7 @@ class DohFailureBackoffTunInstrumentedTest {
 
             ensureVpnConsent(context)
             startVpn(context)
-            awaitActiveVpnNetwork(context)
-            delay(NETWORK_SETTLE_MILLIS)
+            awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
             DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
 
             oldQuery = async(Dispatchers.IO) {
@@ -1001,27 +1004,6 @@ class DohFailureBackoffTunInstrumentedTest {
         )
         withTimeout(SERVICE_TIMEOUT_MILLIS) {
             DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.STOPPED }
-        }
-    }
-
-    private suspend fun awaitServiceNetworkReady() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val onlinePrefix = context.getString(R.string.vpn_network_online, "")
-        withTimeout(SERVICE_TIMEOUT_MILLIS) {
-            DnsVpnService.liveLogsFlow.first { lines ->
-                lines.any { it.startsWith(onlinePrefix) }
-            }
-        }
-    }
-
-    private suspend fun awaitActiveVpnNetwork(context: Context) {
-        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        withTimeout(SERVICE_TIMEOUT_MILLIS) {
-            while (connectivity.activeNetwork?.let(connectivity::getNetworkCapabilities)
-                    ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true
-            ) {
-                delay(100)
-            }
         }
     }
 
@@ -1321,8 +1303,10 @@ class DohFailureBackoffTunInstrumentedTest {
 
         override fun close() {
             running.set(false)
-            activeClient.getAndSet(null)?.let { runCatching { it.close() } }
+            runCatching { activeClient.getAndSet(null)?.close() }
+                .onFailure { android.util.Log.w("D08", "Could not close the test TCP client") }
             runCatching { server.close() }
+                .onFailure { android.util.Log.w("D08", "Could not close the test TCP server") }
             worker.join(1_000)
         }
     }
@@ -1331,7 +1315,7 @@ class DohFailureBackoffTunInstrumentedTest {
         private const val PRIMARY_IP = "127.0.0.2"
         private const val SECONDARY_IP = "127.0.0.1"
         private const val TEST_HOSTNAME = "doh.example.test"
-        private const val CERT_ASSET = "d08-test-server.p12"
+        private const val CERT_ASSET = "upstream-test-server.p12"
         private const val CERT_PASSWORD = "d08-test-only-password"
         private const val QUERY_TIMEOUT_MILLIS = 12_000
         private const val QUERY_RETRY_MILLIS = 500
@@ -1340,7 +1324,6 @@ class DohFailureBackoffTunInstrumentedTest {
         private const val MAX_HTTP_HEADER_BYTES = 16 * 1024
         private const val COMMAND_TIMEOUT_MILLIS = 10_000L
         private const val SERVICE_TIMEOUT_MILLIS = 30_000L
-        private const val NETWORK_SETTLE_MILLIS = 1_000L
         private const val CONTROLLED_IO_CHECK_MILLIS = 5_000L
         private const val CONTROLLED_CALLBACK_TIMEOUT_MILLIS = 30_000L
         private const val CONSENT_TIMEOUT_MILLIS = 120_000L

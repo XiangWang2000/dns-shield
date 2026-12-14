@@ -214,8 +214,9 @@ class BackgroundDiagnosticsInstrumentedTest {
         oldRun: () -> BenchmarkMetrics,
         currentRun: () -> BenchmarkMetrics
     ): List<PairedSample> {
-        oldRun()
-        currentRun()
+        // Warm up both implementations without counting either run as a sample.
+        val _ = oldRun()
+        val _ = currentRun()
         val samples = ArrayList<PairedSample>(PAIRED_SAMPLE_COUNT * 2)
         repeat(PAIRED_SAMPLE_COUNT) { pair ->
             if (pair % 2 == 0) {

@@ -12,8 +12,60 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class VpnTunnelIoTest {
+    @Test
+    fun eachTunnelReleasesItsReaderThreadEvenOnFailure() = runBlocking {
+        val caller = Thread.currentThread()
+        repeat(2) { attempt ->
+            lateinit var reader: Thread
+            val failure = runCatching {
+                runOnTunnelReaderThread {
+                    reader = Thread.currentThread()
+                    if (attempt == 0) throw IOException("test failure")
+                }
+            }.exceptionOrNull()
+            if (attempt == 0) assertTrue(failure is IOException) else assertNull(failure)
+            assertTrue(reader !== caller)
+            reader.join(2_000)
+            assertFalse(reader.isAlive, "The tunnel reader thread must exit with the session")
+        }
+    }
+
+    @Test
+    fun cancellingSessionAndClosingInputReleasesBlockedReader() = runBlocking {
+        val owner = VpnTunnelInputOwner()
+        val input = BlockingInputStream()
+        lateinit var thread: Thread
+        val reader = launch(start = CoroutineStart.UNDISPATCHED) {
+            runOnTunnelReaderThread {
+                thread = Thread.currentThread()
+                runVpnTunnelReader(
+                    openInput = { owner.open { input } },
+                    openOutput = { TrackingOutputStream() },
+                    isActive = { isActive },
+                    handlePacket = { _, _, _ -> error("Unexpected packet") },
+                    onEnded = { assertNull(it) }
+                )
+            }
+        }
+        try {
+            assertTrue(input.readStarted.await(2, TimeUnit.SECONDS))
+        } finally {
+            reader.cancel()
+            owner.stop()
+        }
+        withTimeout(2_000) { reader.join() }
+        thread.join(2_000)
+        assertTrue(reader.isCancelled)
+        assertFalse(thread.isAlive)
+    }
+
     @Test
     fun nullEstablishResultInvokesUnavailableHandler() {
         var establishCalls = 0

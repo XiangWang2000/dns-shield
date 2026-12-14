@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.max
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -389,10 +390,10 @@ class RuntimeDomainPolicyInstrumentedBenchmarkTest {
     ) {
         fun toJson(): String = """
             {
-              "model": ${model.jsonString()},
-              "android_release": ${androidRelease.jsonString()},
+              "model": ${JSONObject.quote(model)},
+              "android_release": ${JSONObject.quote(androidRelease)},
               "api_level": $apiLevel,
-              "abi": ${abi.jsonString()},
+              "abi": ${JSONObject.quote(abi)},
               "active_fixture_entries": $activeFixtureEntries,
               "missing_assembly_iterations": $missingAssemblyIterations,
               "missing_assembly_median_nanos": $missingAssemblyMedianNanos,
@@ -444,24 +445,4 @@ private inline fun measureNanos(block: () -> Unit): Long {
     val started = System.nanoTime()
     block()
     return System.nanoTime() - started
-}
-
-private fun String.jsonString(): String = buildString(length + 2) {
-    append('"')
-    for (character in this@jsonString) {
-        when (character) {
-            '\\' -> append("\\\\")
-            '"' -> append("\\\"")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> if (character.code < 0x20) {
-                append("\\u")
-                append(character.code.toString(16).padStart(4, '0'))
-            } else {
-                append(character)
-            }
-        }
-    }
-    append('"')
 }

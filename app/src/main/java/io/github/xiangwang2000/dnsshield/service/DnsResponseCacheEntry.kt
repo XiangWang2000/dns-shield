@@ -17,11 +17,14 @@ internal class DnsResponseCacheEntry private constructor(
                 CACHE_ENTRY_OVERHEAD_BYTES + ttlFields.size * TTL_FIELD_WEIGHT_BYTES
         )
 
-    fun responseAtCurrentTime(): ByteArray? {
+    fun responseAtCurrentTime(transactionId: Int = readUnsignedShort(responseData, 0)): ByteArray? {
         val elapsedMillis = (monotonicClock() - insertedAtMillis).coerceAtLeast(0L)
         if (elapsedMillis >= lifetimeMillis) return null
 
         return responseData.copyOf().also { response ->
+            // Only the per-client copy gets a new ID. Signed messages are never cached.
+            response[0] = (transactionId ushr 8).toByte()
+            response[1] = transactionId.toByte()
             ttlFields.forEach { field ->
                 // Round remaining lifetime down so downstream caches cannot extend expiry.
                 val remainingSeconds = (field.initialTtlSeconds * 1_000L - elapsedMillis) / 1_000L
@@ -46,17 +49,18 @@ internal class DnsResponseCacheEntry private constructor(
             query: ParsedDnsQuery,
             monotonicClock: () -> Long
         ): DnsResponseCacheEntry? {
-            val records = DnsMessageValidator.parseCacheRecordMetadata(response, query) ?: return null
+            val validated = DnsMessageValidator.validateResponseForCache(response, query) ?: return null
+            return create(validated, monotonicClock)
+        }
+
+        fun create(validated: ValidatedDnsResponse, monotonicClock: () -> Long): DnsResponseCacheEntry? {
+            val ordinaryRecords = validated.cacheRecords ?: return null
+            val response = validated.wire
             val flags = readUnsignedShort(response, 2)
             if (flags and 0x0200 != 0) return null
 
-            val extendedRcode = records.firstOrNull { it.type == 41 }
-                ?.let { ((it.ttlSeconds ushr 24) and 0xFF).toInt() }
-                ?: 0
-            val responseCode = (extendedRcode shl 4) or (flags and 0x000F)
+            val responseCode = validated.responseCode
             if (responseCode != 0 && responseCode != 3) return null
-
-            val ordinaryRecords = records.filter { it.type != 41 }
             if (ordinaryRecords.isEmpty()) return null
 
             val answerRecords = ordinaryRecords.filter { it.section == DnsRecordSection.ANSWER }
@@ -64,7 +68,7 @@ internal class DnsResponseCacheEntry private constructor(
                 it.section == DnsRecordSection.AUTHORITY && it.type == 6
             }
             val cnameOnlyAnswerWithNegativeAuthority =
-                query.question.type != 5 && query.question.type != 255 &&
+                validated.questionType != 5 && validated.questionType != 255 &&
                     answerRecords.any { it.type == 5 } &&
                     answerRecords.all { it.type == 5 || (it.type == 46 && it.rrsigTypeCovered == 5) } &&
                     authoritySoas.isNotEmpty()

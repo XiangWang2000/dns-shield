@@ -33,8 +33,12 @@ DNS Shield 被動觀察 Android 網路 callback，不使用 `requestNetwork` 要
 `WifiAndAirplaneRecoveryInstrumentedTest` 的 Wi-Fi 測試先等待初始 callback，確認沒有其他非 VPN 底層網路，再驗證：
 
 1. 已為 `ONLINE` 的防護在關閉 Wi-Fi 後產生新的 unavailable 紀錄，服務與 ViewModel 都離開 `ONLINE`，VPN 維持 `RUNNING`。
-2. Wi-Fi 恢復後回到 `ONLINE`，並經實際 TUN 收到符合查詢的成功 DNS 回應。
+2. Wi-Fi 恢復後回到 `ONLINE`。等最後一次連線屬性變更滿一秒，再經實際 TUN 發出單次查詢，驗證成功回應與原查詢相符。
 3. 先離線啟動防護，再開 Wi-Fi 時，同樣能恢復 DNS。
+
+D04 的回環測試伺服器使用連接埠 15353，對外的 Wi-Fi 恢復測試則走一般 DNS 連接埠 53。Android 可能先回報連線驗證成功，才補上位址與路由。這段期間服務仍會隔離舊網路世代的回應。恢復測試檢查的是連線穩定後的解析能力，切換中的查詢仍可能失敗。D14 的延遲回應案例另行檢查舊答案不會送到用戶端或寫入新世代快取。
+
+D08 的本機上游測試在 API 24／25 會先確認預設網路是 VPN，再等一秒讓啟動回呼完成。這些版本可能只回報 VPN，底層網路維持 `UNKNOWN`。API 26 以上仍要求 `ONLINE`。這項差異只適用於回環測試，不改變正式版的連線判定。
 
 這些案例不代表已完成所有 Android／廠牌、行動數據交接、真實 captive portal、IPv6-only／NAT64 或長時間耗電驗證。畫面注入狀態的測試，也不等同於實際特殊網路測試。
 

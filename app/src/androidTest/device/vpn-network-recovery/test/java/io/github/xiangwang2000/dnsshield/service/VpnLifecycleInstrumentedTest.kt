@@ -7,7 +7,7 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.xiangwang2000.dnsshield.D04VpnConsentActivity
+import io.github.xiangwang2000.dnsshield.NetworkRecoveryVpnConsentActivity
 import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -142,7 +142,7 @@ class VpnLifecycleInstrumentedTest {
         if (VpnService.prepare(context) == null) return
         println("D04_DEVICE_ACTION=Approve the system VPN request for DNS Shield D04 Test.")
         context.startActivity(
-            Intent(context, D04VpnConsentActivity::class.java)
+            Intent(context, NetworkRecoveryVpnConsentActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
         withTimeout(120_000) {
