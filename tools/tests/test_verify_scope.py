@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import time
 import unittest
 from contextlib import contextmanager
@@ -33,7 +34,7 @@ def temporary_directory_with_cleanup_retry():
 
 @unittest.skipUnless(POWERSHELL, "PowerShell executable is not installed")
 class VerifyScopeTest(unittest.TestCase):
-    def run_verifier(self, options="", failure="", *, invalid_script=False):
+    def run_verifier(self, options="", failure="", *, invalid_script=False, partition=None):
         with temporary_directory_with_cleanup_retry() as directory:
             root = Path(directory)
             shutil.copyfile(ROOT / "verify.ps1", root / "verify.ps1")
@@ -63,11 +64,17 @@ class VerifyScopeTest(unittest.TestCase):
                 wrapper.chmod(0o755)
             environment = dict(os.environ, JAVA_HOME=str(root / "jdk"),
                                DNS_SHIELD_GATE_FAILURE=failure)
-            script = str(root / "verify.ps1").replace("'", "''")
+            invocation = f"& .\\verify.ps1 {options}"
+            if partition:
+                name, scope, variants = partition
+                environment.update(VERIFY_PARTITION=name, VERIFY_SCOPE=scope, VERIFY_VARIANTS=variants)
+                workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+                step = workflow.split("      - name: Verify repository\n", 1)[1].split("        shell: pwsh", 1)[0]
+                invocation = textwrap.dedent(step.split("        run: |\n", 1)[1])
             command = (
                 "function global:python { Write-Output ('python ' + ($args -join ' ')); "
                 "$global:LASTEXITCODE = if ($env:DNS_SHIELD_GATE_FAILURE -eq $args[0]) { 9 } else { 0 } }; "
-                f"& '{script}' {options}"
+                + invocation
             )
             result = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass",
                                      "-Command", command], cwd=root, env=environment,
@@ -174,21 +181,35 @@ class VerifyScopeTest(unittest.TestCase):
 
     def test_core_and_isolated_partition_preserve_exact_full_builds(self):
         full, full_calls = self.run_verifier()
-        core, core_calls = self.run_verifier("-Scope Core")
-        isolated, isolated_calls = self.run_verifier(
-            "-Scope Isolated -Variants d03,d04,d08,d14,d15")
+        variants = "d03,d04,d08,d14,d15"
+        core, core_calls = self.run_verifier(partition=("core", "Full", variants))
+        isolated, isolated_calls = self.run_verifier(partition=("isolated", "Full", variants))
         for result in (full, core, isolated):
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(full_calls), 6)
         self.assertTrue(all("--no-daemon" in call for call in full_calls))
-        self.assertEqual(len(isolated_calls), 5)
-        self.assertEqual(full_calls, core_calls + isolated_calls)
+        full_calls = [call.replace("--no-daemon", "--daemon") for call in full_calls]
+        self.assertEqual(len(core_calls), 3)
+        self.assertEqual(len(isolated_calls), 3)
+        self.assertCountEqual(full_calls, core_calls + isolated_calls)
+        self.assertIn(":app:assembleD04DeviceTestAndroidTest", core_calls[1])
+        self.assertIn(":app:assembleD03testAndroidTest", core_calls[2])
 
         for variant in ("D03test", "D04DeviceTest", "D14DeviceTest", "D08test", "D15test"):
-            matching = [line.split() for line in isolated_calls if f":app:assemble{variant}AndroidTest" in line]
-            self.assertEqual(len(matching), 1, isolated_calls)
+            matching = [line.split() for line in full_calls if f":app:assemble{variant}AndroidTest" in line]
+            self.assertEqual(len(matching), 1, full_calls)
             self.assertIn(f"-PandroidTestBuildType={variant[0].lower() + variant[1:]}", matching[0])
             self.assertIn(f":app:assemble{variant}", matching[0])
+
+    def test_selected_partitions_keep_only_requested_variants(self):
+        selected, expected = self.run_verifier("-Scope Selected -Variants d03,d14 -ReuseGradleDaemon")
+        core, core_calls = self.run_verifier(partition=("core", "Selected", "d03,d14"))
+        isolated, isolated_calls = self.run_verifier(partition=("isolated", "Selected", "d03,d14"))
+        for result in (selected, core, isolated):
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(core_calls), 1)
+        self.assertEqual(len(isolated_calls), 2)
+        self.assertEqual(expected, core_calls + isolated_calls)
 
     def test_failure_stops_before_remaining_builds(self):
         for task, count, diagnostic in (("assembleDebug", 1, "Gradle verification failed"),

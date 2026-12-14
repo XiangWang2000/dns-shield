@@ -75,7 +75,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Isolated
 
 [Android 建置設定](../app/build.gradle.kts) 每次只選擇一個 instrumentation build type。Full 先建置 Debug，再分五次建置各隔離變體。Gradle 的 verifyTools 只呼叫 Tools 範圍，避免在 Gradle 任務內重啟同一專案的 Gradle。完整驗證和正式發版仍使用 verify.ps1。
 
-CI 依[變更分類](../tools/ci.py)分派同一個 verify.ps1，Full 由 Core 與 Isolated 分組完成。兩組都保留共用前置檢查，可獨立執行。一般建置已包含分派測試，只有純文件變更才在 Linux Core 單獨跑分派測試。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。更動 `DnsVpnServiceTestHooks.kt` 時，也會建置使用該介面的 D08 與 D14。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 另在 API 24 和 API 34 模擬器上執行指定的裝置測試。CI 會執行文件檢查：
+CI 依[變更分類](../tools/ci.py)分派同一個 verify.ps1，Full 時，Core 組負責 Debug、lint、JVM 測試和 D03、D04，Isolated 組負責 D08、D14、D15。Selected 時，Core 組只跑基本檢查，Isolated 組建置受影響的變體。兩組都保留共用前置檢查，可獨立執行。一般建置已包含分派測試，只有純文件變更才在 Linux Core 單獨跑分派測試。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。更動 `DnsVpnServiceTestHooks.kt` 時，也會建置使用該介面的 D08 與 D14。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 另在 API 24 和 API 34 模擬器上執行指定的裝置測試。CI 會執行文件檢查：
 
 ~~~powershell
 python tools/ci.py verify-docs

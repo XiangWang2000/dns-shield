@@ -111,12 +111,19 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true' && (matrix.partition == 'core' || steps.scope.outputs.scope == 'Full' || steps.scope.outputs.scope == 'Selected')
         env:
           VERIFY_PARTITION: ${{ matrix.partition }}
+          VERIFY_SCOPE: ${{ steps.scope.outputs.scope }}
           VERIFY_VARIANTS: ${{ steps.scope.outputs.variants }}
         run: |
           $verification = @{ Scope = 'Core'; ReuseGradleDaemon = $true }
+          # Balance Full builds across the existing runners. Selected keeps its exact list.
+          $withCore = @()
+          if ($env:VERIFY_SCOPE -eq 'Full') { $withCore = @('d03', 'd04') }
           if ($env:VERIFY_PARTITION -eq 'isolated') {
             $verification.Scope = 'Isolated'
-            $verification.Variants = $env:VERIFY_VARIANTS
+            $verification.Variants = @($env:VERIFY_VARIANTS -split ',' | Where-Object { $_ -notin $withCore })
+          } elseif ($withCore.Count) {
+            $verification.Scope = 'Selected'
+            $verification.Variants = $withCore
           }
           & .\verify.ps1 @verification
         shell: pwsh
