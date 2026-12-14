@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.blocking.DomainNameNormalizer
 import io.github.xiangwang2000.dnsshield.blocking.DomainRuleAction
@@ -907,18 +908,6 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
                 return@withContext application.getString(R.string.resolver_requires_encrypted_endpoint)
             }
 
-            val currentServers = dnsDao.getDnsServersList()
-            val resolverIndex = DnsResolverIndex(currentServers)
-            if (resolverIndex.hasName(trimmedName)) {
-                return@withContext application.getString(R.string.resolver_duplicate_name, trimmedName)
-            }
-            if (resolverIndex.hasAddress(trimmedPrimary, trimmedSec)) {
-                return@withContext application.getString(R.string.resolver_duplicate_addresses)
-            }
-            if (resolverIndex.hasPrimary(trimmedPrimary)) {
-                return@withContext application.getString(R.string.resolver_duplicate_primary_ip, trimmedPrimary)
-            }
-
             val newDns = DnsServer(
                 name = trimmedName,
                 primaryIp = trimmedPrimary,
@@ -938,7 +927,22 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
                     ?.joinToString(",")
             )
             try {
-                dnsDao.insertDnsServer(newDns)
+                val duplicate = db.withTransaction {
+                    val index = DnsResolverIndex(dnsDao.getDnsServersList())
+                    when {
+                        index.hasName(trimmedName) ->
+                            application.getString(R.string.resolver_duplicate_name, trimmedName)
+                        index.hasAddress(trimmedPrimary, trimmedSec) ->
+                            application.getString(R.string.resolver_duplicate_addresses)
+                        index.hasPrimary(trimmedPrimary) ->
+                            application.getString(R.string.resolver_duplicate_primary_ip, trimmedPrimary)
+                        else -> {
+                            dnsDao.insertDnsServer(newDns)
+                            null
+                        }
+                    }
+                }
+                if (duplicate != null) return@withContext duplicate
                 addLog(application.getString(R.string.resolver_custom_added_log, newDns.name, newDns.primaryIp))
                 null
             } catch (exception: CancellationException) {
