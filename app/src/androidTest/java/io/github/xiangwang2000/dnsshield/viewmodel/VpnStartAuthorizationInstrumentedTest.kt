@@ -1,6 +1,7 @@
 package io.github.xiangwang2000.dnsshield.viewmodel
 
 import android.app.Activity
+import android.app.Application
 import android.app.Instrumentation
 import android.content.ComponentName
 import android.content.ContextWrapper
@@ -20,12 +21,18 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.DnsShieldDashboard
 import io.github.xiangwang2000.dnsshield.MainActivity
+import io.github.xiangwang2000.dnsshield.service.DnsClientTerminalOutcome
+import io.github.xiangwang2000.dnsshield.service.DnsDecisionReason
+import io.github.xiangwang2000.dnsshield.service.DnsDiagnosticsSnapshot
+import io.github.xiangwang2000.dnsshield.service.DnsLogRuntime
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService
 import io.github.xiangwang2000.dnsshield.service.VpnLifecycleState
+import io.github.xiangwang2000.dnsshield.service.VpnRuntimeState
 import io.github.xiangwang2000.dnsshield.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -44,7 +51,7 @@ class VpnStartAuthorizationInstrumentedTest {
     @Test
     fun delayedAuthorizationDoesNotToggleAlreadyRunningVpn() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val lifecycle = DnsVpnService.lifecycleStateFlow
+        val lifecycle = VpnRuntimeState.lifecycle
         assertEquals("Run the authorization test with the VPN stopped.", VpnLifecycleState.STOPPED, lifecycle.value)
         val actions = mutableListOf<String?>()
         val consentRequests = mutableListOf<Int>()
@@ -121,6 +128,56 @@ class VpnStartAuthorizationInstrumentedTest {
                 lifecycle.value = VpnLifecycleState.STOPPED
                 activity?.finish()
             }
+        }
+    }
+
+    @Test
+    fun clearVpnLogsClearsProcessFlowsWhenServiceStartFails() = runBlocking<Unit> {
+        val application = object : Application() {
+            init { attachBaseContext(InstrumentationRegistry.getInstrumentation().targetContext) }
+            override fun startService(service: Intent): ComponentName? =
+                error("Clearing process data must not start the VPN service")
+        }
+        val viewModelStore = ViewModelStore()
+        val viewModel = ViewModelProvider(
+            viewModelStore,
+            ViewModelProvider.AndroidViewModelFactory(application)
+        )[DnsVpnViewModel::class.java]
+        val foreground = DnsLogRuntime.isUiForeground
+        try {
+            DnsVpnService.setUiForeground(false)
+            DnsVpnService.clearLogs()
+            DnsVpnService.addLog("previous DNS log")
+            val request = DnsLogRuntime.beginDnsRequest(System.nanoTime())
+            DnsLogRuntime.recordDomainDecision("ads.example", DnsDecisionReason.PROTECTION_LIST)
+            DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.BLOCKED)
+            DnsVpnService.setUiForeground(true)
+            withTimeout(5_000L) {
+                viewModel.uiState.first {
+                    it.logs.any { line -> line.contains("previous DNS log") } &&
+                        it.diagnostics.blocked == 1L && it.blockedEvents.any { event -> event.domain == "ads.example" }
+                }
+            }
+
+            viewModel.clearVpnLogs()
+
+            // Force publication from the backing buffers so a UI-only clear cannot pass.
+            DnsVpnService.setUiForeground(false)
+            DnsVpnService.setUiForeground(true)
+            assertTrue(DnsVpnService.liveLogsFlow.value.isEmpty())
+            assertEquals(DnsDiagnosticsSnapshot(), DnsVpnService.diagnosticsFlow.value)
+            assertTrue(DnsVpnService.liveDecisionEventsFlow.value.isEmpty())
+            withTimeout(5_000L) {
+                viewModel.uiState.first {
+                    it.logs.isEmpty() &&
+                        it.diagnostics == DnsDiagnosticsSnapshot() &&
+                        it.blockedEvents.isEmpty()
+                }
+            }
+        } finally {
+            DnsVpnService.clearLogs()
+            DnsVpnService.setUiForeground(foreground)
+            viewModelStore.clear()
         }
     }
 

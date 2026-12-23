@@ -9,11 +9,18 @@ param(
 $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
 $buildTypes = [ordered]@{
-    d14 = "d14DeviceTest"
-    d04 = "d04DeviceTest"
-    d03 = "d03test"
-    d08 = "d08test"
-    d15 = "d15test"
+    "vpn-tunnel" = "vpnTunnelTest"
+    "vpn-network-recovery" = "vpnNetworkRecoveryTest"
+    "ipv6-pass-through" = "ipv6PassThroughTest"
+    "upstream-dns" = "upstreamDnsTest"
+    "vpn-lifecycle" = "vpnLifecycleTest"
+}
+$labels = @{
+    "vpn-tunnel" = "VPN tunnel"
+    "vpn-network-recovery" = "VPN network recovery"
+    "ipv6-pass-through" = "IPv6 pass-through"
+    "upstream-dns" = "Upstream DNS"
+    "vpn-lifecycle" = "VPN lifecycle"
 }
 # Windows PowerShell -File passes comma-separated values as one string.
 $Variants = @($Variants | ForEach-Object { $_ -split ',' })
@@ -108,7 +115,7 @@ foreach ($id in $buildTypes.Keys) {
     if ($Scope -ne "Full" -and $id -notin $Variants) { continue }
     $buildType = $buildTypes[$id]
     $task = ":app:assemble" + [char]::ToUpperInvariant($buildType[0]) + $buildType.Substring(1)
-    $label = $id.ToUpperInvariant()
+    $label = $labels[$id]
     Write-Host "==> Isolated $label device-test APKs (build only)"
     & $GradleWrapper $GradleDaemonOption --console=plain "-PandroidTestBuildType=$buildType" $task "${task}AndroidTest"
     if ($LASTEXITCODE -ne 0) { throw "$label APK build failed: $LASTEXITCODE" }

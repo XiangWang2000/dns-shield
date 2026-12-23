@@ -7,6 +7,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketAddress
 import java.net.SocketException
+import java.nio.channels.SocketChannel
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -25,6 +26,97 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DnsTcpUpstreamClientTest {
+    @Test
+    fun gatheringWritePatchesUnsignedIdAndEdnsWithoutMutatingSignedOrUnsignedQuery() {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val signer = byteArrayOf(4, 't'.code.toByte(), 'e'.code.toByte(), 's'.code.toByte(), 't'.code.toByte(), 0)
+        val signature = ByteArray(64)
+        val unsignedWire = DnsTestMessages.query(edns = true, udpPayloadSize = 8_192)
+        val sigDataSize = 18 + signer.size + signature.size
+        val signedWire = java.nio.ByteBuffer.allocate(unsignedWire.size + 11 + sigDataSize)
+            .put(unsignedWire)
+            .put(0)
+            .putShort(24)
+            .putShort(255)
+            .putInt(0)
+            .putShort(sigDataSize.toShort())
+            .putShort(0)
+            .put(15)
+            .put(0)
+            .putInt(0)
+            .putInt(0)
+            .putInt(0)
+            .putShort(0)
+            .put(signer)
+            .put(signature)
+            .array()
+            .also { it[11] = 2 }
+
+        for (originalWire in listOf(unsignedWire, signedWire)) {
+            val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(originalWire)).query
+            val originalQuerySnapshot = query.wire.copyOf()
+            val upstreamTransactionId = if (query.hasSig0) query.transactionId else query.transactionId xor 0xFFFF
+            val expectedUpstreamQuery = if (query.hasSig0) {
+                originalQuerySnapshot
+            } else {
+                DnsMessageValidator.prepareUpstreamQuery(query).also {
+                    DnsMessageValidator.setTransactionId(it, upstreamTransactionId)
+                }
+            }
+            val receivedQuery = AtomicReference<ByteArray?>()
+            val serverFailure = AtomicReference<Throwable?>()
+            val server = ServerSocket(0, 1, loopback)
+            val serverThread = thread(name = "gathering-tcp-dns-upstream") {
+                try {
+                    server.accept().use { connection ->
+                        val input = DataInputStream(connection.getInputStream())
+                        val queryLength = input.readUnsignedShort()
+                        receivedQuery.set(ByteArray(queryLength).also { input.readFully(it) })
+                        val response = DnsTestMessages.response(requireNotNull(receivedQuery.get()))
+                        connection.getOutputStream().apply {
+                            write(response.size ushr 8)
+                            write(response.size and 0xFF)
+                            write(response)
+                            flush()
+                        }
+                    }
+                } catch (failure: Throwable) {
+                    serverFailure.set(failure)
+                }
+            }
+            val client = SocketChannel.open().socket()
+            try {
+                val response = DnsTcpUpstreamClient.queryBlocking(
+                    socket = client,
+                    query = query,
+                    server = loopback,
+                    port = server.localPort,
+                    timeoutMillis = 1_500,
+                    sendQueryBuffers = { candidate, buffers ->
+                        val channel = candidate.channel ?: error("Expected a SocketChannel-backed socket")
+                        DnsTcpFrameCodec.writeBuffers(channel, buffers)
+                        true
+                    },
+                    transactionIdSource = {
+                        check(!query.hasSig0) { "SIG(0) queries must retain their wire transaction ID" }
+                        upstreamTransactionId
+                    }
+                )
+
+                assertContentEquals(DnsTestMessages.response(originalQuerySnapshot), response)
+                assertContentEquals(expectedUpstreamQuery, receivedQuery.get())
+                assertContentEquals(originalQuerySnapshot, query.wire)
+                serverThread.join(1_000)
+                assertTrue(!serverThread.isAlive)
+                assertNull(serverFailure.get())
+            } finally {
+                client.close()
+                server.close()
+                serverThread.join(1_000)
+            }
+        }
+    }
+
     @Test
     fun framesQueryAndReadsPartialResponseLengthAndBody() {
         val loopback = InetAddress.getByName("127.0.0.1")

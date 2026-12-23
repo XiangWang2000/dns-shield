@@ -148,25 +148,26 @@ class CiRoutingTest(unittest.TestCase):
                      "app/src/main/assets/active.bin", "app/src/test/java/FooTest.kt"):
             self.assertEqual(ci.select_scope([path, "README.md"]), ("Core", []), path)
         suites = {
-            "ipv6-pass-through/test/java/Ipv6VpnPassThroughInstrumentedTest.kt": "d03",
-            "vpn-network-recovery/test/java/WifiAndAirplaneRecoveryInstrumentedTest.kt": "d04",
-            "upstream-dns/test/assets/upstream-test-server.p12": "d08",
-            "vpn-tunnel/test/java/VpnTunnelRegressionInstrumentedTest.kt": "d14",
-            "vpn-lifecycle/app/AndroidManifest.xml": "d15",
+            "ipv6-pass-through/test/java/Ipv6VpnPassThroughInstrumentedTest.kt": "ipv6-pass-through",
+            "vpn-network-recovery/test/java/WifiAndAirplaneRecoveryInstrumentedTest.kt": "vpn-network-recovery",
+            "upstream-dns/test/assets/upstream-test-server.p12": "upstream-dns",
+            "vpn-tunnel/test/java/VpnTunnelRegressionInstrumentedTest.kt": "vpn-tunnel",
+            "vpn-lifecycle/app/AndroidManifest.xml": "vpn-lifecycle",
         }
         device_root = "app/src/androidTest/device"
         for source, variant in suites.items():
             self.assertEqual(ci.select_scope([f"{device_root}/{source}"]),
                              ("Selected", [variant]), source)
         self.assertEqual(ci.select_scope([f"{device_root}/{source}" for source in suites]),
-                         ("Selected", ["d03", "d04", "d08", "d14", "d15"]))
+                         ("Selected", ["ipv6-pass-through", "upstream-dns", "vpn-lifecycle",
+                                       "vpn-network-recovery", "vpn-tunnel"]))
 
     def test_service_test_hooks_select_both_isolated_consumers(self):
         hooks = "app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnServiceTestHooks.kt"
         lifecycle_test = "app/src/androidTest/device/vpn-lifecycle/app/AndroidManifest.xml"
-        self.assertEqual(ci.select_scope([hooks]), ("Selected", ["d08", "d14"]))
+        self.assertEqual(ci.select_scope([hooks]), ("Selected", ["upstream-dns", "vpn-tunnel"]))
         self.assertEqual(ci.select_scope([lifecycle_test, hooks]),
-                         ("Selected", ["d08", "d14", "d15"]))
+                         ("Selected", ["upstream-dns", "vpn-lifecycle", "vpn-tunnel"]))
 
     def test_shared_configuration_and_unknown_paths_fail_closed(self):
         for path in ("app/build.gradle.kts", "gradle/libs.versions.toml", "gradle.properties",
@@ -204,7 +205,7 @@ class CiRoutingTest(unittest.TestCase):
         for name in configured:
             self.assertEqual(1, len(declarations.get(name, [])), name)
 
-    def test_api24_api34_and_d14_jobs_remain_in_the_required_gate(self):
+    def test_api24_api34_and_vpn_tunnel_jobs_remain_in_the_required_gate(self):
         workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         for required in (
             "name: API 24 Room and migration smoke",
@@ -219,13 +220,13 @@ class CiRoutingTest(unittest.TestCase):
             "DEVICE_RESULT: ${{ needs.device.result }}",
             'test "$DEVICE_RESULT" = success',
             'test "$API24_RESULT" = success',
-            ":app:installD14DeviceTest",
-            ":app:connectedD14DeviceTestAndroidTest",
+            ":app:installVpnTunnelTest",
+            ":app:connectedVpnTunnelTestAndroidTest",
             "VpnTunnelRegressionInstrumentedTest#committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent",
             "ACTIVATE_VPN allow",
             "android.permission.POST_NOTIFICATIONS",
-            "name: Verify D14 reload report",
-            "connected/d14DeviceTest",
+            "name: Verify VPN tunnel reload report",
+            "connected/vpnTunnelTest",
             'report_dir.glob("TEST-*.xml")',
             'case.attrib.get("classname") == class_name',
             'case.attrib.get("name") == method',
@@ -250,14 +251,14 @@ class CiRoutingTest(unittest.TestCase):
         vpn = commands["vpn"]
         self.assertEqual(vpn.count("./gradlew --daemon "), 3)
         self.assertIn("VpnFailedStartRecoveryInstrumentedTest", vpn)
-        sequence = [":app:connectedD15testAndroidTest", ":app:installD14DeviceTest",
+        sequence = [":app:connectedVpnLifecycleTestAndroidTest", ":app:installVpnTunnelTest",
                     "ACTIVATE_VPN allow", "android.permission.POST_NOTIFICATIONS",
-                    ":app:connectedD14DeviceTestAndroidTest"]
+                    ":app:connectedVpnTunnelTestAndroidTest"]
         offsets = [vpn.index(step) for step in sequence]
         self.assertEqual(offsets, sorted(offsets))
         self.assertIn("committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent", vpn)
         self.assertIn("bash tools/verify-release-logcat.sh", commands["release"])
-        self.assertIn("Verify D14 reload report\n        if: matrix.suite == 'vpn'", device)
+        self.assertIn("Verify VPN tunnel reload report\n        if: matrix.suite == 'vpn'", device)
         self.assertIn("Verify Release APK signature\n        if: matrix.suite == 'release'", device)
         self.assertIn("Get-ApkSignerDigests", device)
         release = (ci.ROOT / "tools/verify-release-logcat.sh").read_text(encoding="utf-8")
@@ -374,7 +375,8 @@ class CiRoutingTest(unittest.TestCase):
             head = git("rev-parse", "HEAD")
             event = {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}
             docs = ("Docs", [])
-            full = ("Full", ["d03", "d04", "d08", "d14", "d15"])
+            full = ("Full", ["ipv6-pass-through", "upstream-dns", "vpn-lifecycle",
+                             "vpn-network-recovery", "vpn-tunnel"])
             self.assertEqual(ci.classify(event, root), docs)
             self.assertEqual(ci.classify({"before": base, "after": head}, root), docs)
             for before in (head, "0" * 40, "f" * 40):

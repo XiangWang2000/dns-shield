@@ -44,10 +44,10 @@ class VpnServiceIntentRecoveryInstrumentedTest {
     }
 
     @Test
-    fun explicitStartAndStopUseOnlyTheIsolatedD15PackageState() = runBlocking {
+    fun explicitStartAndStopUseOnlyTheIsolatedVpnLifecyclePackageState() = runBlocking {
         assertNotEquals("io.github.xiangwang2000.dnsshield", targetContext.packageName)
-        assertTrue(targetContext.packageName.endsWith(".d15test"))
-        assertNull("Approve the isolated D15 VPN before execution", VpnService.prepare(targetContext))
+        assertTrue(targetContext.packageName.endsWith(".vpnlifecycletest"))
+        assertNull("Approve the isolated VPN lifecycle app's VPN before execution", VpnService.prepare(targetContext))
 
         ContextCompat.startForegroundService(targetContext, serviceIntent(DnsVpnService.ACTION_START))
         waitForDesiredState(expected = true)
@@ -62,7 +62,7 @@ class VpnServiceIntentRecoveryInstrumentedTest {
 
     @Test
     fun explicitStopSuppressesNullActionRecovery() = runBlocking {
-        assertNull("Approve the isolated D15 VPN before execution", VpnService.prepare(targetContext))
+        assertNull("Approve the isolated VPN lifecycle app's VPN before execution", VpnService.prepare(targetContext))
         ContextCompat.startForegroundService(targetContext, serviceIntent(DnsVpnService.ACTION_START))
         waitForLifecycle(VpnLifecycleState.RUNNING)
         targetContext.startService(serviceIntent(DnsVpnService.ACTION_STOP))
@@ -88,7 +88,7 @@ class VpnServiceIntentRecoveryInstrumentedTest {
 
     @Test
     fun systemVpnServiceActionRestoresPersistedUserIntent() = runBlocking {
-        assertNull("Approve the isolated D15 VPN before execution", VpnService.prepare(targetContext))
+        assertNull("Approve the isolated VPN lifecycle app's VPN before execution", VpnService.prepare(targetContext))
         ContextCompat.startForegroundService(targetContext, serviceIntent(DnsVpnService.ACTION_START))
         waitForLifecycle(VpnLifecycleState.RUNNING)
         targetContext.startService(serviceIntent(DnsVpnService.ACTION_STOP))
@@ -114,7 +114,7 @@ class VpnServiceIntentRecoveryInstrumentedTest {
             if (matches()) return
             SystemClock.sleep(50)
         }
-        assertTrue("D15 recovery foreground service running=$expectedRunning", matches())
+        assertTrue("VPN lifecycle recovery foreground service running=$expectedRunning", matches())
     }
 
     private fun serviceIntent(action: String): Intent =
@@ -128,7 +128,7 @@ class VpnServiceIntentRecoveryInstrumentedTest {
             SystemClock.sleep(50)
         }
         assertEquals(
-            "D15 service intent did not persist desiredEnabled=$expected",
+            "VPN lifecycle service intent did not persist desiredEnabled=$expected",
             expected,
             userIntent.getBoolean(VPN_DESIRED_ENABLED_KEY, !expected)
         )

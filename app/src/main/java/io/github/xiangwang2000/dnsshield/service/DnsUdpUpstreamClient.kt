@@ -261,8 +261,10 @@ internal object DnsUdpUpstreamClient {
             deadlineNanos - System.nanoTime() <= 0L
         ) return null
 
-        socket.disconnect()
-        socket.connect(server, port)
+        if (!socket.isConnected || socket.inetAddress != server || socket.port != port) {
+            socket.disconnect()
+            socket.connect(server, port)
+        }
         val upstreamQuery = if (requireSig0Response) query.wire else DnsMessageValidator.prepareUpstreamQuery(query)
         val upstreamTransactionId = if (requireSig0Response) {
             query.transactionId
@@ -310,7 +312,7 @@ internal object DnsUdpUpstreamClient {
                 continue
             }
             val accepted = finishPlaintextDnsResponse(
-                response, query, upstreamQuery, validation.hasSig0, requireSig0Response
+                response, query, { upstreamQuery.contentEquals(query.wire) }, validation.hasSig0, requireSig0Response
             ) {
                 DnsSig0RetryRequired(DnsUdpUpstreamEndpoint(server, port), DnsTransport.PLAINTEXT_UDP, deadlineNanos)
             }

@@ -4,7 +4,7 @@
 
 ## 共通準備
 
-微基準 runner 將 JSON 寫到 `build/`，D14 端到端報告寫到 `captures/d14/`。這些數字不作為跨裝置的通過門檻。
+微基準 runner 將 JSON 寫到 `build/`，VPN tunnel 端到端報告寫到 `captures/vpn-tunnel/`。這些數字不作為跨裝置的通過門檻。
 
 Windows 請使用 Android Studio JBR。Android runner 另需 Android SDK build tools 與 adb。
 
@@ -12,7 +12,7 @@ Windows 請使用 Android Studio JBR。Android runner 另需 Android SDK build t
 
 [共用的 Android 微基準腳本](../tools/benchmark-android-common.ps1)會安裝 Debug 與 androidTest APK。Gradle 可重用未變動的編譯產物，每輪都會在裝置執行指定測試。腳本先把新報告下載到暫存檔，確認 JSON 可解析、有裝置型號且 API 等級相符後，才替換本機報告。若腳本失敗，請勿把上次的報告當成本次結果。
 
-這些 runner 使用一般 Debug applicationId（不是 D03／D04／D08 等隔離套件）；請在專用測試裝置執行，避免覆蓋同簽章的既有安裝。
+這些 runner 使用一般 Debug applicationId（不是 IPv6 pass-through／VPN network recovery／Upstream DNS 等隔離套件）；請在專用測試裝置執行，避免覆蓋同簽章的既有安裝。
 
 ## Host JVM：Public Suffix resolver
 
@@ -28,12 +28,12 @@ Windows 請使用 Android Studio JBR。Android runner 另需 Android SDK build t
 
 ## Host JVM：DNS 熱路徑
 
-適用於比較每筆查詢路徑上的封包處理、回應解析與日誌格式化成本。三個測試都在一般 JVM 執行，不需要 adb；結果只描述 host JVM，不是 Android 實機耗電或延遲。
+這三項測試在主機 JVM 執行，涵蓋封包處理、DNS 回應驗證與快取、UDP 回覆準備及日誌格式化。執行時不需要 adb。
 
 | 測試類別 | 量測內容 | 結果標記 |
 | --- | --- | --- |
 | DnsHotPathBenchmarkTest | 查詢／回應封包處理 | DNS_HOTPATH_BENCHMARK |
-| DnsResponseParseBenchmarkTest | DNS response 解析 | DNS_RESPONSE_PARSE_BENCHMARK |
+| DnsResponseParseBenchmarkTest | DoH 回應驗證、快取與 UDP 送達 | DNS_RESPONSE_PARSE_BENCHMARK |
 | DnsLogFormattingBenchmarkTest | txid 與時間戳格式化 | DNS_LOG_FORMAT_BENCHMARK |
 
 `tools/benchmark_dns_hotpath.ps1` 會用 `--rerun-tasks` 執行第一個測試並印出結果標記；其餘兩個可直接指定測試類別：
@@ -45,6 +45,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/benchmark_dns_hotpath.
 ~~~
 
 輸出位於 app/build/test-results/testDebugUnitTest/TEST-*.xml 的 `<system-out>`；沒有時間門檻，請比較相同機器、相同 JVM、相鄰回合的相對倍率，不要跨裝置推論。
+
+`DnsResponseParseBenchmarkTest` 使用相同的 A、AAAA、NXDOMAIN/SOA、RRSIG 和 60 筆 AAAA 回應比較兩條路徑。兩者先一起暖機，再逐輪交換測量順序。
+
+- `legacy` 保留舊測試的重複驗證、從原始回應建立快取，以及每次傳送前都呼叫 `truncateResponseForClient` 的行為。
+- `validated_metadata` 使用正式程式的 `readValidatedResponse`，沿用驗證時取得的快取資訊，僅在回應超過 UDP 上限時才進行截斷處理。
+
+測試另涵蓋快取命中及五個用戶端共用同一筆上游回應。計時前會逐位元組比對兩條路徑的結果，核對各用戶端的交易 ID，並檢查 IPv4／IPv6 大型回應的大小及 TC 旗標。
+
+`structural_*` 欄位依各情境的函式呼叫推算。時間與記憶體配置量來自主機 JVM，未涵蓋 OkHttp、網路或 TUN，無法據此推算 Android 實機耗電或完整查詢延遲。
 
 時間戳的數字以單次格式化計算。`timestamp_speedup` 的對照組每次都會新建 `SimpleDateFormat`；要評估快取實作之間的差異，請在同一環境配對量測改動前後版本，不要直接使用這個倍率。
 
@@ -92,50 +101,50 @@ Instrumentation 使用四筆 active.bin fixture；它會建立 app-private 測�
 
 [UserRuleLookupInstrumentedBenchmarkTest](../app/src/androidTest/java/io/github/xiangwang2000/dnsshield/blocking/UserRuleLookupInstrumentedBenchmarkTest.kt) 分別量測名稱正規化（normalize）、含正規化的使用者規則比對（lookup）及 DNS A 查詢封包解析（parse）。三者獨立計時，不應相加。測試建立 512 條規則，重用 1,024 個小寫 ASCII 查詢名稱，等量涵蓋精確放行、父網域封鎖、含底線的服務名稱及未命中。每個階段先暖機 3 批，再記錄 9 批，每批 8,192 次，每次都核對結果。
 
-在專用測試裝置用 D08 隔離套件執行。這組命令直接讀取測試輸出，無須啟動 VPN。
+在專用測試裝置用 Upstream DNS 隔離套件執行。這組命令直接讀取測試輸出，無須啟動 VPN。
 
 ~~~powershell
 $serial = '<adb-serial>'
-.\gradlew.bat -PandroidTestBuildType=d08test :app:assembleD08test :app:assembleD08testAndroidTest
-adb -s $serial install -r -t app/build/outputs/apk/d08test/app-d08test.apk
-adb -s $serial install -r -t app/build/outputs/apk/androidTest/d08test/app-d08test-androidTest.apk
-adb -s $serial shell am instrument -w -r -e class io.github.xiangwang2000.dnsshield.blocking.UserRuleLookupInstrumentedBenchmarkTest io.github.xiangwang2000.dnsshield.d08test.test/androidx.test.runner.AndroidJUnitRunner
+.\gradlew.bat -PandroidTestBuildType=upstreamDnsTest :app:assembleUpstreamDnsTest :app:assembleUpstreamDnsTestAndroidTest
+adb -s $serial install -r -t app/build/outputs/apk/upstreamDnsTest/app-upstreamDnsTest.apk
+adb -s $serial install -r -t app/build/outputs/apk/androidTest/upstreamDnsTest/app-upstreamDnsTest-androidTest.apk
+adb -s $serial shell am instrument -w -r -e class io.github.xiangwang2000.dnsshield.blocking.UserRuleLookupInstrumentedBenchmarkTest io.github.xiangwang2000.dnsshield.upstreamdnstest.test/androidx.test.runner.AndroidJUnitRunner
 adb -s $serial logcat -d -s System.out:I | Select-String 'RULE_LOOKUP stage=' | Select-Object -Last 27
 ~~~
 
-確認本輪通過、27 筆輸出的 PID 與時間相符，每個階段各 9 筆。各批的 wallNs、cpuNs 和 processBytes 除以 n 後，分階段取中位數。cpuNs 只計測試執行緒，processBytes 是整個程序的 ART 估計值。配置增量為零時，仍可能有計數精度以下的配置。前兩項重用已解碼的名稱，解析則使用事先編碼好的封包並核對解析出的名稱。計時不含規則建置、封包產生、上游網路或完整 VPN 處理時間。端到端延遲請另跑 D14。
+確認本輪通過、27 筆輸出的 PID 與時間相符，每個階段各 9 筆。各批的 wallNs、cpuNs 和 processBytes 除以 n 後，分階段取中位數。cpuNs 只計測試執行緒，processBytes 是整個程序的 ART 估計值。配置增量為零時，仍可能有計數精度以下的配置。前兩項重用已解碼的名稱，解析則使用事先編碼好的封包並核對解析出的名稱。計時不含規則建置、封包產生、上游網路或完整 VPN 處理時間。端到端延遲請另跑 VPN tunnel。
 
 ## Android 正式清單與使用者規則
 
-[DomainPolicyCostInstrumentedTest](../app/src/androidTest/java/io/github/xiangwang2000/dnsshield/blocking/DomainPolicyCostInstrumentedTest.kt) 使用 APK 隨附的兩份正式資產和 512 條使用者規則。沿用上一節的 D08 建置與安裝步驟，在專用裝置執行下列命令。
+[DomainPolicyCostInstrumentedTest](../app/src/androidTest/java/io/github/xiangwang2000/dnsshield/blocking/DomainPolicyCostInstrumentedTest.kt) 使用 APK 隨附的兩份正式資產和 512 條使用者規則。沿用上一節的 Upstream DNS 建置與安裝步驟，在專用裝置執行下列命令。
 
 ~~~powershell
-adb -s $serial shell am instrument -w -r -e class io.github.xiangwang2000.dnsshield.blocking.DomainPolicyCostInstrumentedTest io.github.xiangwang2000.dnsshield.d08test.test/androidx.test.runner.AndroidJUnitRunner
+adb -s $serial shell am instrument -w -r -e class io.github.xiangwang2000.dnsshield.blocking.DomainPolicyCostInstrumentedTest io.github.xiangwang2000.dnsshield.upstreamdnstest.test/androidx.test.runner.AndroidJUnitRunner
 adb -s $serial logcat -d -s System.out:I | Select-String 'POLICY_(COST|LOAD) ' | Select-Object -Last 19
 ~~~
 
 核對測試成功、時間及 PID。每輪 1 筆 POLICY_LOAD 包含首次讀取、驗證和建立公用尾碼解析器的耗時。POLICY_COST 的 psl 階段含一般、私人、例外及預設尾碼，policy 階段等量涵蓋正式清單精確封鎖、父網域封鎖、兩類放行、使用者父網域封鎖和精確放行。精確封鎖使用重複的已知命中名稱。兩階段都先暖機 3 批，再量測 9 批，每批分別 4,096 及 6,144 次，逐筆核對答案。
 
-採用上一節的每筆中位數算法。相同裝置上交錯執行兩個版本，分開報告各階段的結果。policy 直接呼叫組合規則比對器，沒有服務層的判定快取和 DNS 回應快取。完整 TUN 延遲由 D14 另測，兩者的倍率不能相乘。
+採用上一節的每筆中位數算法。相同裝置上交錯執行兩個版本，分開報告各階段的結果。policy 直接呼叫組合規則比對器，沒有服務層的判定快取和 DNS 回應快取。完整 TUN 延遲由 VPN tunnel 另測，兩者的倍率不能相乘。
 
 回應快取命中時可直接回覆。即使未命中，同一網域仍可能沿用判定快取，省去規則比對。假設某一步原占整筆延遲的 10%，該步加速 11 倍，其他耗時不變，整筆加速約為 `1 / (0.90 + 0.10 / 11) ≈ 1.10` 倍。此比例僅供示範。測試程序的 CPU 時間也包含用戶端與模擬上游，無法據此推算手機耗電。
 
-## D14 端到端延遲的固定基準
+## VPN tunnel 端到端延遲的固定基準
 
 累積比較固定使用 v1.9.1 的提交 `022883240e2f25fa2445c5dc103efeef1caed1a4`。這是開始這系列效能改善前可從 Git 重建的版本，當時的未提交狀態無法從提交還原。保留完整提交和子模組版本，勿把上次量到的最快數字當作新基準。每次更換裝置、系統或建置條件，都要在相同環境重新量測這份固定程式碼。
 
-在獨立目錄建置固定提交、本輪修改前和本輪修改後的版本。三者使用相同的 [D14 量測程式](../app/src/androidTest/device/vpn-tunnel/test/java/io/github/xiangwang2000/dnsshield/service/VpnTunnelEndToEndInstrumentedBenchmarkTest.kt) 與本機測試上游。在專用測試裝置上從各版本根目錄安裝配對的 App 及測試 APK。測試要求 VPN 權限時，請核准隔離套件。請把範例序號和標籤換成實際裝置及輪次。以下使用目前的腳本名稱。若在 v1.9.1 固定提交執行，請將腳本檔名換成該版的 `d14-device-test.ps1`。
+在獨立目錄建置固定提交、本輪修改前和本輪修改後的版本。三者使用相同的 [VPN tunnel 量測程式](../app/src/androidTest/device/vpn-tunnel/test/java/io/github/xiangwang2000/dnsshield/service/VpnTunnelEndToEndInstrumentedBenchmarkTest.kt) 與本機測試上游。在專用測試裝置上從各版本根目錄安裝配對的 App 及測試 APK。測試要求 VPN 權限時，請核准隔離套件。請把範例序號和標籤換成實際裝置及輪次。以下使用目前的腳本名稱。若在 v1.9.1 固定提交執行，請改用該提交原有的舊版隧道測試腳本。
 
 ~~~powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-vpn-tunnel.ps1 -Action Install -Serial emulator-5580
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-vpn-tunnel.ps1 -Action Run -Serial emulator-5580 -BenchmarkLabel fixed-o1
 ~~~
 
-從 `captures/d14/` 讀取各輪 JSON。確認測試成功、無逾時、無過載、無未結案查詢。命中網域包含初次填入只應有一次上游查詢。未命中含 200 筆預熱共 1,200 次上游請求，答案快取命中增量應為零。故障情境刻意產生一次失敗。每種情境各取 1,000 筆正式樣本。
+從 `captures/vpn-tunnel/` 讀取各輪 JSON。確認測試成功、無逾時、無過載、無未結案查詢。命中網域包含初次填入只應有一次上游查詢。未命中含 200 筆預熱共 1,200 次上游請求，答案快取命中增量應為零。故障情境刻意產生一次失敗。每種情境各取 1,000 筆正式樣本。
 
 2026-12-13 在 API 35 唯讀模擬器上，將三版的六種排列各跑一次。下表為各版本六輪分位數的中位數。累積倍率用固定版本的延遲除以修改後延遲，本輪倍率用修改前延遲除以修改後延遲。最後一欄逐組比較修改前後。
 
-|D14 指標|固定提交|本輪修改前|本輪修改後|累積倍率|本輪倍率|本輪降低組數|
+|VPN tunnel 指標|固定提交|本輪修改前|本輪修改後|累積倍率|本輪倍率|本輪降低組數|
 |---|---:|---:|---:|---:|---:|---:|
 |命中 P50 ms|0.1874|0.1851|0.1845|1.02×|1.00×|3/6|
 |命中 P95 ms|0.3482|0.3470|0.3230|1.08×|1.07×|4/6|
@@ -152,7 +161,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-vpn-tunnel.ps1 
 
 在同一測試程序中，將用戶端和 TUN 讀取執行緒限制在同一個虛擬 CPU，兩次測試的快取命中 P50 分別為 0.055、0.040 ms。分開放在不同虛擬 CPU 時，分別為 0.400、0.147 ms。這項隔離實驗能重現快慢差異，無法證明先前單一輪次的 CPU 位置。應保留所有輪次，並比較各組方向。正式程式沒有固定 CPU 親和性。
 
-另以相同的 D14 測試 APK、實際 TUN 與回環 UDP 上游，比較獨立讀取執行緒修改前（A）和修改後（B）。兩個時段分別按 ABBA、BAAB 執行，每輪測試 1、8、20 路並行的快取命中及唯一未命中，各 1,200 筆。57,600 筆的交易 ID、成功回應與上游請求次數都符合預期。兩時段絕對延遲差異大，以下分開比較，每個時段合併同版的兩輪。
+另以相同的 VPN tunnel 測試 APK、實際 TUN 與回環 UDP 上游，比較獨立讀取執行緒修改前（A）和修改後（B）。兩個時段分別按 ABBA、BAAB 執行，每輪測試 1、8、20 路並行的快取命中及唯一未命中，各 1,200 筆。57,600 筆的交易 ID、成功回應與上游請求次數都符合預期。兩時段絕對延遲差異大，以下分開比較，每個時段合併同版的兩輪。
 
 |指標|第一時段 A → B|第二時段 A → B|
 |---|---:|---:|
@@ -167,7 +176,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-vpn-tunnel.ps1 
 
 ### 本機傳輸對照的限制
 
-同一台 API 35 模擬器上，另用隔離的 D08 測試副本比較傳輸層。每種模式預熱 20 筆後量 300 筆，四輪輪換執行順序。各輪 P50 的中位數分別為每次新建 UDP socket 0.800 ms、循序重用 UDP socket 0.651 ms、重用 DoH 連線 1.010 ms、重用 DoT 連線 0.432 ms。用戶端和本機伺服器的實作不同，這組數字不能直接套用到 D14 或真實網路。
+同一台 API 35 模擬器上，另用隔離的 Upstream DNS 測試副本比較傳輸層。每種模式預熱 20 筆後量 300 筆，四輪輪換執行順序。各輪 P50 的中位數分別為每次新建 UDP socket 0.800 ms、循序重用 UDP socket 0.651 ms、重用 DoH 連線 1.010 ms、重用 DoT 連線 0.432 ms。用戶端和本機伺服器的實作不同，這組數字不能直接套用到 VPN tunnel 或真實網路。
 
 DoH 使用專案的 OkHttp 查詢並限制為 HTTP/1.1。DoT 僅為循序查詢的測試原型。兩者皆核對測試憑證、驗證答案並確認每輪只用一條 TLS 連線。此處不含首次握手、VPN 保護、TUN 或實網。未驗證 HTTP/2、DoT 併發與切網。正式版保留現行解析器和備援設定。
 
@@ -196,7 +205,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/benchmark-runtime-doma
 
 先看 JSON 的輸入識別、裝置/API/ABI 或 JBR 資訊，再比較相同 runner 的同環境重跑結果。更換 artifact、runtime、OS、電源或熱狀態時，建立新的比較基準。
 
-JVM host benchmark 只描述 host JVM；Android instrumentation 只描述其已執行的測量步驟。微基準不包括完整 App 冷啟動、VPN 權限、TUN 建立、Room 初始化或上游 DNS 交易。D14 查詢延遲則涵蓋已建立的 TUN，未命中時包含本機上游收發。
+JVM host benchmark 只描述 host JVM；Android instrumentation 只描述其已執行的測量步驟。微基準不包括完整 App 冷啟動、VPN 權限、TUN 建立、Room 初始化或上游 DNS 交易。VPN tunnel 查詢延遲則涵蓋已建立的 TUN，未命中時包含本機上游收發。
 
 first load、warm load、cached load 與 policy assembly 是不同路徑，不要合併成一個啟動時間。Runtime policy 的缺少 active.bin 結果也不同於有效 production blocklist 首次載入。
 

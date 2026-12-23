@@ -22,23 +22,23 @@ internal class DnsVpnServiceTestHooks(
     private val reportIpv4Overlap: (Long) -> Unit
 ) {
     @Volatile
-    private var d08StartupBenchmarkIsolation = false
+    private var upstreamDnsStartupBenchmarkIsolation = false
 
     @Volatile
-    private var d14BlockingPauseDurationOverrideMillis: Long? = null
+    private var vpnTunnelBlockingPauseDurationOverrideMillis: Long? = null
 
     internal val isolatePackages: Boolean
-        get() = BuildConfig.D14_DEVICE_TEST || d08StartupBenchmarkIsolation
+        get() = BuildConfig.VPN_TUNNEL_DEVICE_TEST || upstreamDnsStartupBenchmarkIsolation
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun setD08StartupBenchmarkIsolation(enabled: Boolean) {
-        requireD08Variant()
-        d08StartupBenchmarkIsolation = enabled
+    internal fun setUpstreamDnsStartupBenchmarkIsolation(enabled: Boolean) {
+        requireUpstreamDnsVariant()
+        upstreamDnsStartupBenchmarkIsolation = enabled
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun setD08TestPlaintextFallbackPolicy(resolverId: Int, allowed: Boolean) {
-        requireD08Variant()
+    internal fun setUpstreamDnsTestPlaintextFallbackPolicy(resolverId: Int, allowed: Boolean) {
+        requireUpstreamDnsVariant()
         val revision = ResolverCommandRuntime.revisions.next()
         check(plaintextFallbackFence.requestPolicy(resolverId, revision, allowed))
         check(plaintextFallbackFence.markPersisted(resolverId, revision, allowed))
@@ -47,13 +47,13 @@ internal class DnsVpnServiceTestHooks(
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun runD08TestPlaintextSend(
+    internal fun runUpstreamDnsTestPlaintextSend(
         resolverId: Int,
         snapshotAllowsPlaintext: Boolean,
         currentPolicyAllowsPlaintext: () -> Boolean,
         send: () -> Unit
     ): Boolean {
-        requireD08Variant()
+        requireUpstreamDnsVariant()
         return plaintextFallbackFence.sendIfAllowed(
             resolverId,
             snapshotAllowsPlaintext,
@@ -63,14 +63,14 @@ internal class DnsVpnServiceTestHooks(
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun recordD08TestBlockedDomain(domain: String, reason: DnsDecisionReason) {
-        requireD08Variant()
+    internal fun recordUpstreamDnsTestBlockedDomain(domain: String, reason: DnsDecisionReason) {
+        requireUpstreamDnsVariant()
         DnsLogRuntime.recordDomainDecision(domain, reason)
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun setD08TestHttpClient(client: OkHttpClient?) {
-        requireD08Variant()
+    internal fun setUpstreamDnsTestHttpClient(client: OkHttpClient?) {
+        requireUpstreamDnsVariant()
         replaceHttpClient(client)
     }
 
@@ -78,49 +78,49 @@ internal class DnsVpnServiceTestHooks(
     internal fun diagnosticsSnapshot(): DnsDiagnosticsSnapshot = DnsLogRuntime.diagnosticsSnapshot()
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun resetD14Diagnostics() {
-        requireD14Variant()
+    internal fun resetVpnTunnelDiagnostics() {
+        requireVpnTunnelVariant()
         DnsLogRuntime.resetDiagnostics()
-        resetD14PacketRejectionCounts()
+        resetVpnTunnelPacketRejectionCounts()
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun d14PacketRejectionCountsSnapshot(): Map<String, Long> {
-        requireD14Variant()
+    internal fun vpnTunnelPacketRejectionCountsSnapshot(): Map<String, Long> {
+        requireVpnTunnelVariant()
         return PacketRejectionReason.values().associate { reason ->
-            reason.name to d14PacketRejectionCounts.get(reason.ordinal)
+            reason.name to vpnTunnelPacketRejectionCounts.get(reason.ordinal)
         }
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun resetD14PacketRejectionCounts() {
-        requireD14Variant()
+    internal fun resetVpnTunnelPacketRejectionCounts() {
+        requireVpnTunnelVariant()
         for (reason in PacketRejectionReason.values()) {
-            d14PacketRejectionCounts.set(reason.ordinal, 0L)
+            vpnTunnelPacketRejectionCounts.set(reason.ordinal, 0L)
         }
     }
 
-    private val d14PacketRejectionCounts =
+    private val vpnTunnelPacketRejectionCounts =
         AtomicLongArray(PacketRejectionReason.values().size)
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal val d14PolicyAssemblyNanos: AtomicLong
+    internal val vpnTunnelPolicyAssemblyNanos: AtomicLong
         get() {
-            requireD14Variant()
+            requireVpnTunnelVariant()
             return policyAssemblyNanos
         }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal val d14NetworkChangeCount: AtomicLong
+    internal val vpnTunnelNetworkChangeCount: AtomicLong
         get() {
-            requireD14Variant()
+            requireVpnTunnelVariant()
             return networkChangeCount
         }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal val d14UnderlyingNetworkSnapshot: AtomicReference<UnderlyingNetworkSnapshot?>
+    internal val vpnTunnelUnderlyingNetworkSnapshot: AtomicReference<UnderlyingNetworkSnapshot?>
         get() {
-            requireD14Variant()
+            requireVpnTunnelVariant()
             return underlyingNetworkSnapshot
         }
 
@@ -129,97 +129,97 @@ internal class DnsVpnServiceTestHooks(
     private val underlyingNetworkSnapshot = AtomicReference<UnderlyingNetworkSnapshot?>(null)
 
     internal fun upstreamOverride(context: Context): Pair<String, Int>? {
-        if (!BuildConfig.D14_DEVICE_TEST) return null
-        val preferences = context.getSharedPreferences(D14_TEST_PREFS_NAME, Context.MODE_PRIVATE)
-        val host = preferences.getString(D14_TEST_UPSTREAM_HOST_KEY, null)
-            ?: throw IOException("D14 test upstream host is missing; refusing non-test DNS.")
+        if (!BuildConfig.VPN_TUNNEL_DEVICE_TEST) return null
+        val preferences = context.getSharedPreferences(VPN_TUNNEL_TEST_PREFS_NAME, Context.MODE_PRIVATE)
+        val host = preferences.getString(VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY, null)
+            ?: throw IOException("VPN tunnel test upstream host is missing; refusing non-test DNS.")
         val isLoopbackLiteral = host.matches(Regex("127(?:\\.\\d{1,3}){3}")) ||
             host == "::1" || host == "0:0:0:0:0:0:0:1"
         if (!isLoopbackLiteral) {
-            throw IOException("D14 test upstream must be a loopback IP literal.")
+            throw IOException("VPN tunnel test upstream must be a loopback IP literal.")
         }
         val address = InetAddress.getByName(host)
         if (!address.isLoopbackAddress) {
-            throw IOException("D14 test upstream is not loopback.")
+            throw IOException("VPN tunnel test upstream is not loopback.")
         }
-        val port = preferences.getInt(D14_TEST_UPSTREAM_PORT_KEY, -1)
+        val port = preferences.getInt(VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY, -1)
             .takeIf { it in 1..65_535 }
-            ?: throw IOException("D14 test upstream port is missing or invalid.")
-        return (address.hostAddress ?: throw IOException("D14 test upstream host has no IP address.")) to port
+            ?: throw IOException("VPN tunnel test upstream port is missing or invalid.")
+        return (address.hostAddress ?: throw IOException("VPN tunnel test upstream host has no IP address.")) to port
     }
 
-    internal fun recordD14PolicyAssemblyNanos(elapsedNanos: Long) {
-        if (BuildConfig.D14_DEVICE_TEST) policyAssemblyNanos.set(elapsedNanos)
+    internal fun recordVpnTunnelPolicyAssemblyNanos(elapsedNanos: Long) {
+        if (BuildConfig.VPN_TUNNEL_DEVICE_TEST) policyAssemblyNanos.set(elapsedNanos)
     }
 
-    internal fun recordD14NetworkSnapshot(
+    internal fun recordVpnTunnelNetworkSnapshot(
         snapshot: UnderlyingNetworkSnapshot,
         countChange: Boolean = false
     ) {
-        if (!BuildConfig.D14_DEVICE_TEST) return
+        if (!BuildConfig.VPN_TUNNEL_DEVICE_TEST) return
         underlyingNetworkSnapshot.set(snapshot)
         if (countChange) networkChangeCount.incrementAndGet()
     }
 
-    internal fun recordD14PacketRejection(reason: PacketRejectionReason) {
-        if (BuildConfig.D14_DEVICE_TEST) d14PacketRejectionCounts.incrementAndGet(reason.ordinal)
+    internal fun recordVpnTunnelPacketRejection(reason: PacketRejectionReason) {
+        if (BuildConfig.VPN_TUNNEL_DEVICE_TEST) vpnTunnelPacketRejectionCounts.incrementAndGet(reason.ordinal)
     }
 
     // The hook belongs to the process, so recreating the service cannot reset the count.
-    private val d14TunnelChanges = AtomicLong()
+    private val vpnTunnelChanges = AtomicLong()
 
-    internal fun recordD14TunnelChange() {
-        if (BuildConfig.D14_DEVICE_TEST) d14TunnelChanges.incrementAndGet()
+    internal fun recordVpnTunnelChange() {
+        if (BuildConfig.VPN_TUNNEL_DEVICE_TEST) vpnTunnelChanges.incrementAndGet()
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun d14TunnelChangeCount(): Long {
-        requireD14Variant()
-        return d14TunnelChanges.get()
+    internal fun vpnTunnelChangeCount(): Long {
+        requireVpnTunnelVariant()
+        return vpnTunnelChanges.get()
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun reportD14Ipv4Overlap(networkId: Long) {
-        requireD14Variant()
+    internal fun reportVpnTunnelIpv4Overlap(networkId: Long) {
+        requireVpnTunnelVariant()
         reportIpv4Overlap(networkId)
     }
 
     internal fun blockingPauseDurationMillis(defaultDurationMillis: Long): Long =
-        if (BuildConfig.D14_DEVICE_TEST) {
-            d14BlockingPauseDurationOverrideMillis ?: defaultDurationMillis
+        if (BuildConfig.VPN_TUNNEL_DEVICE_TEST) {
+            vpnTunnelBlockingPauseDurationOverrideMillis ?: defaultDurationMillis
         } else {
             defaultDurationMillis
         }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun setD14TestBlockingPauseDurationMillis(durationMillis: Long?) {
-        requireD14Variant()
+    internal fun setVpnTunnelTestBlockingPauseDurationMillis(durationMillis: Long?) {
+        requireVpnTunnelVariant()
         require(durationMillis == null || durationMillis in 1L..60_000L) {
-            "D14 test pause duration must be null or between 1 and 60,000 ms."
+            "VPN tunnel test pause duration must be null or between 1 and 60,000 ms."
         }
-        d14BlockingPauseDurationOverrideMillis = durationMillis
+        vpnTunnelBlockingPauseDurationOverrideMillis = durationMillis
     }
 
-    private fun requireD08Variant() {
-        check(BuildConfig.APPLICATION_ID.endsWith(".d08test")) {
-            "This test hook is available only in the D08 test variant."
+    private fun requireUpstreamDnsVariant() {
+        check(BuildConfig.APPLICATION_ID.endsWith(".upstreamdnstest")) {
+            "This test hook is available only in the Upstream DNS test variant."
         }
     }
 
-    private fun requireD14Variant() {
-        check(BuildConfig.D14_DEVICE_TEST) {
-            "This test hook is available only in the D14 device-test variant."
+    private fun requireVpnTunnelVariant() {
+        check(BuildConfig.VPN_TUNNEL_DEVICE_TEST) {
+            "This test hook is available only in the VPN tunnel device-test variant."
         }
     }
 
     companion object {
         @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-        internal const val D14_TEST_PREFS_NAME = "d14_device_test"
+        internal const val VPN_TUNNEL_TEST_PREFS_NAME = "vpn_tunnel_test"
 
         @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-        internal const val D14_TEST_UPSTREAM_HOST_KEY = "upstream_host"
+        internal const val VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY = "upstream_host"
 
         @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-        internal const val D14_TEST_UPSTREAM_PORT_KEY = "upstream_port"
+        internal const val VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY = "upstream_port"
     }
 }

@@ -10,13 +10,6 @@ internal class DohFailureBackoff(
 ) {
     data class Generation(val resolverGeneration: Int, val networkGeneration: Long)
 
-    private data class EndpointIdentity(
-        val url: String,
-        val hostname: String,
-        val bootstrapAddresses: List<String>,
-        val isCustom: Boolean
-    )
-
     private class State(
         var consecutiveFailures: Int = 0,
         var retryAfterNanos: Long = 0L,
@@ -25,7 +18,7 @@ internal class DohFailureBackoff(
 
     private val cooldownNanos = cooldownMillis * NANOS_PER_MILLISECOND
     private val lock = Any()
-    private val states = HashMap<EndpointIdentity, State>()
+    private val states = HashMap<DnsDohEndpoint, State>()
     private var activeGeneration = Generation(resolverGeneration = 0, networkGeneration = 0L)
 
     init {
@@ -35,10 +28,10 @@ internal class DohFailureBackoff(
 
     fun tryAcquire(endpoint: DnsDohEndpoint, generation: Generation): Boolean = synchronized(lock) {
         if (generation != activeGeneration) return@synchronized false
-        tryAcquireLocked(endpoint.identity())
+        tryAcquireLocked(endpoint)
     }
 
-    private fun tryAcquireLocked(endpoint: EndpointIdentity): Boolean {
+    private fun tryAcquireLocked(endpoint: DnsDohEndpoint): Boolean {
         val state = states[endpoint] ?: return true
         if (state.retryAfterNanos == 0L) return true
 
@@ -51,17 +44,17 @@ internal class DohFailureBackoff(
 
     fun recordSuccess(endpoint: DnsDohEndpoint, generation: Generation) {
         synchronized(lock) {
-            if (generation == activeGeneration) states.remove(endpoint.identity())
+            if (generation == activeGeneration) states.remove(endpoint)
         }
     }
 
     fun recordFailure(endpoint: DnsDohEndpoint, generation: Generation) {
         synchronized(lock) {
-            if (generation == activeGeneration) recordFailureLocked(endpoint.identity())
+            if (generation == activeGeneration) recordFailureLocked(endpoint)
         }
     }
 
-    private fun recordFailureLocked(endpoint: EndpointIdentity) {
+    private fun recordFailureLocked(endpoint: DnsDohEndpoint) {
         val now = nanoTime()
         val state = states.getOrPut(endpoint, ::State)
 
@@ -78,7 +71,7 @@ internal class DohFailureBackoff(
 
     fun cancelAttempt(endpoint: DnsDohEndpoint, generation: Generation) {
         synchronized(lock) {
-            if (generation == activeGeneration) states[endpoint.identity()]?.probeInFlight = false
+            if (generation == activeGeneration) states[endpoint]?.probeInFlight = false
         }
     }
 
@@ -90,13 +83,6 @@ internal class DohFailureBackoff(
             }
         }
     }
-
-    private fun DnsDohEndpoint.identity() = EndpointIdentity(
-        url = url,
-        hostname = hostname,
-        bootstrapAddresses = bootstrapAddresses.toList(),
-        isCustom = isCustom
-    )
 
     private companion object {
         const val DEFAULT_FAILURE_THRESHOLD = 3

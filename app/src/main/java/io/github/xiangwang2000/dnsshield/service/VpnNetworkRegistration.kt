@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import io.github.xiangwang2000.dnsshield.BuildConfig
+import io.github.xiangwang2000.dnsshield.logWarning
 import kotlinx.coroutines.CompletableDeferred
 
 /** One set of Android callbacks. The service checks the registration token before applying any change. */
@@ -190,7 +191,7 @@ internal class VpnNetworkRegistration(
             try {
                 manager.unregisterNetworkCallback(callback)
             } catch (exception: Exception) {
-                Log.w(DnsVpnService.TAG, "Unable to unregister an underlying network callback", exception)
+                logWarning(DnsVpnService.TAG, "Unable to unregister an underlying network callback", exception)
             }
         }
     }
@@ -210,7 +211,7 @@ internal fun networkAddressConflict(
     manager: ConnectivityManager,
     network: Network,
     selectedIpv4NetworkId: Long?,
-    d14Ipv4Overlap: Boolean = false,
+    vpnTunnelIpv4Overlap: Boolean = false,
     resolvePhysicalDefaultId: () -> Long? = { null }
 ): VpnAddressConflict? {
     val capabilities = manager.getNetworkCapabilities(network) ?: return null
@@ -218,7 +219,7 @@ internal fun networkAddressConflict(
     return manager.getLinkProperties(network)?.vpnAddressConflict(
         network.networkHandle,
         selectedIpv4NetworkId,
-        BuildConfig.D14_DEVICE_TEST && d14Ipv4Overlap,
+        BuildConfig.VPN_TUNNEL_DEVICE_TEST && vpnTunnelIpv4Overlap,
         resolvePhysicalDefaultId
     )
 }

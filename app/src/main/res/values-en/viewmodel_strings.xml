@@ -24,6 +24,7 @@
     <string name="excluded_apps_load_error">Could not load the app list. Try again.</string>
     <string name="excluded_app_added_log">Excluded %1$s (%2$s).</string>
     <string name="excluded_app_removed_log">Removed %1$s from the exclusions.</string>
+    <string name="excluded_app_update_failed_log">Could not update exclusions for %1$s. Try again later.</string>
     <string name="excluded_apps_restart_log">Exclusions updated. Tap Restart now to apply them.</string>
     <string name="resolver_system_android_required">Requires Android 10 or later</string>
     <string name="resolver_missing">Could not find this DNS resolver. Select a resolver again.</string>

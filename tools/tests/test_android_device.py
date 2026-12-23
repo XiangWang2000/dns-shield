@@ -62,17 +62,17 @@ class AndroidDeviceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             for instrumentation in (False, True):
                 folder = Path(directory, "app/build/outputs/apk",
-                              "androidTest" if instrumentation else "", "d04DeviceTest")
+                              "androidTest" if instrumentation else "", "vpnNetworkRecoveryTest")
                 folder.mkdir(parents=True)
-                package = "io.github.xiangwang2000.dnsshield.d04test"
+                package = "io.github.xiangwang2000.dnsshield.vpnnetworkrecoverytest"
                 (folder / "output-metadata.json").write_text(json.dumps({
                     "applicationId": package + (".test" if instrumentation else ""),
-                    "variantName": "d04DeviceTest" + ("AndroidTest" if instrumentation else ""),
+                    "variantName": "vpnNetworkRecoveryTest" + ("AndroidTest" if instrumentation else ""),
                     "elements": [{"outputFile": "fixture.apk"}],
                 }), encoding="utf-8")
                 (folder / "fixture.apk").touch()
             self.run_script(r"""
-                . ./tools/vpn-device.ps1 -Suite d04
+                . ./tools/vpn-device.ps1 -Suite vpn-network-recovery
                 $Root = $env:APK_FIXTURE
                 foreach ($instrumentation in @($false, $true)) {
                     $apk = Get-VpnTestApk -Instrumentation:$instrumentation

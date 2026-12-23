@@ -4,6 +4,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -30,8 +31,10 @@ internal object DnsTcpUpstreamClient {
             }
             true
         },
+        sendQueryBuffers: ((Socket, Array<ByteBuffer>) -> Boolean)? = null,
         transactionIdSource: () -> Int = DnsMessageValidator::nextPlaintextTransactionId,
-        requireSig0Response: Boolean = false
+        requireSig0Response: Boolean = false,
+        reuseConnectedSocket: Boolean = false
     ): ByteArray? {
         val startedAtNanos = System.nanoTime()
         val remainingMillis = deadline.remainingMillis(startedAtNanos)
@@ -57,8 +60,10 @@ internal object DnsTcpUpstreamClient {
                         attemptDeadlineNanos,
                         prepareSocket,
                         sendQueryFrame,
+                        sendQueryBuffers,
                         transactionIdSource,
-                        requireSig0Response
+                        requireSig0Response,
+                        reuseConnectedSocket
                     )
                 }
                 if (continuation.isActive) continuation.resumeWith(result)
@@ -81,6 +86,7 @@ internal object DnsTcpUpstreamClient {
             }
             true
         },
+        sendQueryBuffers: ((Socket, Array<ByteBuffer>) -> Boolean)? = null,
         transactionIdSource: () -> Int = DnsMessageValidator::nextPlaintextTransactionId
     ): ByteArray? {
         if (timeoutMillis <= 0) return null
@@ -93,6 +99,7 @@ internal object DnsTcpUpstreamClient {
             deadlineNanos,
             prepareSocket,
             sendQueryFrame,
+            sendQueryBuffers,
             transactionIdSource
         )
     }
@@ -105,33 +112,43 @@ internal object DnsTcpUpstreamClient {
         deadlineNanos: Long,
         prepareSocket: (Socket) -> Boolean,
         sendQueryFrame: (Socket, ByteArray) -> Boolean,
+        sendQueryBuffers: ((Socket, Array<ByteBuffer>) -> Boolean)?,
         transactionIdSource: () -> Int,
-        requireSig0Response: Boolean = false
+        requireSig0Response: Boolean = false,
+        reuseConnectedSocket: Boolean = false
     ): ByteArray? {
-        val upstreamQuery = if (requireSig0Response) query.wire else DnsMessageValidator.prepareUpstreamQuery(query)
-        if (upstreamQuery.size !in 12..DnsTcpFrameCodec.MAX_DNS_MESSAGE_BYTES) return null
+        val querySize = query.wire.size
+        if (querySize !in 12..DnsTcpFrameCodec.MAX_DNS_MESSAGE_BYTES) return null
         // Android VpnService.protect needs an allocated descriptor before connect.
         if (!socket.isBound) socket.bind(InetSocketAddress(0))
         if (!prepareSocket(socket)) return null
 
         val initialTimeout = remainingTimeoutMillis(deadlineNanos) ?: return null
         try {
-            socket.connect(InetSocketAddress(server, port), initialTimeout)
+            val target = InetSocketAddress(server, port)
+            if (!reuseConnectedSocket) {
+                socket.connect(target, initialTimeout)
+            } else if (!socket.isConnected || socket.remoteSocketAddress != target) {
+                return null
+            }
         } catch (_: SocketTimeoutException) {
             return null
         }
         if (remainingTimeoutMillis(deadlineNanos) == null) return null
 
-        val upstreamTransactionId = if (requireSig0Response) {
+        val preserveQueryWire = requireSig0Response || query.hasSig0
+        val upstreamTransactionId = if (preserveQueryWire) {
             query.transactionId
         } else {
-            DnsMessageValidator.assignPlaintextTransactionId(upstreamQuery, query, transactionIdSource)
+            transactionIdSource() and 0xFFFF
         }
-        val framedQuery = ByteArray(LENGTH_PREFIX_BYTES + upstreamQuery.size)
-        framedQuery[0] = (upstreamQuery.size ushr 8).toByte()
-        framedQuery[1] = upstreamQuery.size.toByte()
-        System.arraycopy(upstreamQuery, 0, framedQuery, LENGTH_PREFIX_BYTES, upstreamQuery.size)
-        if (!sendQueryFrame(socket, framedQuery)) return null
+        val queryBuffers = gatheredQueryBuffers(query, querySize, upstreamTransactionId, preserveQueryWire)
+        val sent = if (sendQueryBuffers != null) {
+            sendQueryBuffers(socket, queryBuffers)
+        } else {
+            sendQueryFrame(socket, materializeFrame(queryBuffers))
+        }
+        if (!sent) return null
 
         val input = socket.getInputStream()
         val lengthPrefix = ByteArray(LENGTH_PREFIX_BYTES)
@@ -143,9 +160,66 @@ internal object DnsTcpUpstreamClient {
         if (!readFully(input, socket, response, deadlineNanos)) return null
         val validation = DnsMessageValidator.validateResponse(response, query, upstreamTransactionId)
         if (!validation.isValid) return null
-        return finishPlaintextDnsResponse(response, query, upstreamQuery, validation.hasSig0, requireSig0Response) {
+        return finishPlaintextDnsResponse(
+            response = response,
+            query = query,
+            sentQueryMatchesOriginal = {
+                DnsMessageValidator.sentPlaintextQueryMatchesOriginal(query, upstreamTransactionId, preserveQueryWire)
+            },
+            hasSig0 = validation.hasSig0,
+            requireSig0Response = requireSig0Response
+        ) {
             DnsSig0RetryRequired(DnsUdpUpstreamEndpoint(server, port), DnsTransport.PLAINTEXT_TCP, deadlineNanos)
         }
+    }
+
+    private fun gatheredQueryBuffers(
+        query: ParsedDnsQuery,
+        querySize: Int,
+        upstreamTransactionId: Int,
+        preserveQueryWire: Boolean
+    ): Array<ByteBuffer> {
+        if (preserveQueryWire) {
+            return arrayOf(
+                ByteBuffer.wrap(byteArrayOf((querySize ushr 8).toByte(), querySize.toByte())),
+                querySlice(query.wire, 0, querySize)
+            )
+        }
+
+        val lengthAndTransactionId = ByteBuffer.wrap(
+            byteArrayOf(
+                (querySize ushr 8).toByte(), querySize.toByte(),
+                (upstreamTransactionId ushr 8).toByte(), upstreamTransactionId.toByte()
+            )
+        )
+        val udpPayloadSizeOffset = query.udpPayloadSizeOffset
+        if (udpPayloadSizeOffset == null) {
+            return arrayOf(lengthAndTransactionId, querySlice(query.wire, LENGTH_PREFIX_BYTES, querySize))
+        }
+        val udpPayloadSize = ByteBuffer.wrap(
+            byteArrayOf((query.maxUdpResponseBytes ushr 8).toByte(), query.maxUdpResponseBytes.toByte())
+        )
+        return arrayOf(
+            lengthAndTransactionId,
+            querySlice(query.wire, LENGTH_PREFIX_BYTES, udpPayloadSizeOffset),
+            udpPayloadSize,
+            querySlice(query.wire, udpPayloadSizeOffset + 2, querySize)
+        )
+    }
+
+    private fun querySlice(queryWire: ByteArray, start: Int, end: Int): ByteBuffer =
+        ByteBuffer.wrap(queryWire, start, end - start).slice().asReadOnlyBuffer()
+
+    private fun materializeFrame(buffers: Array<ByteBuffer>): ByteArray {
+        val frame = ByteArray(buffers.sumOf { it.remaining() })
+        var offset = 0
+        for (buffer in buffers) {
+            val source = buffer.duplicate()
+            val length = source.remaining()
+            source.get(frame, offset, length)
+            offset += length
+        }
+        return frame
     }
 
     private fun readFully(

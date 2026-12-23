@@ -28,7 +28,7 @@ class DnsDiagnosticsInstrumentedTest {
     @Test fun backgroundQueryAppearsWhenDashboardReturns() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        assertTrue(context.packageName.endsWith(".d04test"))
+        assertTrue(context.packageName.endsWith(".vpnnetworkrecoverytest"))
         assertNull(VpnService.prepare(context))
         ContextCompat.startForegroundService(
             context,

@@ -1,10 +1,23 @@
 package io.github.xiangwang2000.dnsshield.service
 
-import android.util.Log
 import io.github.xiangwang2000.dnsshield.BuildConfig
+import io.github.xiangwang2000.dnsshield.logError
 import java.io.FileOutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
+
+internal fun dnsUdpPayloadForClient(
+    responseData: ByteArray,
+    query: ParsedDnsQuery,
+    ipHeaderBytes: Int
+): ByteArray {
+    val maximumBytes = DnsMessageValidator.maxClientUdpResponseBytes(
+        query, ipHeaderBytes = ipHeaderBytes
+    )
+    if (responseData.size <= maximumBytes) return responseData
+    return DnsMessageValidator.truncateResponseForClient(responseData, query, maximumBytes)
+        ?: DnsMessageValidator.buildServFailResponse(query)
+}
 
 /** Translate client packets into DNS queries. The service owns admission and response commitment. */
 internal class VpnDnsPacketHandler(private val queries: QueryHandler) {
@@ -28,8 +41,8 @@ internal class VpnDnsPacketHandler(private val queries: QueryHandler) {
             }
             Ipv4UdpDnsParseResult.NotDns -> return
             is Ipv4UdpDnsParseResult.Rejected -> {
-                if (BuildConfig.D14_DEVICE_TEST) {
-                    DnsVpnService.testHooks.recordD14PacketRejection(parsed.reason)
+                if (BuildConfig.VPN_TUNNEL_DEVICE_TEST) {
+                    DnsVpnService.testHooks.recordVpnTunnelPacketRejection(parsed.reason)
                 }
                 val request = DnsLogRuntime.beginDnsRequest(receivedAtNanos)
                 try {
@@ -112,13 +125,11 @@ internal class VpnDnsPacketHandler(private val queries: QueryHandler) {
         query: ParsedDnsQuery? = null
     ) {
         val clientResponse = query?.let { dnsQuery ->
-            DnsMessageValidator.truncateResponseForClient(
-                responseData,
-                dnsQuery,
-                DnsMessageValidator.maxClientUdpResponseBytes(
-                    dnsQuery, ipHeaderBytes = if (clientIp.size == 16) 40 else 20
-                )
-            ) ?: DnsMessageValidator.buildServFailResponse(dnsQuery)
+            dnsUdpPayloadForClient(
+                responseData = responseData,
+                query = dnsQuery,
+                ipHeaderBytes = if (clientIp.size == 16) 40 else 20
+            )
         } ?: responseData
         val responseIpPacket = if (clientIp.size == 16) {
             DnsIpv6ResponsePacketBuilder.build(
@@ -138,7 +149,7 @@ internal class VpnDnsPacketHandler(private val queries: QueryHandler) {
                 outputStream.flush()
             }
         } catch (e: Exception) {
-            Log.e(DnsVpnService.TAG, "Error writing packet to TUN output stream", e)
+            logError(DnsVpnService.TAG, "Error writing packet to TUN output stream", e)
         }
     }
 }

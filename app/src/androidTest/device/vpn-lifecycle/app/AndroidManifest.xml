@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <!-- Shell/system only; this component exists solely in the isolated D15 APK. -->
+        <!-- Shell/system only; this component exists solely in the isolated VPN lifecycle APK. -->
         <activity
             android:name=".VpnProcessDeathActivity"
             android:exported="true"

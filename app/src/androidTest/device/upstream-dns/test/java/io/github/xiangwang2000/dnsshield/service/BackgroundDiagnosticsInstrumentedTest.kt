@@ -41,7 +41,7 @@ class BackgroundDiagnosticsInstrumentedTest {
     fun backgroundEventsPublishOnForegroundAndClearCancelsPendingBatch() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        assertTrue("Run only in the isolated D08 test package", context.packageName.endsWith(".d08test"))
+        assertTrue("Run only in the isolated Upstream DNS test package", context.packageName.endsWith(".upstreamdnstest"))
         assertEquals(15353, BuildConfig.DNS_UPSTREAM_PORT)
         assertEquals("This regression requires API 35", 35, Build.VERSION.SDK_INT)
 
@@ -78,7 +78,7 @@ class BackgroundDiagnosticsInstrumentedTest {
                 } else {
                     DnsDecisionReason.PROTECTION_LIST
                 }
-                DnsVpnService.testHooks.recordD08TestBlockedDomain("background-$index.example.test", reason)
+                DnsVpnService.testHooks.recordUpstreamDnsTestBlockedDomain("background-$index.example.test", reason)
             }
             assertTrue("Background events leaked to the service flow", DnsVpnService.liveDecisionEventsFlow.value.isEmpty())
             assertTrue("Background events leaked to the ViewModel", viewModel.uiState.value.blockedEvents.isEmpty())
@@ -94,14 +94,14 @@ class BackgroundDiagnosticsInstrumentedTest {
             assertEquals(foregroundEvents, publications.last())
 
             val pendingDomain = "pending-before-clear.example.test"
-            DnsVpnService.testHooks.recordD08TestBlockedDomain(pendingDomain, DnsDecisionReason.USER_RULE)
+            DnsVpnService.testHooks.recordUpstreamDnsTestBlockedDomain(pendingDomain, DnsDecisionReason.USER_RULE)
             DnsVpnService.clearLogs()
             assertTrue(DnsVpnService.liveDecisionEventsFlow.value.isEmpty())
             assertTrue("clearLogs did not synchronously publish the empty snapshot", publications.last().isEmpty())
             val publicationsAfterClear = publications.size
 
             val afterClearDomain = "after-clear-${UUID.randomUUID().toString().replace("-", "")}.example.test"
-            DnsVpnService.testHooks.recordD08TestBlockedDomain(afterClearDomain, DnsDecisionReason.PROTECTION_LIST)
+            DnsVpnService.testHooks.recordUpstreamDnsTestBlockedDomain(afterClearDomain, DnsDecisionReason.PROTECTION_LIST)
             val afterClearEvents = withTimeout(FLOW_TIMEOUT_MILLIS) {
                 DnsVpnService.liveDecisionEventsFlow.first { events ->
                     events.any { it.domain == afterClearDomain }
@@ -138,7 +138,7 @@ class BackgroundDiagnosticsInstrumentedTest {
     @Test
     fun componentBenchmarksReportPairedRawMeasurements() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue(context.packageName.endsWith(".d08test"))
+        assertTrue(context.packageName.endsWith(".upstreamdnstest"))
         assertEquals(35, Build.VERSION.SDK_INT)
         val reportFile = File(context.cacheDir, BENCHMARK_REPORT_FILE)
         reportFile.writeText("", Charsets.UTF_8)
@@ -466,7 +466,7 @@ class BackgroundDiagnosticsInstrumentedTest {
             .put("correctness", correctness)
             .put("samples", sampleJson)
         reportFile.appendText("$report\n", Charsets.UTF_8)
-        println("D08_BACKGROUND_DIAGNOSTICS_BENCHMARK $report")
+        println("UPSTREAM_DNS_BACKGROUND_DIAGNOSTICS_BENCHMARK $report")
     }
 
     private companion object {
@@ -475,7 +475,7 @@ class BackgroundDiagnosticsInstrumentedTest {
         const val SUCCESS_WORKLOAD = 5_000
         const val PAIRED_SAMPLE_COUNT = 3
         const val FLOW_TIMEOUT_MILLIS = 5_000L
-        const val BENCHMARK_REPORT_FILE = "d08-background-diagnostics-benchmark.jsonl"
+        const val BENCHMARK_REPORT_FILE = "upstream-dns-background-diagnostics-benchmark.jsonl"
 
         fun blockedEvent(index: Int) = DnsDecisionEvent(
             id = index.toLong() + 1L,

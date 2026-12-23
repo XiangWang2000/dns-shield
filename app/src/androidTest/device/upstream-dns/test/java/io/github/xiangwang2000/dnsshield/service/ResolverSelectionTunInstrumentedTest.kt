@@ -53,19 +53,19 @@ class ResolverSelectionTunInstrumentedTest {
     fun latestViewModelSelectionWinsThroughRoomServiceAndTun() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        assertTrue("Run only in the isolated D08 test package", context.packageName.endsWith(".d08test"))
+        assertTrue("Run only in the isolated Upstream DNS test package", context.packageName.endsWith(".upstreamdnstest"))
         assertEquals(15353, BuildConfig.DNS_UPSTREAM_PORT)
-        assertNull("Approve VPN consent for .d08test before this run", VpnService.prepare(context))
+        assertNull("Approve VPN consent for .upstreamdnstest before this run", VpnService.prepare(context))
 
         val dao = AppDatabase.getDatabase(context).dnsDao()
         val originalActive = dao.getActiveDnsServer()
         val suffix = UUID.randomUUID().toString().replace("-", "")
-        val nameA = "D08 resolver A $suffix"
-        val nameB = "D08 resolver B $suffix"
-        val nameC = "D08 inactive resolver $suffix"
-        val domainInitialB = "d08-b-$suffix.example.test"
-        val domainSelectedA = "d08-a-$suffix.example.test"
-        val domainAfterLateUpdate = "d08-late-$suffix.example.test"
+        val nameA = "Upstream DNS resolver A $suffix"
+        val nameB = "Upstream DNS resolver B $suffix"
+        val nameC = "Upstream DNS inactive resolver $suffix"
+        val domainInitialB = "upstream-dns-b-$suffix.example.test"
+        val domainSelectedA = "upstream-dns-a-$suffix.example.test"
+        val domainAfterLateUpdate = "upstream-dns-late-$suffix.example.test"
         val domains = setOf(domainInitialB, domainSelectedA, domainAfterLateUpdate)
         val testStore = ViewModelStore()
         val owner = object : ViewModelStoreOwner {
@@ -241,7 +241,7 @@ class ResolverSelectionTunInstrumentedTest {
                     barrierResult?.await()
                     ResolverCommandRuntime.coordinator.awaitPriorCommands()
                 }
-            }.onFailure { android.util.Log.w("D08", "Could not drain resolver commands during cleanup") }
+            }.onFailure { android.util.Log.w("UpstreamDns", "Could not drain resolver commands during cleanup") }
             activeMonitor?.cancelAndJoin()
             DnsVpnService.setUiForeground(false)
             try {
@@ -353,7 +353,7 @@ class ResolverSelectionTunInstrumentedTest {
         private val targetCounts = ConcurrentHashMap<String, AtomicInteger>()
         val failure = AtomicReference<Throwable?>()
         private val worker = Thread(::serve).apply {
-            name = "d08-resolver-selection-$ip"
+            name = "upstream-dns-resolver-selection-$ip"
             isDaemon = true
             start()
         }

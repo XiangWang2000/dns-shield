@@ -18,7 +18,7 @@ import io.github.xiangwang2000.dnsshield.service.DnsVpnService
 import io.github.xiangwang2000.dnsshield.service.VpnLifecycleState
 import java.io.File
 
-/** Writes an explicit D15 intent and immediately terminates the isolated app process. */
+/** Writes an explicit VPN lifecycle intent and immediately terminates the isolated app process. */
 class VpnProcessDeathActivity : Activity() {
     companion object {
         const val EXTRA_INTENT_OPERATION = "intent_operation"
@@ -31,14 +31,14 @@ class VpnProcessDeathActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        check(packageName.endsWith(".d15test"))
+        check(packageName.endsWith(".vpnlifecycletest"))
 
         val operation = intent.getStringExtra(EXTRA_INTENT_OPERATION)
         if (operation == null) {
             val processId = Process.myPid()
-            Log.i("D15ProcessDeath", "Scheduled self SIGKILL for pid=$processId in 5000ms")
+            Log.i("VpnLifecycleProcessDeath", "Scheduled self SIGKILL for pid=$processId in 5000ms")
             Handler(Looper.getMainLooper()).postDelayed({
-                Log.i("D15ProcessDeath", "Sending self SIGKILL for pid=$processId")
+                Log.i("VpnLifecycleProcessDeath", "Sending self SIGKILL for pid=$processId")
                 Process.killProcess(processId)
             }, 5_000)
             finish()
@@ -68,17 +68,17 @@ class VpnProcessDeathActivity : Activity() {
                         .readText(Charsets.UTF_8)
                     check(xml.contains("name=\"desired_enabled\" value=\"false\""))
                     check(xml.contains("name=\"has_explicit_choice\" value=\"true\""))
-                    Log.i("D15ProcessDeath", "Actual service STOP/revoke completed with durable false intent; operation=$operation; immediate self SIGKILL pid=${Process.myPid()}")
+                    Log.i("VpnLifecycleProcessDeath", "Actual service STOP/revoke completed with durable false intent; operation=$operation; immediate self SIGKILL pid=${Process.myPid()}")
                     Process.killProcess(Process.myPid())
                 } catch (exception: Exception) {
-                    Log.e("D15ProcessDeath", "Service STOP/revoke was not durably confirmed; no SIGKILL", exception)
+                    Log.e("VpnLifecycleProcessDeath", "Service STOP/revoke was not durably confirmed; no SIGKILL", exception)
                     runOnUiThread { finish() }
                 }
-            }, "D15-service-stop-confirmation").start()
+            }, "vpn-lifecycle-service-stop-confirmation").start()
             return
         }
         if (operation != OPERATION_EXPLICIT_STOP && operation != OPERATION_AUTHORIZATION_REVOKE) {
-            Log.e("D15ProcessDeath", "Unsupported intent operation=$operation; process remains alive")
+            Log.e("VpnLifecycleProcessDeath", "Unsupported intent operation=$operation; process remains alive")
             finish()
             return
         }
@@ -100,7 +100,7 @@ class VpnProcessDeathActivity : Activity() {
             Handler(Looper.getMainLooper()).post {
                 if (result.getOrNull() != true) {
                     Log.e(
-                        "D15ProcessDeath",
+                        "VpnLifecycleProcessDeath",
                         "Intent operation=$operation was not persisted; persistDurationMs=$persistDurationMs; process remains alive",
                         result.exceptionOrNull()
                     )
@@ -109,11 +109,11 @@ class VpnProcessDeathActivity : Activity() {
                 }
 
                 Log.i(
-                    "D15ProcessDeath",
+                    "VpnLifecycleProcessDeath",
                     "Persisted direct store operation=$operation (not system onRevoke); persistDurationMs=$persistDurationMs; sending self SIGKILL for pid=$processId"
                 )
                 Process.killProcess(processId)
             }
-        }, "D15-intent-persistence").start()
+        }, "vpn-lifecycle-intent-persistence").start()
     }
 }

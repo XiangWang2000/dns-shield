@@ -40,11 +40,11 @@ def changed_paths(event, root=ROOT):
 
 
 VARIANT_DIRS = {
-    "ipv6-pass-through": "d03",
-    "vpn-network-recovery": "d04",
-    "upstream-dns": "d08",
-    "vpn-tunnel": "d14",
-    "vpn-lifecycle": "d15",
+    "ipv6-pass-through": "ipv6-pass-through",
+    "vpn-network-recovery": "vpn-network-recovery",
+    "upstream-dns": "upstream-dns",
+    "vpn-tunnel": "vpn-tunnel",
+    "vpn-lifecycle": "vpn-lifecycle",
 }
 CORE_PREFIXES = ("app/src/main/java/", "app/src/main/kotlin/", "app/src/main/res/",
                  "app/src/main/assets/", "app/src/test/")
@@ -62,7 +62,7 @@ def select_scope(paths):
     variants = set()
     for path in paths:
         if path == SERVICE_TEST_HOOKS:
-            variants.update(("d08", "d14"))
+            variants.update(("upstream-dns", "vpn-tunnel"))
             continue
         if is_documentation(path) or path.startswith(CORE_PREFIXES):
             continue

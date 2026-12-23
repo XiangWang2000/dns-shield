@@ -4,7 +4,7 @@ import android.app.Activity
 import android.net.VpnService
 import android.os.Bundle
 
-/** Opens the system VPN consent flow for the isolated D04 device-test package. */
+/** Opens the system VPN consent flow for the isolated VPN network recovery device-test package. */
 class NetworkRecoveryVpnConsentActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

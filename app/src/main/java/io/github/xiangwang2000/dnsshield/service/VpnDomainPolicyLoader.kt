@@ -77,7 +77,7 @@ internal class VpnDomainPolicyLoader(
                 }
             }
         }
-        val assemblyStartedNanos = if (BuildConfig.D14_DEVICE_TEST) System.nanoTime() else 0L
+        val assemblyStartedNanos = if (BuildConfig.VPN_TUNNEL_DEVICE_TEST) System.nanoTime() else 0L
         val assembly = RuntimeDomainPolicy.assemble(
             filesDirectory = context.filesDir,
             userRules = userRules,
@@ -88,8 +88,8 @@ internal class VpnDomainPolicyLoader(
                 publicSuffixResolverOwner.resolverOrNull()
             }
         )
-        if (BuildConfig.D14_DEVICE_TEST) {
-            testHooks.recordD14PolicyAssemblyNanos(System.nanoTime() - assemblyStartedNanos)
+        if (BuildConfig.VPN_TUNNEL_DEVICE_TEST) {
+            testHooks.recordVpnTunnelPolicyAssemblyNanos(System.nanoTime() - assemblyStartedNanos)
         }
         Snapshot(assembly, rejectedRuleCount, enabledIds)
     }

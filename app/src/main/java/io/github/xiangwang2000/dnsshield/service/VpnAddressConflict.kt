@@ -24,13 +24,13 @@ internal inline fun classifyVpnAddressConflict(
 internal fun LinkProperties.vpnAddressConflict(
     networkId: Long,
     selectedIpv4NetworkId: Long?,
-    d14Ipv4Overlap: Boolean = false,
+    vpnTunnelIpv4Overlap: Boolean = false,
     resolvePhysicalDefaultId: () -> Long? = { null }
 ): VpnAddressConflict? = classifyVpnAddressConflict(
     networkId,
     selectedIpv4NetworkId,
     overlapsIpv6 = { overlapsVirtualIpv6() },
-    overlapsIpv4 = { d14Ipv4Overlap || overlapsVirtualIpv4() },
+    overlapsIpv4 = { vpnTunnelIpv4Overlap || overlapsVirtualIpv4() },
     resolvePhysicalDefaultId = resolvePhysicalDefaultId
 )
 

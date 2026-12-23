@@ -50,24 +50,27 @@ internal class DnsQueryKey(
 
 private const val DNS_CACHE_WEIGHT_BUDGET_BYTES = 2_048_000
 
-internal object DnsAnswerCache : LruCache<DnsQueryKey, DnsResponseCacheEntry>(DNS_CACHE_WEIGHT_BUDGET_BYTES) {
+internal class DnsAnswerCache : LruCache<DnsQueryKey, DnsResponseCacheEntry>(DNS_CACHE_WEIGHT_BUDGET_BYTES) {
     override fun sizeOf(key: DnsQueryKey, value: DnsResponseCacheEntry): Int =
         value.estimatedCacheWeightBytes(key.byteCount)
 
-    @Synchronized
     fun lookup(key: DnsQueryKey, transactionId: Int): ByteArray? {
         if (key.byteCount < 2) return null
         val record = get(key) ?: return null
         val response = record.responseAtCurrentTime(transactionId)
-        if (response == null) remove(key)
+        if (response == null) {
+            // LruCache already synchronizes map access; only guard against deleting a fresh entry.
+            synchronized(this) {
+                if (get(key) === record) remove(key)
+            }
+        }
         return response
     }
 
-    @Synchronized
     fun store(key: DnsQueryKey, entry: DnsResponseCacheEntry) {
+        // Copy the mutable request wire before entering the cache's internal lock.
         put(key.copyForStorage(), entry)
     }
 
-    @Synchronized
     fun clear() = evictAll()
 }

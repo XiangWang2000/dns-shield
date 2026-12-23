@@ -5,9 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.os.Build
-import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -30,7 +28,6 @@ import io.github.xiangwang2000.dnsshield.service.DnsDecisionEvent
 import io.github.xiangwang2000.dnsshield.service.DnsDecisionReason
 import io.github.xiangwang2000.dnsshield.ui.theme.MyApplicationTheme
 import io.github.xiangwang2000.dnsshield.viewmodel.DomainRuleUndoToken
-import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.*
@@ -40,6 +37,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DomainLogToolsInstrumentedTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val ui = UiTestDriver(instrumentation, "ui-additions-20261028")
     private fun localizedString(resourceId: Int): String = instrumentation.targetContext.getString(resourceId)
     private var activity: MainActivity? = null
 
@@ -57,7 +55,7 @@ class DomainLogToolsInstrumentedTest {
         try {
             assertTrue(hasText(localizedString(R.string.management_no_recent_domain_decisions)))
             assertTrue(hasText(localizedString(R.string.management_no_recent_domain_decisions_description)))
-            capture("domain-no-events.png")
+            ui.capture("domain-no-events.png")
 
             val events = listOf(
                 DnsDecisionEvent(3, "updates.other.net", DnsDecision.BLOCK, DnsDecisionReason.PROTECTION_LIST, 3_000L),
@@ -65,45 +63,45 @@ class DomainLogToolsInstrumentedTest {
                 DnsDecisionEvent(2, "ads.news.example.com", DnsDecision.ALLOW, DnsDecisionReason.USER_RULE, 1_000L)
             )
             instrumentation.runOnMainSync { state.value = events }
-            waitUntil { findNode("blocked_events") != null }
+            ui.waitUntil { ui.findNode("blocked_events") != null }
 
             assertSelected("domain_filter_all")
-            setText("domain_log_search", "ADS")
+            ui.setText("domain_log_search", "ADS")
             hideKeyboardIfOpen()
-            waitUntil {
+            ui.waitUntil {
                 hasText("Ads.example.com") &&
                     hasText("ads.news.example.com") &&
-                    findNode("decision_event_3") == null
+                    ui.findNode("decision_event_3") == null
             }
-            capture("domain-search-all.png")
+            ui.capture("domain-search-all.png")
 
-            click("domain_filter_blocked")
+            ui.click("domain_filter_blocked")
             assertSelected("domain_filter_blocked")
-            waitUntil { hasText("Ads.example.com") && findNode("decision_event_2") == null }
-            capture("domain-search-blocked.png")
+            ui.waitUntil { hasText("Ads.example.com") && ui.findNode("decision_event_2") == null }
+            ui.capture("domain-search-blocked.png")
 
-            click("domain_filter_allowed")
+            ui.click("domain_filter_allowed")
             assertSelected("domain_filter_allowed")
-            waitUntil { hasText("ads.news.example.com") && findNode("decision_event_1") == null }
+            ui.waitUntil { hasText("ads.news.example.com") && ui.findNode("decision_event_1") == null }
 
-            setText("domain_log_search", "missing")
+            ui.setText("domain_log_search", "missing")
             hideKeyboardIfOpen()
-            waitUntil { hasText(localizedString(R.string.management_no_matching_domain_decisions)) }
+            ui.waitUntil { hasText(localizedString(R.string.management_no_matching_domain_decisions)) }
             assertFalse("A non-empty event list with no matches has its own state", hasText(localizedString(R.string.management_no_recent_domain_decisions)))
 
-            click("clear_domain_search")
+            ui.click("clear_domain_search")
             hideKeyboardIfOpen()
-            waitUntil { hasText("ads.news.example.com") && findNode("clear_domain_search") == null }
+            ui.waitUntil { hasText("ads.news.example.com") && ui.findNode("clear_domain_search") == null }
             assertSelected("domain_filter_allowed")
 
-            click("domain_filter_all")
+            ui.click("domain_filter_all")
             assertSelected("domain_filter_all")
-            clickVisible("copy_domain_2", "blocked_events")
+            ui.clickVisible("copy_domain_2", "blocked_events")
             val fullDomain = "ads.news.example.com"
-            waitUntil { clipboardText(clipboard) == fullDomain }
+            ui.waitUntil { clipboardText(clipboard) == fullDomain }
             assertEquals(fullDomain, clipboardText(clipboard))
             assertEquals("Copying must not create an allow rule", 0, allowCalls.get())
-            capture("domain-copy-full.png")
+            ui.capture("domain-copy-full.png")
         } finally {
             restoreClipboard(clipboard, originalClip)
         }
@@ -144,16 +142,8 @@ class DomainLogToolsInstrumentedTest {
                 }
             }
         }
-        waitUntil { findNode("domain_log_search") != null }
+        ui.waitUntil { ui.findNode("domain_log_search") != null }
         return state
-    }
-
-    private fun setText(tag: String, value: String) {
-        val arguments = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-        }
-        assertTrue("Cannot enter text in " + tag, requireNode(tag).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments))
-        waitUntil { textIn(requireNode(tag)).contains(value) }
     }
 
     private fun hideKeyboardIfOpen() {
@@ -166,30 +156,9 @@ class DomainLogToolsInstrumentedTest {
         }
     }
 
-    private fun click(tag: String) {
-        assertTrue("Cannot click " + tag, requireNode(tag).performAction(AccessibilityNodeInfo.ACTION_CLICK))
-        SystemClock.sleep(150)
-    }
-
-    private fun clickVisible(tag: String, scrollTag: String) {
-        val deadline = SystemClock.uptimeMillis() + 7000
-        while (SystemClock.uptimeMillis() < deadline) {
-            val target = findNode(tag)
-            if (target?.isVisibleToUser == true) {
-                if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
-            } else {
-                // Accessibility scrolling is asynchronous; a rejected repeat must not reverse it.
-                requireNode(scrollTag).performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-            }
-            SystemClock.sleep(100)
-        }
-        capture("unreachable-" + tag + ".png")
-        fail("Cannot reach and click " + tag + " in " + scrollTag)
-    }
-
     private fun assertSelected(tag: String) {
-        waitUntil { findNode(tag)?.let { hasSelectedState(it) } == true }
-        assertTrue("Filter does not expose selected semantics: " + tag, hasSelectedState(requireNode(tag)))
+        ui.waitUntil { ui.findNode(tag)?.let { hasSelectedState(it) } == true }
+        assertTrue("Filter does not expose selected semantics: " + tag, hasSelectedState(ui.requireNode(tag)))
     }
 
     private fun hasSelectedState(node: AccessibilityNodeInfo): Boolean {
@@ -222,20 +191,6 @@ class DomainLogToolsInstrumentedTest {
         }
     }
 
-    private fun capture(name: String) {
-        val baseDirectory = requireNotNull(instrumentation.targetContext.getExternalFilesDir(null))
-        val directory = File(baseDirectory, "ui-additions-20261028")
-        check(directory.isDirectory || directory.mkdirs())
-        val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-        try {
-            File(directory, name).outputStream().use { output ->
-                assertTrue(screenshot.compress(Bitmap.CompressFormat.PNG, 100, output))
-            }
-        } finally {
-            screenshot.recycle()
-        }
-    }
-
     private fun hasText(expected: String): Boolean {
         val root = instrumentation.uiAutomation.rootInActiveWindow ?: return false
         fun contains(node: AccessibilityNodeInfo): Boolean =
@@ -244,36 +199,5 @@ class DomainLogToolsInstrumentedTest {
                     node.getChild(index)?.let { contains(it) } == true
                 }
         return contains(root)
-    }
-
-    private fun findNode(tag: String): AccessibilityNodeInfo? {
-        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return null
-        fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-            if (node.viewIdResourceName == tag) return node
-            for (index in 0 until node.childCount) {
-                node.getChild(index)?.let { child -> find(child)?.let { return it } }
-            }
-            return null
-        }
-        return find(root)
-    }
-
-    private fun requireNode(tag: String): AccessibilityNodeInfo {
-        waitUntil { findNode(tag) != null }
-        return findNode(tag) ?: throw AssertionError("Missing accessible UI node: " + tag)
-    }
-
-    private fun textIn(node: AccessibilityNodeInfo): String = buildString {
-        node.text?.let { append(it) }
-        for (index in 0 until node.childCount) node.getChild(index)?.let { append(textIn(it)) }
-    }
-
-    private fun waitUntil(condition: () -> Boolean) {
-        val deadline = SystemClock.uptimeMillis() + 7000
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (condition()) return
-            SystemClock.sleep(100)
-        }
-        assertTrue("UI condition timed out", condition())
     }
 }

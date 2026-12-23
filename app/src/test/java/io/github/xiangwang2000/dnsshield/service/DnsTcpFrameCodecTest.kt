@@ -4,13 +4,17 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.ByteBuffer
+import java.nio.channels.GatheringByteChannel
 import java.nio.channels.ReadableByteChannel
 import java.nio.channels.WritableByteChannel
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class DnsTcpFrameCodecTest {
@@ -42,6 +46,43 @@ class DnsTcpFrameCodecTest {
         assertContentEquals(first, DnsTcpFrameCodec.readFrame(input))
         assertContentEquals(second, DnsTcpFrameCodec.readFrame(input))
         assertNull(DnsTcpFrameCodec.readFrame(input))
+    }
+
+    @Test
+    fun gatheringFrameWritesOriginalPayloadAcrossPartialWrites() {
+        val bytes = ByteArrayOutputStream()
+        val output = PartialGatheringChannel(bytes, maxChunk = 2)
+        val message = byteArrayOf(1, 2, 3, 4, 5)
+
+        DnsTcpFrameCodec.writeFrame(output, message)
+
+        assertSame(message, output.payloadArray)
+        assertTrue(output.writeCalls > 1)
+        assertContentEquals(byteArrayOf(0, 5, 1, 2, 3, 4, 5), bytes.toByteArray())
+    }
+
+    @Test
+    fun gatheringFrameRejectsZeroProgress() {
+        val output = PartialGatheringChannel(ByteArrayOutputStream(), maxChunk = 0)
+        assertFailsWith<IOException> { DnsTcpFrameCodec.writeFrame(output, byteArrayOf(42)) }
+        assertTrue(output.isOpen)
+    }
+
+    @Test
+    fun reusableOutputBufferKeepsEachFrameInOneWrite() {
+        val output = CountingOutputStream()
+        val frameBuffer = ByteArray(16)
+        val first = byteArrayOf(1, 2, 3)
+        val second = byteArrayOf(9, 8)
+
+        DnsTcpFrameCodec.writeFrame(output, first, frameBuffer)
+        assertEquals(1, output.writeCalls)
+        DnsTcpFrameCodec.writeFrame(output, second, frameBuffer)
+        assertEquals(2, output.writeCalls)
+        assertContentEquals(
+            byteArrayOf(0, 3, 1, 2, 3, 0, 2, 9, 8),
+            output.toByteArray()
+        )
     }
 
     @Test
@@ -95,6 +136,24 @@ class DnsTcpFrameCodecTest {
         }
     }
 
+    private class CountingOutputStream : OutputStream() {
+        private val bytes = ByteArrayOutputStream()
+        var writeCalls = 0
+            private set
+
+        override fun write(value: Int) {
+            writeCalls++
+            bytes.write(value)
+        }
+
+        override fun write(buffer: ByteArray, offset: Int, length: Int) {
+            writeCalls++
+            bytes.write(buffer, offset, length)
+        }
+
+        fun toByteArray(): ByteArray = bytes.toByteArray()
+    }
+
     private class PartialWritableChannel(
         private val output: ByteArrayOutputStream,
         private val maxChunk: Int
@@ -106,6 +165,48 @@ class DnsTcpFrameCodecTest {
             val count = minOf(source.remaining(), maxChunk)
             repeat(count) { output.write(source.get().toInt()) }
             return count
+        }
+
+        override fun isOpen(): Boolean = open
+
+        override fun close() {
+            open = false
+        }
+    }
+
+    private class PartialGatheringChannel(
+        private val output: ByteArrayOutputStream,
+        private val maxChunk: Int
+    ) : GatheringByteChannel {
+        private var open = true
+        var writeCalls = 0
+            private set
+        var payloadArray: ByteArray? = null
+            private set
+
+        override fun write(source: ByteBuffer): Int = write(arrayOf(source), 0, 1).toInt()
+
+        override fun write(sources: Array<out ByteBuffer>): Long = write(sources, 0, sources.size)
+
+        override fun write(sources: Array<out ByteBuffer>, offset: Int, length: Int): Long {
+            if (!open) return 0L
+            writeCalls++
+            if (maxChunk <= 0) return 0L
+            var remaining = maxChunk
+            var written = 0
+            for (index in offset until offset + length) {
+                val source = sources[index]
+                if (index == offset + 1 && source.hasRemaining() && payloadArray == null) {
+                    payloadArray = source.array()
+                }
+                while (source.hasRemaining() && remaining > 0) {
+                    output.write(source.get().toInt() and 0xFF)
+                    remaining--
+                    written++
+                }
+                if (remaining == 0) break
+            }
+            return written.toLong()
         }
 
         override fun isOpen(): Boolean = open

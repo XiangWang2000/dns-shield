@@ -45,7 +45,7 @@ class Ipv6ControlledNetworkInstrumentedTest {
         val bootstrap = requireNotNull(args.getString("lab_doh_bootstrap_v6"))
         val synthesized = requireNotNull(args.getString("lab_synthesized_v6"))
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue(context.packageName.endsWith(".d03test"))
+        assertTrue(context.packageName.endsWith(".ipv6passthroughtest"))
         assertNull("Approve the isolated VPN before execution", VpnService.prepare(context))
         val manager = context.getSystemService(ConnectivityManager::class.java)
         // STOPPED marks app cleanup; Android may still be withdrawing the previous VPN.

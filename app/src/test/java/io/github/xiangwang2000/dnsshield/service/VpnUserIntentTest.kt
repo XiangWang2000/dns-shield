@@ -236,6 +236,53 @@ class VpnUserIntentTest {
     }
 
     @Test
+    fun saturatedIntentQueueCompletesSupersededWritesFalseAndKeepsLatestByKind() = runBlocking {
+        val inMemory = mutableMapOf(
+            VPN_DESIRED_ENABLED_KEY to false,
+            VPN_EXPLICIT_CHOICE_KEY to false
+        )
+        val onDisk = inMemory.toMutableMap()
+        val firstWriteStarted = CompletableDeferred<Unit>()
+        val finishFirstWrite = CompletableDeferred<Boolean>()
+        val writtenStates = mutableListOf<VpnUserIntentState>()
+        val store = VpnUserIntentStore(recordingPreferences(inMemory, onDisk, mutableListOf())) { state ->
+            writtenStates += state
+            if (writtenStates.size == 1) {
+                firstWriteStarted.complete(Unit)
+                val persisted = finishFirstWrite.await()
+                if (persisted) onDisk.putAll(state.toPreferencesMap())
+                persisted
+            } else if (writtenStates.size == 4) {
+                false
+            } else {
+                onDisk.putAll(state.toPreferencesMap())
+                true
+            }
+        }
+
+        val activeStart = store.stageExplicitStart()
+        val activeStartPersisted = async { store.persist(activeStart) }
+        firstWriteStarted.await()
+
+        val pendingWrites = List(64) { index ->
+            when (index % 3) {
+                0 -> store.stageExplicitStart()
+                1 -> store.stageExplicitStop()
+                else -> store.stageAuthorizationRevoke()
+            }
+        }
+        val latestStop = store.stageExplicitStop()
+
+        assertFalse(store.persist(pendingWrites.first()), "A superseded queued START was not persisted")
+        finishFirstWrite.complete(true)
+
+        assertTrue(activeStartPersisted.await())
+        assertTrue(store.persist(pendingWrites.last()), "The latest queued START remains independently durable")
+        assertFalse(store.persist(latestStop), "A retained STOP reports its actual commit failure")
+        assertEquals(4, writtenStates.size, "Only the in-flight write and latest queued state per kind are written")
+    }
+
+    @Test
     fun delayedStartThenStopOrRevokeFinishesWithDurableStop(): Unit = runBlocking {
         for (revoke in listOf(false, true)) {
             val inMemory = mutableMapOf(
@@ -326,4 +373,9 @@ class VpnUserIntentTest {
             }
         } as SharedPreferences
     }
+
+    private fun VpnUserIntentState.toPreferencesMap() = mapOf(
+        VPN_DESIRED_ENABLED_KEY to desiredEnabled,
+        VPN_EXPLICIT_CHOICE_KEY to hasExplicitChoice
+    )
 }

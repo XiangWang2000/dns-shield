@@ -36,7 +36,7 @@ class VpnLifecycleInstrumentedTest {
     fun test01UnapprovedStartFailsThenConsentAllowsRetry() = runBlocking {
         val context = targetContext()
         assertNotNull(
-            "Uninstall and reinstall .d04test before running the first consent test.",
+            "Uninstall and reinstall .vpnnetworkrecoverytest before running the first consent test.",
             VpnService.prepare(context)
         )
 
@@ -118,7 +118,7 @@ class VpnLifecycleInstrumentedTest {
         startForeground(context, DnsVpnService.ACTION_START)
         awaitState(VpnLifecycleState.RUNNING)
 
-        println("D04_DEVICE_ACTION=Start VPN in a different package to revoke the isolated .d04test VPN.")
+        println("VPN_NETWORK_RECOVERY_DEVICE_ACTION=Start VPN in a different package to revoke the isolated .vpnnetworkrecoverytest VPN.")
         context.startActivity(
             Intent(Settings.ACTION_VPN_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -135,12 +135,12 @@ class VpnLifecycleInstrumentedTest {
             )
         }
         assertEquals(VpnLifecycleState.STOPPED, DnsVpnService.lifecycleStateFlow.value)
-        println("D04_VPN_PERMISSION_RETAINED_AFTER_REVOKE=${VpnService.prepare(context) == null}")
+        println("VPN_NETWORK_RECOVERY_PERMISSION_RETAINED_AFTER_REVOKE=${VpnService.prepare(context) == null}")
     }
 
     private suspend fun ensureVpnConsent(context: Context) {
         if (VpnService.prepare(context) == null) return
-        println("D04_DEVICE_ACTION=Approve the system VPN request for DNS Shield D04 Test.")
+        println("VPN_NETWORK_RECOVERY_DEVICE_ACTION=Approve the system VPN request for DNS Shield VPN network recovery test.")
         context.startActivity(
             Intent(context, NetworkRecoveryVpnConsentActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

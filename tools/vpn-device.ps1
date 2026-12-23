@@ -1,13 +1,23 @@
 # Shared by the network recovery and tunnel runners. Only isolated package IDs are allowed.
-param([Parameter(Mandatory = $true)][ValidateSet("d04", "d14")][string]$Suite)
+param([Parameter(Mandatory = $true)][ValidateSet("vpn-network-recovery", "vpn-tunnel")][string]$Suite)
 
 . (Join-Path $PSScriptRoot "android-device.ps1")
 $Root = Split-Path -Parent $PSScriptRoot
 $ProductionPackage = "io.github.xiangwang2000.dnsshield"
-$TestPackage = "$ProductionPackage.${Suite}test"
+$SuiteConfig = @{
+    "vpn-network-recovery" = @{
+        BuildType = "vpnNetworkRecoveryTest"
+        PackageSuffix = "vpnnetworkrecoverytest"
+    }
+    "vpn-tunnel" = @{
+        BuildType = "vpnTunnelTest"
+        PackageSuffix = "vpntunneltest"
+    }
+}[$Suite]
+$TestPackage = "$ProductionPackage.$($SuiteConfig.PackageSuffix)"
 $TestInstrumentationPackage = "$TestPackage.test"
 $component = "$TestInstrumentationPackage/androidx.test.runner.AndroidJUnitRunner"
-$BuildType = "${Suite}DeviceTest"
+$BuildType = $SuiteConfig.BuildType
 
 function Get-VpnTestApk {
     param([switch]$Instrumentation)
@@ -50,7 +60,7 @@ function Invoke-VpnPackageAction {
         $productionWasInstalled = Test-AndroidPackage $device $ProductionPackage
     }
     if ($Action -ne "Uninstall") {
-        $task = ":app:assemble" + $Suite.ToUpperInvariant() + "DeviceTest"
+        $task = ":app:assemble" + [char]::ToUpperInvariant($BuildType[0]) + $BuildType.Substring(1)
         Push-Location $Root
         try {
             & .\gradlew.bat --no-daemon --console=plain "-PandroidTestBuildType=$BuildType" $task "${task}AndroidTest"
@@ -66,7 +76,7 @@ function Invoke-VpnPackageAction {
     $packages = @($TestInstrumentationPackage, $TestPackage)
     if ($ProductionPackage -in $packages) { throw "Refusing to modify the production package." }
     # Network recovery starts without VPN consent. Tunnel tests retain existing consent.
-    if ($Action -eq "Uninstall" -or $Suite -eq "d04") {
+    if ($Action -eq "Uninstall" -or $Suite -eq "vpn-network-recovery") {
         foreach ($package in $packages) {
             if (Test-AndroidPackage $device $package) { Invoke-Adb $device @("uninstall", $package) }
         }

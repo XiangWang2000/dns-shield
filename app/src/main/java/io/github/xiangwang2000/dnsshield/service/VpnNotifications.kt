@@ -6,13 +6,51 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.VpnService
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import io.github.xiangwang2000.dnsshield.MainActivity
 import io.github.xiangwang2000.dnsshield.R
+import io.github.xiangwang2000.dnsshield.logWarning
 
 internal const val VPN_NOTIFICATION_CHANNEL_ID = "dns_vpn_channel"
 internal const val VPN_NOTIFICATION_ID = 5543
+
+/** Keep display state and foreground-service API differences out of tunnel startup. */
+internal class VpnForegroundNotifications(
+    private val service: VpnService,
+    private val connectivity: () -> UnderlyingNetworkConnectivity?
+) {
+    fun enter() {
+        val notification = notification(VpnLifecycleState.STARTING)
+        if (Build.VERSION.SDK_INT >= 34) {
+            service.startForeground(VPN_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+        } else {
+            service.startForeground(VPN_NOTIFICATION_ID, notification)
+        }
+    }
+
+    fun show(state: VpnLifecycleState) {
+        val manager = service.getSystemService(NotificationManager::class.java)
+        checkNotNull(manager).notify(VPN_NOTIFICATION_ID, notification(state))
+    }
+
+    fun refresh() {
+        if (!VpnRuntimeState.isCurrent(service) || !VpnRuntimeState.lifecycle.value.isRunning) return
+        runCatching { show(VpnLifecycleState.RUNNING) }.onFailure { exception ->
+            logWarning(DnsVpnService.TAG, "Unable to refresh protection notification", exception)
+        }
+    }
+
+    private fun notification(state: VpnLifecycleState): Notification {
+        val running = state.isRunning
+        val paused = running && VpnRuntimeState.blockingPauseUntil.value?.let { it > SystemClock.elapsedRealtime() } == true
+        val network = if (running && !paused) connectivity() else null
+        return createVpnNotification(service, service.vpnNotificationText(state, paused, network))
+    }
+}
 
 internal fun createVpnNotification(context: Context, content: String): Notification {
     val stopIntent = Intent(context, DnsVpnService::class.java).apply {

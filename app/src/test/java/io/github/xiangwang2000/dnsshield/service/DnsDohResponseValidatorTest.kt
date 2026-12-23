@@ -49,6 +49,32 @@ class DnsDohResponseValidatorTest {
         kotlin.test.assertEquals(0, knownOversize.bytesRead)
     }
 
+    @Test
+    fun singlePassValidationReturnsCacheMetadataForAcceptedReplies() {
+        val queryBytes = DnsTestMessages.query()
+        val query = (DnsMessageValidator.parseQuery(queryBytes) as DnsQueryParseResult.Valid).query
+        val valid = DnsTestMessages.responseWithAnswer(queryBytes, type = 1, data = byteArrayOf(192.toByte(), 0, 2, 1), ttlSeconds = 60)
+
+        val validated = kotlin.test.assertNotNull(
+            DnsDohResponseValidator.readValidatedResponse(
+                "application/dns-message",
+                valid.size.toLong(),
+                ByteArrayInputStream(valid),
+                query
+            )
+        )
+        assertContentEquals(valid, validated.wire)
+        kotlin.test.assertEquals(1, kotlin.test.assertNotNull(validated.cacheRecords).size)
+        assertNull(
+            DnsDohResponseValidator.readValidatedResponse(
+                "application/dns-message",
+                -1,
+                ByteArrayInputStream(DnsTestMessages.response(queryBytes, name = "wrong.example")),
+                query
+            )
+        )
+    }
+
     private fun read(type: String, length: Long, bytes: ByteArray, query: ParsedDnsQuery) =
         DnsDohResponseValidator.readValidatedBody(type, length, ByteArrayInputStream(bytes), query)
 

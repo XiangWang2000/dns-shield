@@ -110,11 +110,13 @@ internal object DnsLogRuntime {
     internal fun clearLogs() {
         synchronized(logList) {
             logList.clear()
-            if (isUiForeground) liveLogsFlow.value = emptyList()
+            liveLogsFlow.value = emptyList()
         }
-        diagnosticMetrics.reset()
+        synchronized(flushLock) {
+            diagnosticMetrics.reset()
+            diagnosticsFlow.value = DnsDiagnosticsSnapshot()
+        }
         decisionEvents.clear()
-        if (isUiForeground) flushStatsNow()
     }
 
     internal fun beginDnsRequest(receivedAtNanos: Long): DnsDiagnosticMetrics.Request =
@@ -202,13 +204,13 @@ internal object DnsLogRuntime {
 
     private fun scheduleStatsFlush() {
         statsDirty.set(true)
-        if (!isUiForeground && !BuildConfig.D14_DEVICE_TEST) return
+        if (!isUiForeground && !BuildConfig.VPN_TUNNEL_DEVICE_TEST) return
         synchronized(flushLock) {
             if (statsFlushJob?.isActive == true) return
             statsFlushJob = flowFlushScope.launch {
                 do {
                     delay(FOREGROUND_STATS_FLUSH_MS)
-                    if (!isUiForeground && !BuildConfig.D14_DEVICE_TEST) return@launch
+                    if (!isUiForeground && !BuildConfig.VPN_TUNNEL_DEVICE_TEST) return@launch
                     statsDirty.set(false)
                     flushStatsNow()
                 } while (statsDirty.get())
@@ -220,11 +222,12 @@ internal object DnsLogRuntime {
         }
     }
 
-    private fun flushLogsNow() {
-        liveLogsFlow.value = synchronized(logList) { logList.toList() }
+    // Serialize snapshot and publication with clearLogs so an older flush cannot undo a clear.
+    private fun flushLogsNow() = synchronized(logList) {
+        liveLogsFlow.value = logList.toList()
     }
 
-    private fun flushStatsNow() {
+    private fun flushStatsNow() = synchronized(flushLock) {
         diagnosticsFlow.value = diagnosticMetrics.snapshot()
     }
 }

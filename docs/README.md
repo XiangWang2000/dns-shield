@@ -16,7 +16,7 @@
 
 ## 歷史驗證
 
-[archive/](archive/) 保存當時的環境、數據、失敗原因與未完成項目。它不是目前版本已通過驗收的宣告；現行指令以開發與 benchmark 指南為準。未納入某次實測的特殊網路、平台矩陣或長時間耗電，不能從短測試或建置結果推定完成。
+[archive/](archive/) 保存當時的環境、數據、失敗原因與未完成項目。它不是目前版本已通過驗收的宣告；現行指令以開發與 benchmark 指南為準，封存檔名與內文保留當時的工作編號。未納入某次實測的特殊網路、平台矩陣或長時間耗電，不能從短測試或建置結果推定完成。
 
 <details>
 <summary>查看全部歷史紀錄</summary>
@@ -24,17 +24,17 @@
 - [Android benchmark 歷史紀錄](archive/android-benchmarks.md)
 - [API26 TUN STOP validation](archive/api26-tun-stop-validation.md)
 - [CI 快取與 JVM 重用驗證（2026-10-14）](archive/ci-cache-validation.md)
-- [D03 dual-stack acceptance](archive/d03-dualstack-validation.md)
-- [D04 lifecycle fault validation](archive/d04-fault-validation.md)
+- [IPv6 dual-stack acceptance](archive/d03-dualstack-validation.md)
+- [VPN network recovery lifecycle fault validation](archive/d04-fault-validation.md)
 - [D05 admission load check](archive/d05-admission-android-load.md)
 - [D06 diagnostics acceptance](archive/d06-device-acceptance.md)
 - [D07 isolated device acceptance（已退役）](archive/d07-device-acceptance.md)
-- [D08 isolated migration acceptance](archive/d08-device-acceptance.md)
+- [Upstream DNS isolated migration acceptance](archive/d08-device-acceptance.md)
 - [D10 upstream TCP and large-answer acceptance](archive/d10-device-acceptance.md)
 - [D11 runtime implementation and validation — 2026-09-27](archive/d11-runtime-validation.md)
 - [D12 isolated device acceptance（已退役）](archive/d12-device-acceptance.md)
-- [D14 device validation](archive/d14-device-validation.md)
-- [D15 Always-on／系統恢復驗證紀錄](archive/d15-device-acceptance.md)
+- [VPN tunnel device validation](archive/d14-device-validation.md)
+- [VPN lifecycle Always-on／系統恢復驗證紀錄](archive/d15-device-acceptance.md)
 - [Issue #73 入口登入與重開機驗收（2026-11-12）](archive/issue-73-controlled-validation.md)
 - [Issue #98 / R20: DNS response parse evaluation](archive/issue98-r20-response-parse-evaluation.md)
 - [網路變更復原的能力邊界](archive/network-change-recovery.md)

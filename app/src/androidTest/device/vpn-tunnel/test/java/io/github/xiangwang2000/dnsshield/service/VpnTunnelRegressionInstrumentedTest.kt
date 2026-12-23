@@ -33,24 +33,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Keeps the D14 TUN lifecycle and fixture regressions together in one instrumentation suite. */
+/** Keeps the VPN tunnel TUN lifecycle and fixture regressions together in one instrumentation suite. */
 @RunWith(AndroidJUnit4::class)
 class VpnTunnelRegressionInstrumentedTest {
     @Test
     fun ruleReloadInvalidatesCachedAnswerThroughTun() = runBlocking {
-        val context = isolatedD14Context()
-        ensureD14VpnConsent(context)
+        val context = isolatedVpnTunnelContext()
+        ensureVpnTunnelConsent(context)
         assertEquals(
-            "Stop an existing D14 VPN before running this isolated lifecycle test.",
+            "Stop an existing VPN connection before running this isolated lifecycle test.",
             VpnLifecycleState.STOPPED,
             DnsVpnService.lifecycleStateFlow.value
         )
 
         val dao = AppDatabase.getDatabase(context).dnsDao()
-        val domain = "d14-rule-${System.nanoTime()}.example.com"
+        val domain = "vpn-tunnel-rule-${System.nanoTime()}.example.com"
         assertNull("Test domain unexpectedly already has a rule", dao.getUserDomainRule(domain, false))
 
-        val fixture = D14FakeUpstreamFixture(context)
+        val fixture = VpnTunnelFakeUpstreamFixture(context)
         val upstream = fixture.upstream
         var serviceStartRequested = false
         var ruleInserted = false
@@ -82,9 +82,9 @@ class VpnTunnelRegressionInstrumentedTest {
                 context,
                 Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
             )
-            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+            waitForVpnTunnelLifecycle(VpnLifecycleState.RUNNING, 20_000L)
 
-            assertEquals(3, d14ResponseCode(d14AwaitRcode(domain, 3)))
+            assertEquals(3, vpnTunnelResponseCode(awaitVpnTunnelRcode(domain, 3)))
             assertEquals("A blocked query must not reach the fake upstream.", 0, upstream.count(domain))
 
             val blockedCount = awaitRuleEvent(DnsDecision.BLOCK)
@@ -92,11 +92,11 @@ class VpnTunnelRegressionInstrumentedTest {
                 UserDomainRuleEntity(domain = domain, action = "ALLOW", includeSubdomains = false)
             )
             context.startService(reloadIntent(context))
-            d14AssertDnsAnswer(d14AwaitRcode(domain, 0))
+            assertVpnTunnelDnsAnswer(awaitVpnTunnelRcode(domain, 0))
             assertTrue("The allowed query must reach the fake upstream.", upstream.waitForCount(domain, 1, 2_000L))
 
             val allowedCount = awaitRuleEvent(DnsDecision.ALLOW, blockedCount)
-            d14AssertDnsAnswer(d14AwaitRcode(domain, 0))
+            assertVpnTunnelDnsAnswer(awaitVpnTunnelRcode(domain, 0))
             val cachedCount = awaitRuleEvent(DnsDecision.ALLOW, allowedCount)
             assertEquals("A repeated allowed query must use its cache entry.", 1, upstream.count(domain))
 
@@ -104,7 +104,7 @@ class VpnTunnelRegressionInstrumentedTest {
                 UserDomainRuleEntity(domain = domain, action = "BLOCK", includeSubdomains = false)
             )
             context.startService(reloadIntent(context))
-            assertEquals(3, d14ResponseCode(d14AwaitRcode(domain, 3)))
+            assertEquals(3, vpnTunnelResponseCode(awaitVpnTunnelRcode(domain, 3)))
             assertEquals(
                 "A cached positive answer must not survive the BLOCK reload.",
                 1,
@@ -126,10 +126,10 @@ class VpnTunnelRegressionInstrumentedTest {
     @Test
     @Suppress("DEPRECATION") // Android still reports the caller's own started services.
     fun latePolicyReloadAfterStopDoesNotLeaveServiceStarted() = runBlocking {
-        val context = isolatedD14Context()
-        ensureD14VpnConsent(context)
+        val context = isolatedVpnTunnelContext()
+        ensureVpnTunnelConsent(context)
         assertEquals(VpnLifecycleState.STOPPED, DnsVpnService.lifecycleStateFlow.value)
-        val fixture = D14FakeUpstreamFixture(context)
+        val fixture = VpnTunnelFakeUpstreamFixture(context)
         var testFailure: Throwable? = null
         var startRequested = false
         try {
@@ -139,7 +139,7 @@ class VpnTunnelRegressionInstrumentedTest {
                 context,
                 Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
             )
-            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+            waitForVpnTunnelLifecycle(VpnLifecycleState.RUNNING, 20_000L)
             val manager = context.getSystemService(ActivityManager::class.java)
             fun serviceStarted() = manager.getRunningServices(Int.MAX_VALUE).any {
                 it.service == ComponentName(context, DnsVpnService::class.java) && it.started
@@ -150,7 +150,7 @@ class VpnTunnelRegressionInstrumentedTest {
                 context.startService(Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
                 context.startService(reloadIntent(context))
             }
-            d14WaitForLifecycle(VpnLifecycleState.STOPPED, 10_000L)
+            waitForVpnTunnelLifecycle(VpnLifecycleState.STOPPED, 10_000L)
             assertTrue(
                 "A late reload left the stopped VPN service started.",
                 withTimeoutOrNull(5_000L) {
@@ -169,19 +169,19 @@ class VpnTunnelRegressionInstrumentedTest {
 
     @Test
     fun committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent() = runBlocking {
-        val context = isolatedD14Context()
-        ensureD14VpnConsent(context)
+        val context = isolatedVpnTunnelContext()
+        ensureVpnTunnelConsent(context)
         assertEquals(
-            "Stop an existing D14 VPN before running this local blocklist test.",
+            "Stop an existing VPN connection before running this local blocklist test.",
             VpnLifecycleState.STOPPED,
             DnsVpnService.lifecycleStateFlow.value
         )
 
         val blocklistDao = AppDatabase.getDatabase(context).localBlocklistDao()
-        val domain = "d14-local-list-${System.nanoTime()}.example.com"
+        val domain = "vpn-tunnel-local-list-${System.nanoTime()}.example.com"
         assertTrue("The synthetic domain must not already be enabled.", domain !in blocklistDao.getEnabledDomains())
 
-        val fixture = D14FakeUpstreamFixture(context)
+        val fixture = VpnTunnelFakeUpstreamFixture(context)
         val upstream = fixture.upstream
         var serviceStartRequested = false
         var importedListId: Long? = null
@@ -195,26 +195,26 @@ class VpnTunnelRegressionInstrumentedTest {
                 context,
                 Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
             )
-            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+            waitForVpnTunnelLifecycle(VpnLifecycleState.RUNNING, 20_000L)
 
-            d14AssertDnsAnswer(d14AwaitRcode(domain, 0))
+            assertVpnTunnelDnsAnswer(awaitVpnTunnelRcode(domain, 0))
             assertEquals("The initial allowed query must reach the fake upstream.", 1, upstream.count(domain))
 
             val listId = blocklistDao.importList(
-                name = "d14-local-${System.nanoTime()}",
+                name = "vpn-tunnel-local-${System.nanoTime()}",
                 domains = setOf(domain)
             )
             importedListId = listId
             assertTrue("The imported domain must be committed as enabled.", domain in blocklistDao.getEnabledDomains())
 
-            assertEquals(3, d14ResponseCode(d14AwaitRcode(domain, 3)))
+            assertEquals(3, vpnTunnelResponseCode(awaitVpnTunnelRcode(domain, 3)))
             assertEquals("The newly blocked query must not reach upstream.", 1, upstream.count(domain))
             assertEquals(VpnLifecycleState.RUNNING, DnsVpnService.lifecycleStateFlow.value)
 
             assertEquals("Disabling the local list must commit.", 1, blocklistDao.setEnabled(listId, false))
             assertTrue("The disabled domain must leave the enabled policy.", domain !in blocklistDao.getEnabledDomains())
 
-            d14AssertDnsAnswer(d14AwaitRcode(domain, 0))
+            assertVpnTunnelDnsAnswer(awaitVpnTunnelRcode(domain, 0))
             assertTrue(
                 "The re-allowed query must reach upstream after the list is disabled.",
                 upstream.waitForCount(domain, 2, 2_000L)
@@ -233,20 +233,20 @@ class VpnTunnelRegressionInstrumentedTest {
 
     @Test
     fun blockingPauseAllowsDnsUntilExpiryThenBlocksWithVpnRunning() = runBlocking {
-        val context = isolatedD14Context()
-        ensureD14VpnConsent(context)
+        val context = isolatedVpnTunnelContext()
+        ensureVpnTunnelConsent(context)
         assertEquals(
-            "Stop an existing D14 VPN before running this isolated pause test.",
+            "Stop an existing VPN connection before running this isolated pause test.",
             VpnLifecycleState.STOPPED,
             DnsVpnService.lifecycleStateFlow.value
         )
 
         val testHooks = DnsVpnService.testHooks
         val dao = AppDatabase.getDatabase(context).dnsDao()
-        val domain = "d14-pause-" + System.nanoTime() + ".example.com"
+        val domain = "vpn-tunnel-pause-" + System.nanoTime() + ".example.com"
         assertNull("Test domain unexpectedly already has a rule.", dao.getUserDomainRule(domain, false))
 
-        val fixture = D14FakeUpstreamFixture(context)
+        val fixture = VpnTunnelFakeUpstreamFixture(context)
         var serviceStartRequested = false
         var ruleInserted = false
         var testFailure: Throwable? = null
@@ -258,27 +258,27 @@ class VpnTunnelRegressionInstrumentedTest {
                 UserDomainRuleEntity(domain = domain, action = "BLOCK", includeSubdomains = false)
             )
 
-            val tunnelChangesBeforeStart = testHooks.d14TunnelChangeCount()
+            val tunnelChangesBeforeStart = testHooks.vpnTunnelChangeCount()
             serviceStartRequested = true
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
             )
-            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+            waitForVpnTunnelLifecycle(VpnLifecycleState.RUNNING, 20_000L)
 
             val queryId = 0xA140
             // Confirm the tunnel is carrying DNS before checking policy transitions with the same query.
-            assertEquals(3, d14ResponseCode(d14AwaitRcode(domain, 3, transactionId = queryId)))
+            assertEquals(3, vpnTunnelResponseCode(awaitVpnTunnelRcode(domain, 3, transactionId = queryId)))
             assertEquals("The blocked query must not reach the fake upstream.", 0, fixture.upstream.count(domain))
             assertEquals(VpnLifecycleState.RUNNING, DnsVpnService.lifecycleStateFlow.value)
 
-            val originalTunnelChangeCount = testHooks.d14TunnelChangeCount()
+            val originalTunnelChangeCount = testHooks.vpnTunnelChangeCount()
             assertEquals(
                 "Starting must establish one VPN tunnel.",
                 tunnelChangesBeforeStart + 1,
                 originalTunnelChangeCount
             )
-            testHooks.setD14TestBlockingPauseDurationMillis(10_000L)
+            testHooks.setVpnTunnelTestBlockingPauseDurationMillis(10_000L)
             assertTrue(
                 "The running VPN must accept its normal pause toggle.",
                 DnsVpnService.requestToggleBlockingPause()
@@ -291,7 +291,7 @@ class VpnTunnelRegressionInstrumentedTest {
                 pauseUntil != null && pauseUntil > SystemClock.elapsedRealtime()
             )
 
-            d14AssertDnsAnswer(d14SendQuery(domain, queryId))
+            assertVpnTunnelDnsAnswer(sendVpnTunnelDnsQuery(domain, queryId))
             assertTrue(
                 "The pause must allow the query to reach the loopback upstream.",
                 fixture.upstream.waitForCount(domain, 1, 5_000L)
@@ -300,7 +300,7 @@ class VpnTunnelRegressionInstrumentedTest {
             assertEquals(
                 "Pausing must keep the original VPN tunnel.",
                 originalTunnelChangeCount,
-                testHooks.d14TunnelChangeCount()
+                testHooks.vpnTunnelChangeCount()
             )
 
             withTimeout(15_000L) {
@@ -311,7 +311,7 @@ class VpnTunnelRegressionInstrumentedTest {
                 pauseUntil?.let { SystemClock.elapsedRealtime() >= it } == true
             )
             assertEquals(VpnLifecycleState.RUNNING, DnsVpnService.lifecycleStateFlow.value)
-            assertEquals(3, d14ResponseCode(d14SendQuery(domain, queryId)))
+            assertEquals(3, vpnTunnelResponseCode(sendVpnTunnelDnsQuery(domain, queryId)))
             assertEquals(
                 "The expired pause must block again without another upstream request.",
                 1,
@@ -321,7 +321,7 @@ class VpnTunnelRegressionInstrumentedTest {
             assertEquals(
                 "Pause expiry must keep the original VPN tunnel.",
                 originalTunnelChangeCount,
-                testHooks.d14TunnelChangeCount()
+                testHooks.vpnTunnelChangeCount()
             )
             assertNull("Fake upstream thread failed.", fixture.upstream.failure)
         } catch (failure: Throwable) {
@@ -332,7 +332,7 @@ class VpnTunnelRegressionInstrumentedTest {
                 try {
                     if (ruleInserted) dao.deleteUserDomainRule(domain, false)
                 } finally {
-                    testHooks.setD14TestBlockingPauseDurationMillis(null)
+                    testHooks.setVpnTunnelTestBlockingPauseDurationMillis(null)
                 }
             }
         }
@@ -343,15 +343,15 @@ class VpnTunnelRegressionInstrumentedTest {
 
     @Test
     fun rejectsUniqueOverflowAndStopsWithPendingQueries() = runBlocking {
-        val context = isolatedD14Context()
-        ensureD14VpnConsent(context)
+        val context = isolatedVpnTunnelContext()
+        ensureVpnTunnelConsent(context)
         assertEquals(
-            "Stop an existing D14 VPN before running this isolated lifecycle test.",
+            "Stop an existing VPN connection before running this isolated lifecycle test.",
             VpnLifecycleState.STOPPED,
             DnsVpnService.lifecycleStateFlow.value
         )
 
-        val fixture = D14FakeUpstreamFixture(context)
+        val fixture = VpnTunnelFakeUpstreamFixture(context)
         val upstream = fixture.upstream
         var heldClient: DatagramSocket? = null
         var serviceStartRequested = false
@@ -365,19 +365,19 @@ class VpnTunnelRegressionInstrumentedTest {
                 context,
                 Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
             )
-            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+            waitForVpnTunnelLifecycle(VpnLifecycleState.RUNNING, 20_000L)
             val runId = System.nanoTime().toString(36)
-            d14AssertDnsAnswer(d14AwaitRcode("d14-admission-ready-$runId.example.invalid", 0))
+            assertVpnTunnelDnsAnswer(awaitVpnTunnelRcode("vpn-tunnel-admission-ready-$runId.example.invalid", 0))
             val readyDeadline = SystemClock.elapsedRealtime() + 2_000L
             while (DnsVpnService.testHooks.diagnosticsSnapshot().pending > 0 && SystemClock.elapsedRealtime() < readyDeadline) {
                 SystemClock.sleep(10L)
             }
             assertEquals("The readiness probe must finish before filling the slots.", 0L, DnsVpnService.testHooks.diagnosticsSnapshot().pending)
-            DnsVpnService.testHooks.resetD14Diagnostics()
+            DnsVpnService.testHooks.resetVpnTunnelDiagnostics()
             val diagnosticsBefore = DnsVpnService.testHooks.diagnosticsSnapshot()
 
             val busyDomains = (0 until MAX_UNIQUE_QUERIES).map {
-                "d14-admission-$runId-$it.example.invalid"
+                "vpn-tunnel-admission-$runId-$it.example.invalid"
             }
             upstream.droppedDomains.addAll(busyDomains)
             val tunDnsAddress = InetAddress.getByName(DnsVpnService.DUMMY_DNS_IP)
@@ -387,7 +387,7 @@ class VpnTunnelRegressionInstrumentedTest {
             for ((index, domain) in busyDomains.withIndex()) {
                 val remaining = fillDeadline - SystemClock.elapsedRealtime()
                 if (remaining <= 0) break
-                val query = d14BuildQuery(domain, 0x6200 + index)
+                val query = buildVpnTunnelDnsQuery(domain, 0x6200 + index)
                 client.send(DatagramPacket(query, query.size, tunDnsAddress, 53))
                 if (!upstream.waitForCount(domain, 1, remaining)) break
             }
@@ -406,9 +406,9 @@ class VpnTunnelRegressionInstrumentedTest {
             )
             assertEquals(diagnosticsBefore.overloaded, saturated.overloaded)
 
-            val overflowDomain = "d14-admission-overflow-$runId.example.invalid"
-            val response = d14SendQuery(overflowDomain, 0x6300, timeoutMillis = 1_500)
-            assertEquals("A query beyond the 24-key cap must receive SERVFAIL.", 2, d14ResponseCode(response))
+            val overflowDomain = "vpn-tunnel-admission-overflow-$runId.example.invalid"
+            val response = sendVpnTunnelDnsQuery(overflowDomain, 0x6300, timeoutMillis = 1_500)
+            assertEquals("A query beyond the 24-key cap must receive SERVFAIL.", 2, vpnTunnelResponseCode(response))
             val afterOverflow = DnsVpnService.testHooks.diagnosticsSnapshot()
             assertEquals(saturated.overloaded + 1, afterOverflow.overloaded)
             // The overflow probe may still be completing its response.
@@ -416,7 +416,7 @@ class VpnTunnelRegressionInstrumentedTest {
 
             val stopStartedAt = SystemClock.elapsedRealtime()
             context.startService(Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
-            d14WaitForLifecycle(VpnLifecycleState.STOPPED, 5_000L)
+            waitForVpnTunnelLifecycle(VpnLifecycleState.STOPPED, 5_000L)
             assertTrue(
                 "Stopping with pending upstream work exceeded 2.5 seconds.",
                 SystemClock.elapsedRealtime() - stopStartedAt < 2_500L
@@ -425,9 +425,9 @@ class VpnTunnelRegressionInstrumentedTest {
             serviceStartRequested = false
 
             // Once DNS workers have stopped, let the fake receiver drain queued datagrams.
-            val markerDomain = "d14-admission-drain-$runId.example.invalid"
+            val markerDomain = "vpn-tunnel-admission-drain-$runId.example.invalid"
             upstream.droppedDomains.add(markerDomain)
-            val marker = d14BuildQuery(markerDomain, 0x6301)
+            val marker = buildVpnTunnelDnsQuery(markerDomain, 0x6301)
             DatagramSocket().use { socket ->
                 socket.send(DatagramPacket(marker, marker.size, InetAddress.getByName("127.0.0.1"), upstream.port))
             }
@@ -440,8 +440,8 @@ class VpnTunnelRegressionInstrumentedTest {
                 context,
                 Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
             )
-            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
-            d14AssertDnsAnswer(d14AwaitRcode("d14-restart-$runId.example.invalid", 0))
+            waitForVpnTunnelLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+            assertVpnTunnelDnsAnswer(awaitVpnTunnelRcode("vpn-tunnel-restart-$runId.example.invalid", 0))
         } catch (failure: Throwable) {
             testFailure = failure
             throw failure
@@ -458,10 +458,10 @@ class VpnTunnelRegressionInstrumentedTest {
 
     @Test
     fun restoresSettingsAfterQueuedStopFromFailedState() = runBlocking {
-        val context = isolatedD14Context()
-        val lifecycle = DnsVpnService.lifecycleStateFlow
+        val context = isolatedVpnTunnelContext()
+        val lifecycle = VpnRuntimeState.lifecycle
         assertEquals(VpnLifecycleState.STOPPED, lifecycle.value)
-        val preferences = context.getSharedPreferences(DnsVpnServiceTestHooks.D14_TEST_PREFS_NAME, Context.MODE_PRIVATE)
+        val preferences = context.getSharedPreferences(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_PREFS_NAME, Context.MODE_PRIVATE)
         val savedPreferences = preferences.all
         val queuedStopActions = mutableListOf<String?>()
         val queuedStopContext = object : ContextWrapper(context) {
@@ -474,7 +474,7 @@ class VpnTunnelRegressionInstrumentedTest {
             override fun stopService(service: Intent): Boolean =
                 throw AssertionError("The queued stop must be allowed to finish before falling back.")
         }
-        val fixture = D14FakeUpstreamFixture(queuedStopContext)
+        val fixture = VpnTunnelFakeUpstreamFixture(queuedStopContext)
         try {
             fixture.install()
             lifecycle.value = VpnLifecycleState.FAILED
@@ -487,8 +487,8 @@ class VpnTunnelRegressionInstrumentedTest {
                 try {
                     assertTrue("Cleanup must wait for the queued stop.", waitedForStop)
                     assertEquals(listOf(DnsVpnService.ACTION_STOP), queuedStopActions)
-                    assertEquals("127.0.0.1", preferences.getString(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_HOST_KEY, null))
-                    assertEquals(fixture.upstream.port, preferences.getInt(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_PORT_KEY, -1))
+                    assertEquals("127.0.0.1", preferences.getString(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY, null))
+                    assertEquals(fixture.upstream.port, preferences.getInt(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY, -1))
                 } finally {
                     lifecycle.value = VpnLifecycleState.STOPPED
                     cleanup.await()
@@ -503,8 +503,8 @@ class VpnTunnelRegressionInstrumentedTest {
 
     @Test
     fun ipv4OverlapOnPhysicalDefaultStopsRunningVpn() = runBlocking {
-        val context = isolatedD14Context()
-        ensureD14VpnConsent(context)
+        val context = isolatedVpnTunnelContext()
+        ensureVpnTunnelConsent(context)
         val manager = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
         // The previous fixture may have stopped before Android switches the app default off its VPN.
         fun physicalDefaultNetwork() = manager.activeNetwork?.takeIf {
@@ -518,9 +518,9 @@ class VpnTunnelRegressionInstrumentedTest {
             }
             network
         }) { "Expected a non-VPN default network before starting the overlap test." }
-        val fixture = D14FakeUpstreamFixture(context)
+        val fixture = VpnTunnelFakeUpstreamFixture(context)
         val hooks = DnsVpnService.testHooks
-        val previousObservation = hooks.d14UnderlyingNetworkSnapshot.get()
+        val previousObservation = hooks.vpnTunnelUnderlyingNetworkSnapshot.get()
         var serviceStartRequested = false
         var testFailure: Throwable? = null
         try {
@@ -530,23 +530,23 @@ class VpnTunnelRegressionInstrumentedTest {
                 context,
                 Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
             )
-            d14WaitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
+            waitForVpnTunnelLifecycle(VpnLifecycleState.RUNNING, 20_000L)
             val observed = checkNotNull(withTimeoutOrNull(10_000) {
-                var snapshot = hooks.d14UnderlyingNetworkSnapshot.get()
+                var snapshot = hooks.vpnTunnelUnderlyingNetworkSnapshot.get()
                 while (snapshot == null || snapshot === previousObservation ||
                     (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                         snapshot.selectedNetworkId != physicalDefault.networkHandle)
                 ) {
                     delay(50)
-                    snapshot = hooks.d14UnderlyingNetworkSnapshot.get()
+                    snapshot = hooks.vpnTunnelUnderlyingNetworkSnapshot.get()
                 }
                 snapshot
             }) {
                 "Expected fresh physical network ${physicalDefault.networkHandle}, " +
-                    "selected ${hooks.d14UnderlyingNetworkSnapshot.get()?.selectedNetworkId}."
+                    "selected ${hooks.vpnTunnelUnderlyingNetworkSnapshot.get()?.selectedNetworkId}."
             }
 
-            hooks.reportD14Ipv4Overlap(physicalDefault.networkHandle)
+            hooks.reportVpnTunnelIpv4Overlap(physicalDefault.networkHandle)
 
             assertEquals(
                 "Overlap on the physical default must stop the VPN (selected network ID was " +
@@ -565,10 +565,10 @@ class VpnTunnelRegressionInstrumentedTest {
         }
     }
 
-    private fun isolatedD14Context(): Context {
-        assertTrue("Run only the isolated .d14test target.", BuildConfig.D14_DEVICE_TEST)
+    private fun isolatedVpnTunnelContext(): Context {
+        assertTrue("Run only the isolated .vpntunneltest target.", BuildConfig.VPN_TUNNEL_DEVICE_TEST)
         val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
-        assertEquals("io.github.xiangwang2000.dnsshield.d14test", context.packageName)
+        assertEquals("io.github.xiangwang2000.dnsshield.vpntunneltest", context.packageName)
         return context
     }
 }
