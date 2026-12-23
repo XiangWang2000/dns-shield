@@ -1702,7 +1702,8 @@ class DnsVpnService : VpnService() {
                     withTimeoutOrNull(remainingMillis) {
                         val upstreamOutcome = resolveUpstreamQuery(dnsPayload, query, domain, dnsState, deadline, request)
                         val response = upstreamOutcome?.response ?: return@withTimeoutOrNull null
-                        val validated = DnsMessageValidator.validateResponseForCache(response, query)
+                        val validated = upstreamOutcome.validatedResponse?.takeIf { it.wire === response }
+                            ?: DnsMessageValidator.validateResponseForCache(response, query)
                             ?: return@withTimeoutOrNull null
                         if (!putCacheIfCurrentState(dnsState, queryKey, validated)) return@withTimeoutOrNull null
                         val acceptedResponse = validated.wire.takeIf {
@@ -1893,6 +1894,7 @@ class DnsVpnService : VpnService() {
         }
         cancelTunnelSession()
         updateLifecycleState(finalState)
+        synchronized(dnsStateLock) { clearDnsStateLocked() }
         if (finalState != VpnLifecycleState.FAILED) {
             _addressConflictMessageResourceFlow.value = null
         }
@@ -1967,6 +1969,7 @@ class DnsVpnService : VpnService() {
         }
 
         updateLifecycleState(finalState)
+        synchronized(dnsStateLock) { clearDnsStateLocked() }
         if (finalState == VpnLifecycleState.STOPPED) {
             _addressConflictMessageResourceFlow.value = null
         }
