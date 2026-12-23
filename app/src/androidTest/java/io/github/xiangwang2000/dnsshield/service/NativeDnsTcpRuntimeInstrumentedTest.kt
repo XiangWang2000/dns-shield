@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
 import java.net.InetAddress
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.*
@@ -12,13 +13,52 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class NativeDnsTcpRuntimeInstrumentedTest {
+    @Test fun nativeExitBeforeAdapterCloseDoesNotStopTheNextStack() {
+        val packets = ArrayBlockingQueue<ByteArray>(128)
+        val exited = CountDownLatch(1)
+        NativeDnsTcpRuntime({ _, _ -> error("No DNS message expected") },
+            { packet, length -> packets.offer(packet.copyOf(length)) }, { exited.countDown() }).use { runtime ->
+            runtime.start()
+            send(runtime, packet(1000, 0, 2))
+            awaitPacket(packets) { it[33].toInt() and 2 != 0 }
+            // End Hev independently of the adapter, just like an unexpected native return.
+            NativeDnsTcp.stop()
+            assertTrue("Native exit was not reported", exited.await(5, TimeUnit.SECONDS))
+        }
+        assertNewStackResponds()
+    }
+
+    @Test fun stopDuringStartupAndRepeatedIdleCloseAllowRestart() {
+        repeat(3) {
+            NativeDnsTcpRuntime({ _, _ -> error("No DNS message expected") },
+                { _, _ -> }, { error("Unexpected TCP exit") }).use { runtime ->
+                runtime.start()
+                runtime.requestStop()
+                runtime.requestStop()
+            }
+        }
+        assertNewStackResponds()
+    }
+
+    private fun assertNewStackResponds() {
+        val packets = ArrayBlockingQueue<ByteArray>(128)
+        val failed = AtomicBoolean(false)
+        NativeDnsTcpRuntime({ _, _ -> error("No DNS message expected") },
+            { packet, length -> packets.offer(packet.copyOf(length)) }, { failed.set(true) }).use { runtime ->
+            runtime.start()
+            send(runtime, packet(2000, 0, 2))
+            awaitPacket(packets) { it[33].toInt() and 2 != 0 }
+            assertFalse(failed.get())
+        }
+    }
+
     @Test fun reorderedRetransmittedSegmentsAndRepeatedShutdown() {
         repeat(2) {
             val packets = ArrayBlockingQueue<ByteArray>(128)
             val failed = AtomicBoolean(false)
             NativeDnsTcpRuntime(
                 handler = { request, send -> send(request.reversedArray()) },
-                sendPacket = { assertTrue(packets.offer(it)) },
+                sendPacket = { packet, length -> assertTrue(packets.offer(packet.copyOf(length))) },
                 onFailure = { failed.set(true) }
             ).use { runtime ->
                 runtime.start()
@@ -60,7 +100,7 @@ class NativeDnsTcpRuntimeInstrumentedTest {
         val packets = ArrayBlockingQueue<ByteArray>(128)
         val failed = AtomicBoolean(false)
         NativeDnsTcpRuntime({ _, _ -> error("No DNS message should be delivered") },
-            { packets.offer(it) }, { failed.set(true) }).use { runtime ->
+            { packet, length -> packets.offer(packet.copyOf(length)) }, { failed.set(true) }).use { runtime ->
             runtime.start()
             val wrongPort = packet(1000, 0, 2).also { it[23] = 54 }
             assertFalse(runtime.offer(wrongPort, wrongPort.size))

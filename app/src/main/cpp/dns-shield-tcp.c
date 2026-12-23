@@ -1,6 +1,14 @@
 #include <jni.h>
 #include "hev-main.h"
 
+extern void dns_shield_prepare_session(void);
+
+JNIEXPORT void JNICALL
+Java_io_github_xiangwang2000_dnsshield_service_NativeDnsTcp_prepare(
+    JNIEnv *env, jobject self) {
+    dns_shield_prepare_session();
+}
+
 JNIEXPORT jint JNICALL
 Java_io_github_xiangwang2000_dnsshield_service_NativeDnsTcp_run(
     JNIEnv *env, jobject self, jstring config, jint fd) {

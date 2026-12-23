@@ -50,7 +50,7 @@ internal class DnsQueryKey(
 
 private const val DNS_CACHE_WEIGHT_BUDGET_BYTES = 2_048_000
 
-internal object DnsAnswerCache : LruCache<DnsQueryKey, DnsResponseCacheEntry>(DNS_CACHE_WEIGHT_BUDGET_BYTES) {
+internal class DnsAnswerCache : LruCache<DnsQueryKey, DnsResponseCacheEntry>(DNS_CACHE_WEIGHT_BUDGET_BYTES) {
     override fun sizeOf(key: DnsQueryKey, value: DnsResponseCacheEntry): Int =
         value.estimatedCacheWeightBytes(key.byteCount)
 

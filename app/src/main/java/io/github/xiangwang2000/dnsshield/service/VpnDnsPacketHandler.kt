@@ -6,6 +6,19 @@ import java.io.FileOutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 
+internal fun dnsUdpPayloadForClient(
+    responseData: ByteArray,
+    query: ParsedDnsQuery,
+    ipHeaderBytes: Int
+): ByteArray {
+    val maximumBytes = DnsMessageValidator.maxClientUdpResponseBytes(
+        query, ipHeaderBytes = ipHeaderBytes
+    )
+    if (responseData.size <= maximumBytes) return responseData
+    return DnsMessageValidator.truncateResponseForClient(responseData, query, maximumBytes)
+        ?: DnsMessageValidator.buildServFailResponse(query)
+}
+
 /** Translate client packets into DNS queries. The service owns admission and response commitment. */
 internal class VpnDnsPacketHandler(private val queries: QueryHandler) {
     fun interface QueryHandler {
@@ -112,16 +125,11 @@ internal class VpnDnsPacketHandler(private val queries: QueryHandler) {
         query: ParsedDnsQuery? = null
     ) {
         val clientResponse = query?.let { dnsQuery ->
-            val maximumBytes = DnsMessageValidator.maxClientUdpResponseBytes(
-                dnsQuery, ipHeaderBytes = if (clientIp.size == 16) 40 else 20
+            dnsUdpPayloadForClient(
+                responseData = responseData,
+                query = dnsQuery,
+                ipHeaderBytes = if (clientIp.size == 16) 40 else 20
             )
-            if (responseData.size <= maximumBytes) {
-                // The service validates or constructs every writer response before delivery.
-                responseData
-            } else {
-                DnsMessageValidator.truncateResponseForClient(responseData, dnsQuery, maximumBytes)
-                    ?: DnsMessageValidator.buildServFailResponse(dnsQuery)
-            }
         } ?: responseData
         val responseIpPacket = if (clientIp.size == 16) {
             DnsIpv6ResponsePacketBuilder.build(

@@ -18,31 +18,18 @@ import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.DnsServer
 import io.github.xiangwang2000.dnsshield.viewmodel.DnsVpnViewModel
 import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
-import java.io.Closeable
-import java.io.IOException
-import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.KeyStore
 import java.security.cert.X509Certificate
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLServerSocket
-import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.CompletableDeferred
@@ -99,7 +86,7 @@ class DohFailureBackoffTunInstrumentedTest {
         val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
         val resolverName = "Upstream DNS held upstream capacity $suffix"
         val domain = "upstream-dns-held-capacity-$suffix.example.test"
-        val primary = LocalTlsDohServer(PRIMARY_IP, 0, answer = null, holdFirstResponse = true)
+        val primary = LocalTlsDohServer(BACKOFF_PRIMARY_IP, 0, answer = null, holdFirstResponse = true)
         val doh = LocalTlsDohServer(SECONDARY_IP, primary.port, answer = ::buildDnsResponse, holdFirstResponse = true)
         val plaintext = PlaintextUdpCounter()
         var resolverId: Int? = null
@@ -110,12 +97,12 @@ class DohFailureBackoffTunInstrumentedTest {
             dao.insertDnsServer(
                 DnsServer(
                     name = resolverName,
-                    primaryIp = PRIMARY_IP,
+                    primaryIp = BACKOFF_PRIMARY_IP,
                     secondaryIp = SECONDARY_IP,
                     isCustom = true,
                     allowPlaintextFallback = false,
                     primaryDohUrl = dohUrl(primary.port),
-                    primaryDohBootstrapIps = PRIMARY_IP,
+                    primaryDohBootstrapIps = BACKOFF_PRIMARY_IP,
                     secondaryDohUrl = dohUrl(primary.port),
                     secondaryDohBootstrapIps = SECONDARY_IP
                 )
@@ -135,16 +122,16 @@ class DohFailureBackoffTunInstrumentedTest {
                 if (retransmit) sendQueryThroughTun(query) else sendQueryThroughTunOnce(query)
             }
             assertTrue("The primary request did not reach its barrier",
-                primary.firstResponseHeld.await(SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS))
+                primary.firstResponseHeld.await(BACKOFF_SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS))
             delay(2_000)
             primary.releaseFirstResponse()
             assertTrue(
                 "The query did not reach the local DoH server",
-                doh.firstRequest.await(SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
+                doh.firstRequest.await(BACKOFF_SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
             )
             assertTrue(
                 "The upstream response was not held at the test barrier",
-                doh.firstResponseHeld.await(SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
+                doh.firstResponseHeld.await(BACKOFF_SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
             )
 
             if (retransmit) {
@@ -239,7 +226,7 @@ class DohFailureBackoffTunInstrumentedTest {
         val resolverName = "Upstream DNS same-resolver ALLOW $suffix"
         val domain = "upstream-dns-same-allow-$suffix.example.test"
         val initialStrictDomain = "upstream-dns-same-allow-initial-strict-$suffix.example.test"
-        val doh = LocalTlsDohServer(PRIMARY_IP, 0, answer = null)
+        val doh = LocalTlsDohServer(BACKOFF_PRIMARY_IP, 0, answer = null)
         val plaintext = PlaintextUdpCounter(expectedDomains = setOf(domain, initialStrictDomain), answer = ::buildDnsResponse)
         val testStore = ViewModelStore()
         val owner = object : ViewModelStoreOwner {
@@ -261,12 +248,12 @@ class DohFailureBackoffTunInstrumentedTest {
             dao.insertDnsServer(
                 DnsServer(
                     name = resolverName,
-                    primaryIp = PRIMARY_IP,
+                    primaryIp = BACKOFF_PRIMARY_IP,
                     secondaryIp = null,
                     isCustom = true,
                     allowPlaintextFallback = initialStoredAllowed,
                     primaryDohUrl = dohUrl(doh.port),
-                    primaryDohBootstrapIps = PRIMARY_IP
+                    primaryDohBootstrapIps = BACKOFF_PRIMARY_IP
                 )
             )
             val resolver = dao.getDnsServersList().first { it.name == resolverName }
@@ -364,7 +351,7 @@ class DohFailureBackoffTunInstrumentedTest {
         val strictDomain = "upstream-dns-roundtrip-strict-$suffix.example.test"
         val restartDomain = "upstream-dns-roundtrip-restart-$suffix.example.test"
         val domains = setOf(allowDomain, strictDomain, restartDomain)
-        val doh = LocalTlsDohServer(PRIMARY_IP, 0, answer = null)
+        val doh = LocalTlsDohServer(BACKOFF_PRIMARY_IP, 0, answer = null)
         val plaintext = PlaintextUdpCounter(expectedDomains = domains, answer = ::buildDnsResponse)
         val tcp = PlaintextTcpCounter(expectedDomains = domains)
         val testStore = ViewModelStore()
@@ -390,12 +377,12 @@ class DohFailureBackoffTunInstrumentedTest {
             dao.insertDnsServer(
                 DnsServer(
                     name = resolverAName,
-                    primaryIp = PRIMARY_IP,
+                    primaryIp = BACKOFF_PRIMARY_IP,
                     secondaryIp = null,
                     isCustom = true,
                     allowPlaintextFallback = false,
                     primaryDohUrl = dohUrl(doh.port),
-                    primaryDohBootstrapIps = PRIMARY_IP
+                    primaryDohBootstrapIps = BACKOFF_PRIMARY_IP
                 )
             )
             dao.insertDnsServer(
@@ -580,12 +567,12 @@ class DohFailureBackoffTunInstrumentedTest {
             dao.insertDnsServer(
                 DnsServer(
                     name = resolverAName,
-                    primaryIp = PRIMARY_IP,
+                    primaryIp = BACKOFF_PRIMARY_IP,
                     secondaryIp = null,
                     isCustom = true,
                     allowPlaintextFallback = true,
                     primaryDohUrl = "https://doh.example.test/dns-query",
-                    primaryDohBootstrapIps = PRIMARY_IP
+                    primaryDohBootstrapIps = BACKOFF_PRIMARY_IP
                 )
             )
             dao.insertDnsServer(DnsServer(name = resolverBName, primaryIp = SECONDARY_IP, secondaryIp = null, isCustom = true))
@@ -753,7 +740,7 @@ class DohFailureBackoffTunInstrumentedTest {
         val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
         val resolverName = "Upstream DNS backoff pair $suffix"
         val domains = (1..4).map { "upstream-dns-backoff-$it-$suffix.example.test" }
-        val primary = LocalTlsDohServer(PRIMARY_IP, 0, answer = null)
+        val primary = LocalTlsDohServer(BACKOFF_PRIMARY_IP, 0, answer = null)
         val secondary = LocalTlsDohServer(
             SECONDARY_IP,
             primary.port,
@@ -767,12 +754,12 @@ class DohFailureBackoffTunInstrumentedTest {
             dao.insertDnsServer(
                 DnsServer(
                     name = resolverName,
-                    primaryIp = PRIMARY_IP,
+                    primaryIp = BACKOFF_PRIMARY_IP,
                     secondaryIp = SECONDARY_IP,
                     isCustom = true,
                     allowPlaintextFallback = false,
                     primaryDohUrl = dohUrl(primary.port),
-                    primaryDohBootstrapIps = PRIMARY_IP,
+                    primaryDohBootstrapIps = BACKOFF_PRIMARY_IP,
                     secondaryDohUrl = dohUrl(primary.port),
                     secondaryDohBootstrapIps = SECONDARY_IP
                 )
@@ -841,7 +828,7 @@ class DohFailureBackoffTunInstrumentedTest {
             "upstream-dns-late-current-c-$suffix.example.test"
         )
         val primary = LocalTlsDohServer(
-            PRIMARY_IP,
+            BACKOFF_PRIMARY_IP,
             0,
             answer = null,
             holdFirstResponse = true
@@ -855,12 +842,12 @@ class DohFailureBackoffTunInstrumentedTest {
             dao.insertDnsServer(
                 DnsServer(
                     name = initialName,
-                    primaryIp = PRIMARY_IP,
+                    primaryIp = BACKOFF_PRIMARY_IP,
                     secondaryIp = null,
                     isCustom = true,
                     allowPlaintextFallback = false,
                     primaryDohUrl = dohUrl(primary.port),
-                    primaryDohBootstrapIps = PRIMARY_IP
+                    primaryDohBootstrapIps = BACKOFF_PRIMARY_IP
                 )
             )
             resolverId = dao.getDnsServersList().first { it.name == initialName }.id
@@ -876,11 +863,11 @@ class DohFailureBackoffTunInstrumentedTest {
             }
             assertTrue(
                 "The old generation did not reach the local DoH server",
-                primary.firstRequest.await(SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
+                primary.firstRequest.await(BACKOFF_SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
             )
             assertTrue(
                 "The old HTTP response was not held at the test barrier",
-                primary.firstResponseHeld.await(SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
+                primary.firstResponseHeld.await(BACKOFF_SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
             )
             assertFalse("The old request completed before the resolver fence", requireNotNull(oldQuery).isCompleted)
 
@@ -896,7 +883,7 @@ class DohFailureBackoffTunInstrumentedTest {
             }
             context.startService(updateIntent)
             withTimeout(SERVICE_TIMEOUT_MILLIS) {
-                DnsVpnService.activeDnsFlow.first { it == "$updatedName ($PRIMARY_IP)" }
+                DnsVpnService.activeDnsFlow.first { it == "$updatedName ($BACKOFF_PRIMARY_IP)" }
             }
 
             currentDomains.take(2).forEachIndexed { index, domain ->
@@ -949,10 +936,7 @@ class DohFailureBackoffTunInstrumentedTest {
             putExtra(DnsVpnService.EXTRA_RESOLVER_COMMAND_REVISION, revision)
         }
     private fun pinnedUpstreamDnsHttpClient(): OkHttpClient {
-        val fixtureStore = KeyStore.getInstance("PKCS12")
-        InstrumentationRegistry.getInstrumentation().context.assets.open(CERT_ASSET).use {
-            fixtureStore.load(it, CERT_PASSWORD.toCharArray())
-        }
+        val fixtureStore = upstreamTestKeyStore(InstrumentationRegistry.getInstrumentation().context)
         val fixtureAlias = fixtureStore.aliases().nextElement()
         val fixtureCertificate = fixtureStore.getCertificate(fixtureAlias) as X509Certificate
         val trustStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
@@ -1033,21 +1017,6 @@ class DohFailureBackoffTunInstrumentedTest {
         response.data.copyOf(response.length)
     }
 
-    private fun buildDnsQuery(domain: String, transactionId: Int): ByteArray {
-        val output = ByteArrayOutputStream()
-        output.write(transactionId shr 8)
-        output.write(transactionId)
-        output.write(byteArrayOf(0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
-        domain.split('.').forEach { label ->
-            val bytes = label.toByteArray(Charsets.US_ASCII)
-            output.write(bytes.size)
-            output.write(bytes)
-        }
-        output.write(0)
-        output.write(byteArrayOf(0x00, 0x01, 0x00, 0x01))
-        return output.toByteArray()
-    }
-
     private fun buildDnsResponse(query: ByteArray): ByteArray {
         val output = ByteArrayOutputStream()
         output.write(query.copyOfRange(0, 2))
@@ -1067,261 +1036,11 @@ class DohFailureBackoffTunInstrumentedTest {
         assertEquals(expected, flags and 0x000f)
     }
 
-    private fun dnsAnswerCount(response: ByteArray): Int =
-        ((response[6].toInt() and 0xff) shl 8) or (response[7].toInt() and 0xff)
-
-    private class LocalTlsDohServer(
-        bindAddress: String,
-        requestedPort: Int,
-        private val answer: ((ByteArray) -> ByteArray)?,
-        private val holdFirstResponse: Boolean = false
-    ) : Closeable {
-        val requestCount = AtomicInteger()
-        val firstRequest = CountDownLatch(1)
-        val firstResponseHeld = CountDownLatch(1)
-        val failure = AtomicReference<Throwable?>()
-        private val releaseFirst = CountDownLatch(if (holdFirstResponse) 1 else 0)
-        private val running = AtomicBoolean(true)
-        private val handlers = Executors.newCachedThreadPool()
-        private val serverSocket: SSLServerSocket
-        private val acceptor: Thread
-
-        val port: Int
-            get() = serverSocket.localPort
-
-        init {
-            val keyStore = KeyStore.getInstance("PKCS12")
-            InstrumentationRegistry.getInstrumentation().context.assets.open(CERT_ASSET).use {
-                keyStore.load(it, CERT_PASSWORD.toCharArray())
-            }
-            val keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-            keyManagerFactory.init(keyStore, CERT_PASSWORD.toCharArray())
-            val serverContext = SSLContext.getInstance("TLS").apply {
-                init(keyManagerFactory.keyManagers, null, null)
-            }
-            serverSocket = serverContext.serverSocketFactory.createServerSocket(
-                requestedPort,
-                SERVER_BACKLOG,
-                InetAddress.getByName(bindAddress)
-            ) as SSLServerSocket
-            acceptor = Thread {
-                while (running.get()) {
-                    try {
-                        val connection = serverSocket.accept() as SSLSocket
-                        handlers.execute { handle(connection) }
-                    } catch (_: SocketTimeoutException) {
-                        // Check the close flag again.
-                    } catch (exception: IOException) {
-                        if (running.get()) failure.set(exception)
-                    }
-                }
-            }.apply {
-                name = "upstream-dns-local-doh-accept"
-                isDaemon = true
-                start()
-            }
-        }
-
-        private fun readHttpRequestBody(input: InputStream): ByteArray {
-            val headerBytes = ByteArrayOutputStream()
-            val delimiter = byteArrayOf(13, 10, 13, 10)
-            var matched = 0
-            while (matched < delimiter.size) {
-                val value = input.read()
-                if (value < 0) throw IOException("EOF before the HTTP request headers ended")
-                headerBytes.write(value)
-                matched = when {
-                    value == delimiter[matched].toInt() -> matched + 1
-                    value == delimiter[0].toInt() -> 1
-                    else -> 0
-                }
-                if (headerBytes.size() > MAX_HTTP_HEADER_BYTES) {
-                    throw IOException("HTTP request headers exceeded the test limit")
-                }
-            }
-            val headers = String(headerBytes.toByteArray(), Charsets.ISO_8859_1)
-            val contentLength = headers.lineSequence()
-                .firstOrNull { it.startsWith("Content-Length:", ignoreCase = true) }
-                ?.substringAfter(":")
-                ?.trim()
-                ?.toIntOrNull()
-                ?: throw IOException("The DoH request did not include Content-Length")
-            val body = ByteArray(contentLength)
-            var offset = 0
-            while (offset < body.size) {
-                val count = input.read(body, offset, body.size - offset)
-                if (count < 0) throw IOException("EOF before the DoH request body ended")
-                offset += count
-            }
-            return body
-        }
-
-        private fun handle(connection: SSLSocket) {
-            try {
-                connection.use {
-                    it.soTimeout = SERVER_TIMEOUT_MILLIS
-                    it.startHandshake()
-                    val query = readHttpRequestBody(it.inputStream)
-                    val requestNumber = requestCount.incrementAndGet()
-                    firstRequest.countDown()
-                    if (holdFirstResponse && requestNumber == 1) {
-                        firstResponseHeld.countDown()
-                        if (!releaseFirst.await(SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)) {
-                            throw SocketTimeoutException("Test did not release the held DoH response")
-                        }
-                    }
-                    val responseBody = answer?.invoke(query)
-                    val status = if (responseBody == null) 503 else 200
-                    val statusText = if (status == 200) "OK" else "Service Unavailable"
-                    val header = "HTTP/1.1 $status $statusText\r\n" +
-                        "Content-Length: ${responseBody?.size ?: 0}\r\n" +
-                        "Content-Type: application/dns-message\r\n" +
-                        "Connection: close\r\n\r\n"
-                    it.outputStream.write(header.toByteArray(Charsets.US_ASCII))
-                    if (responseBody != null) it.outputStream.write(responseBody)
-                    it.outputStream.flush()
-                }
-            } catch (exception: Exception) {
-                if (running.get()) failure.compareAndSet(null, exception)
-            }
-        }
-
-        fun releaseFirstResponse() {
-            releaseFirst.countDown()
-        }
-
-        override fun close() {
-            running.set(false)
-            releaseFirst.countDown()
-            try {
-                serverSocket.close()
-            } catch (_: IOException) {
-            }
-            handlers.shutdownNow()
-            acceptor.interrupt()
-            acceptor.join(1_000)
-        }
-    }
-
-    private class PlaintextUdpCounter(
-        private val expectedDomains: Set<String>? = null,
-        private val answer: ((ByteArray) -> ByteArray)? = null
-    ) : Closeable {
-        val queryCount = AtomicInteger()
-        private val queryCountsByDomain = ConcurrentHashMap<String, AtomicInteger>()
-        val failure = AtomicReference<Throwable?>()
-        private val running = AtomicBoolean(true)
-        private val socket = DatagramSocket(null).apply {
-            reuseAddress = true
-            bind(InetSocketAddress(InetAddress.getByName(PRIMARY_IP), BuildConfig.DNS_UPSTREAM_PORT))
-            soTimeout = 200
-        }
-        private val worker = Thread {
-            while (running.get()) {
-                val packet = DatagramPacket(ByteArray(2048), 2048)
-                try {
-                    socket.receive(packet)
-                    val query = packet.data.copyOfRange(packet.offset, packet.offset + packet.length)
-                    val parsed = DnsMessageValidator.parseQuery(query) as? DnsQueryParseResult.Valid
-                    val domainName = parsed?.query?.question?.domainName
-                    if (expectedDomains == null || domainName?.let(expectedDomains::contains) == true) {
-                        queryCount.incrementAndGet()
-                        domainName?.let { queryCountsByDomain.computeIfAbsent(it) { AtomicInteger() }.incrementAndGet() }
-                        answer?.invoke(query)?.let { response ->
-                            socket.send(DatagramPacket(response, response.size, packet.address, packet.port))
-                        }
-                    }
-                } catch (_: SocketTimeoutException) {
-                    // Check the close flag again.
-                } catch (exception: IOException) {
-                    if (running.get()) failure.set(exception)
-                }
-            }
-        }.apply {
-            name = "upstream-dns-strict-plaintext-counter"
-            isDaemon = true
-            start()
-        }
-
-        fun queryCount(domain: String): Int = queryCountsByDomain[domain]?.get() ?: 0
-
-        override fun close() {
-            running.set(false)
-            socket.close()
-            worker.join(1_000)
-        }
-    }
-
-    private class PlaintextTcpCounter(
-        private val expectedDomains: Set<String>? = null
-    ) : Closeable {
-        val connectionCount = AtomicInteger()
-        val queryCount = AtomicInteger()
-        val failure = AtomicReference<Throwable?>()
-        private val running = AtomicBoolean(true)
-        private val server = ServerSocket().apply {
-            reuseAddress = true
-            soTimeout = 200
-            bind(
-                InetSocketAddress(InetAddress.getByName(PRIMARY_IP), BuildConfig.DNS_UPSTREAM_PORT),
-                SERVER_BACKLOG
-            )
-        }
-        private val activeClient = AtomicReference<Socket?>()
-        private val worker = Thread {
-            while (running.get()) {
-                try {
-                    val client = server.accept()
-                    activeClient.set(client)
-                    connectionCount.incrementAndGet()
-                    client.use {
-                        it.soTimeout = SERVER_TIMEOUT_MILLIS
-                        val input = DataInputStream(it.getInputStream())
-                        val length = input.readUnsignedShort()
-                        if (length in 12..DnsTcpFrameCodec.MAX_DNS_MESSAGE_BYTES) {
-                            val query = ByteArray(length)
-                            input.readFully(query)
-                            val parsed = DnsMessageValidator.parseQuery(query) as? DnsQueryParseResult.Valid
-                            if (expectedDomains == null || parsed?.query?.question?.domainName?.let(expectedDomains::contains) == true) {
-                                queryCount.incrementAndGet()
-                            }
-                        }
-                    }
-                    activeClient.set(null)
-                } catch (_: SocketTimeoutException) {
-                    // Check the close flag again.
-                } catch (exception: IOException) {
-                    activeClient.set(null)
-                    if (running.get()) failure.compareAndSet(null, exception)
-                }
-            }
-        }.apply {
-            name = "upstream-dns-strict-plaintext-tcp-counter"
-            isDaemon = true
-            start()
-        }
-
-        override fun close() {
-            running.set(false)
-            runCatching { activeClient.getAndSet(null)?.close() }
-                .onFailure { android.util.Log.w("UpstreamDns", "Could not close the test TCP client") }
-            runCatching { server.close() }
-                .onFailure { android.util.Log.w("UpstreamDns", "Could not close the test TCP server") }
-            worker.join(1_000)
-        }
-    }
-
     companion object {
-        private const val PRIMARY_IP = "127.0.0.2"
         private const val SECONDARY_IP = "127.0.0.1"
         private const val TEST_HOSTNAME = "doh.example.test"
-        private const val CERT_ASSET = "upstream-test-server.p12"
-        private const val CERT_PASSWORD = "upstream-dns-test-only-password"
         private const val QUERY_TIMEOUT_MILLIS = 12_000
         private const val QUERY_RETRY_MILLIS = 500
-        private const val SERVER_TIMEOUT_MILLIS = 10_000
-        private const val SERVER_BACKLOG = 16
-        private const val MAX_HTTP_HEADER_BYTES = 16 * 1024
         private const val COMMAND_TIMEOUT_MILLIS = 10_000L
         private const val SERVICE_TIMEOUT_MILLIS = 30_000L
         private const val CONTROLLED_IO_CHECK_MILLIS = 5_000L

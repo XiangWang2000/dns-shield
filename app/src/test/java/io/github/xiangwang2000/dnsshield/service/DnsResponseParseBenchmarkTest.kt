@@ -8,14 +8,26 @@ import kotlin.test.Test
 import kotlinx.coroutines.runBlocking
 
 /**
- * Measures the current response path on a fixed JVM fixture set. Structural counts are derived
- * from the call sites below and the production call chain; they are not runtime parser counters.
- * The reported timings and allocation totals are JVM component measurements, not Android results.
+ * Compares the legacy DoH body-validation path with the validated-metadata path on identical JVM
+ * fixtures. Structural counts are derived from the production call sites, not parser counters.
+ * Timings and allocation totals describe this host JVM component workload, not Android behavior.
  */
 class DnsResponseParseBenchmarkTest {
     @Test
     fun reportsCurrentResponsePathCosts() {
-        scenarios().forEach(::report)
+        val fixtures = fixtures()
+        assertPathParity(fixtures)
+        val scenarios = scenarios(fixtures)
+        val samples = scenarios.associateWith { mutableListOf<Sample>() }
+        // Warm both paths before collecting samples. Reverse each round to balance JVM drift.
+        repeat(WARMUP_ROUNDS + MEASURED_ROUNDS) { round ->
+            val order = if (round % 2 == 0) scenarios else scenarios.asReversed()
+            for (scenario in order) {
+                val sample = measure(scenario)
+                if (round >= WARMUP_ROUNDS) samples.getValue(scenario).add(sample)
+            }
+        }
+        samples.forEach { (scenario, measurements) -> report(scenario, measurements) }
         check(benchmarkSink != 0L)
     }
 
@@ -26,16 +38,26 @@ class DnsResponseParseBenchmarkTest {
         val recordCount: Int
     )
 
+    private enum class Path(val label: String) {
+        LEGACY("legacy"),
+        VALIDATED_METADATA("validated_metadata")
+    }
+
+    private data class ResolvedResponse(
+        val response: ByteArray,
+        val cacheEntry: DnsResponseCacheEntry
+    )
+
     private data class Scenario(
         val name: String,
         val bodyReads: Int,
-        val validations: Int,
+        val responseValidationPasses: Int,
+        val cacheMetadataPasses: Int,
         val cacheCreates: Int,
         val cacheHits: Int,
-        val cacheMetadataPasses: Int,
-        val truncateCalls: Int,
-        val truncateScanPasses: Int,
         val clientDeliveries: Int,
+        val udpTruncationCalls: Int,
+        val udpTruncationRecordScanPasses: Int,
         val recordCount: Int,
         val runBatch: () -> Unit
     )
@@ -46,123 +68,269 @@ class DnsResponseParseBenchmarkTest {
         val allocatedBytes: Long?
     )
 
-    private fun scenarios(): List<Scenario> {
-        val fixtures = listOf(
-            positiveFixture("a", type = 1, data = byteArrayOf(192.toByte(), 0, 2, 1)),
-            positiveFixture("aaaa", type = 28, data = ByteArray(16) { it.toByte() }),
-            negativeSoaFixture(),
-            dnssecFixture(),
-            largeMultiRecordFixture()
-        )
-        val perFixture = fixtures.flatMap { fixture ->
-            listOf(validationScenario(fixture), freshResponseScenario(fixture))
+    private fun fixtures(): List<Fixture> = listOf(
+        positiveFixture("a", type = 1, data = byteArrayOf(192.toByte(), 0, 2, 1)),
+        positiveFixture("aaaa", type = 28, data = ByteArray(16) { it.toByte() }),
+        negativeSoaFixture(),
+        dnssecFixture(),
+        largeMultiRecordFixture()
+    )
+
+    private fun scenarios(fixtures: List<Fixture>): List<Scenario> = buildList {
+        fixtures.forEach { fixture ->
+            add(freshResponseScenario(fixture, Path.LEGACY))
+            add(freshResponseScenario(fixture, Path.VALIDATED_METADATA))
         }
-        return perFixture + cacheHitScenario(fixtures.first()) + coalescedScenario(fixtures.first())
+        listOf(fixtures.first(), fixtures.last()).forEach { fixture ->
+            add(cacheHitScenario(fixture, Path.LEGACY))
+            add(cacheHitScenario(fixture, Path.VALIDATED_METADATA))
+            add(coalescedScenario(fixture, Path.LEGACY))
+            add(coalescedScenario(fixture, Path.VALIDATED_METADATA))
+        }
     }
 
-    private fun validationScenario(fixture: Fixture) = Scenario(
-        name = "single_validation_${fixture.name}",
-        bodyReads = 0,
-        validations = 1,
-        cacheCreates = 0,
-        cacheHits = 0,
-        cacheMetadataPasses = 0,
-        truncateCalls = 0,
-        truncateScanPasses = 0,
-        clientDeliveries = 0,
-        recordCount = fixture.recordCount
-    ) {
-        if (!DnsMessageValidator.isValidResponse(fixture.response, fixture.query)) {
-            error("Fixture ${fixture.name} did not validate")
-        }
-        benchmarkSink = benchmarkSink + fixture.response.size.toLong()
-    }
-
-    private fun freshResponseScenario(fixture: Fixture) = Scenario(
-        name = "uncached_doh_${fixture.name}",
-        bodyReads = 1,
-        validations = 4,
-        cacheCreates = 1,
-        cacheHits = 0,
-        cacheMetadataPasses = 1,
-        truncateCalls = 1,
-        truncateScanPasses = if (requiresTruncation(fixture)) 1 else 0,
-        clientDeliveries = 1,
-        recordCount = fixture.recordCount
-    ) {
-        val response = readValidatedBody(fixture) ?: error("Fixture ${fixture.name} body was rejected")
-        if (!DnsMessageValidator.isValidResponse(response, fixture.query)) {
-            error("Fixture ${fixture.name} failed service validation")
-        }
-        val entry = DnsResponseCacheEntry.create(response, fixture.query) { 0L }
-            ?: error("Fixture ${fixture.name} was not cacheable")
-        val clientResponse = truncate(response, fixture)
-        benchmarkSink = benchmarkSink + (entry.estimatedCacheWeightBytes + clientResponse.size).toLong()
-    }
-
-    private fun cacheHitScenario(fixture: Fixture): Scenario {
-        val entry = DnsResponseCacheEntry.create(fixture.response, fixture.query) { 0L }
-            ?: error("Fixture ${fixture.name} was not cacheable")
+    private fun freshResponseScenario(fixture: Fixture, path: Path): Scenario {
+        val truncations = truncationCount(fixture, clientCount = 1)
+        val deliveryTruncateCalls = truncateCallCount(fixture, path, clientCount = 1)
+        val pathValidations = if (path == Path.LEGACY) 3 else 1
         return Scenario(
-            name = "cache_hit_${fixture.name}",
-            bodyReads = 0,
-            validations = 1,
-            cacheCreates = 0,
-            cacheHits = 1,
-            cacheMetadataPasses = 0,
-            truncateCalls = 1,
-            truncateScanPasses = if (requiresTruncation(fixture)) 1 else 0,
+            name = "${path.label}_uncached_doh_${fixture.name}",
+            bodyReads = 1,
+            responseValidationPasses = pathValidations + deliveryTruncateCalls,
+            cacheMetadataPasses = 1,
+            cacheCreates = 1,
+            cacheHits = 0,
             clientDeliveries = 1,
+            udpTruncationCalls = deliveryTruncateCalls,
+            udpTruncationRecordScanPasses = truncations,
             recordCount = fixture.recordCount
         ) {
-            val response = entry.responseAtCurrentTime() ?: error("Prepared cache entry expired")
-            val clientResponse = truncate(response, fixture)
-            benchmarkSink = benchmarkSink + clientResponse.size.toLong()
+            val resolved = resolveResponse(fixture, path)
+            val clientResponse = deliverUdpPayload(resolved.response, fixture.query, path, IPV4_HEADER_BYTES)
+            benchmarkSink += resolved.cacheEntry.estimatedCacheWeightBytes + clientResponse.size
         }
     }
 
-    private fun coalescedScenario(fixture: Fixture): Scenario = Scenario(
-        name = "coalesced_${WAITER_COUNT}_waiters_${fixture.name}",
-        bodyReads = 1,
-        validations = 3 + WAITER_COUNT + 1,
-        cacheCreates = 1,
-        cacheHits = 0,
-        cacheMetadataPasses = 1,
-        truncateCalls = WAITER_COUNT + 1,
-        truncateScanPasses = if (requiresTruncation(fixture)) WAITER_COUNT + 1 else 0,
-        clientDeliveries = WAITER_COUNT + 1,
-        recordCount = fixture.recordCount
-    ) {
-        val admission = BoundedDnsQueryAdmission<Int>(maxUniqueKeys = 1, maxWaitersPerKey = WAITER_COUNT)
+    private fun cacheHitScenario(fixture: Fixture, path: Path): Scenario {
+        val cacheEntry = resolveResponse(fixture, path).cacheEntry
+        val truncations = truncationCount(fixture, clientCount = 1)
+        val deliveryTruncateCalls = truncateCallCount(fixture, path, clientCount = 1)
+        return Scenario(
+            name = "${path.label}_cache_hit_${fixture.name}",
+            bodyReads = 0,
+            responseValidationPasses = deliveryTruncateCalls,
+            cacheMetadataPasses = 0,
+            cacheCreates = 0,
+            cacheHits = 1,
+            clientDeliveries = 1,
+            udpTruncationCalls = deliveryTruncateCalls,
+            udpTruncationRecordScanPasses = truncations,
+            recordCount = fixture.recordCount
+        ) {
+            val response = cacheEntry.responseAtCurrentTime(fixture.query.transactionId)
+                ?: error("Prepared cache entry expired")
+            val clientResponse = deliverUdpPayload(response, fixture.query, path, IPV4_HEADER_BYTES)
+            benchmarkSink += clientResponse.size
+        }
+    }
+
+    private fun coalescedScenario(fixture: Fixture, path: Path): Scenario {
+        val deliveries = WAITER_COUNT + 1
+        val truncations = truncationCount(fixture, deliveries)
+        val deliveryTruncateCalls = truncateCallCount(fixture, path, deliveries)
+        val pathValidations = if (path == Path.LEGACY) 3 else 1
+        val clientQueries = coalescedQueries(fixture)
+        return Scenario(
+            name = "${path.label}_coalesced_${WAITER_COUNT}_waiters_${fixture.name}",
+            bodyReads = 1,
+            responseValidationPasses = pathValidations + deliveryTruncateCalls,
+            cacheMetadataPasses = 1,
+            cacheCreates = 1,
+            cacheHits = 0,
+            clientDeliveries = deliveries,
+            udpTruncationCalls = deliveryTruncateCalls,
+            udpTruncationRecordScanPasses = truncations,
+            recordCount = fixture.recordCount
+        ) {
+            val clientResponses = coalescedResponses(fixture, path, clientQueries)
+            benchmarkSink += clientResponses.sumOf { it.size.toLong() }
+        }
+    }
+
+    private fun resolveResponse(fixture: Fixture, path: Path): ResolvedResponse {
+        return when (path) {
+            Path.LEGACY -> {
+                val response = readLegacyValidatedBody(fixture)
+                    ?: error("Fixture ${fixture.name} body was rejected by the legacy path")
+                if (!DnsMessageValidator.isValidResponse(response, fixture.query)) {
+                    error("Fixture ${fixture.name} failed legacy service validation")
+                }
+                val entry = DnsResponseCacheEntry.create(response, fixture.query) { 0L }
+                    ?: error("Fixture ${fixture.name} was not cacheable by the legacy path")
+                ResolvedResponse(response, entry)
+            }
+            Path.VALIDATED_METADATA -> {
+                val validated = readValidatedResponse(fixture)
+                    ?: error("Fixture ${fixture.name} body was rejected by the metadata path")
+                val entry = DnsResponseCacheEntry.create(validated) { 0L }
+                    ?: error("Fixture ${fixture.name} was not cacheable by the metadata path")
+                ResolvedResponse(validated.wire, entry)
+            }
+        }
+    }
+
+    private fun coalescedResponses(
+        fixture: Fixture,
+        path: Path,
+        clientQueries: List<ParsedDnsQuery>
+    ): List<ByteArray> {
+        val admission = BoundedDnsQueryAdmission<Int>(
+            maxUniqueKeys = 1,
+            maxWaitersPerKey = WAITER_COUNT
+        )
         val leader = admission.tryAdmit(1) as? DnsQueryAdmission.Leader<Int>
             ?: error("Expected one coalesced leader")
         val waiters = List(WAITER_COUNT) {
-            admission.tryAdmit(1) as? DnsQueryAdmission.Waiter<Int> ?: error("Expected a coalesced waiter")
+            admission.tryAdmit(1) as? DnsQueryAdmission.Waiter<Int>
+                ?: error("Expected a coalesced waiter")
         }
         try {
-            val response = readValidatedBody(fixture) ?: error("Fixture ${fixture.name} body was rejected")
-            if (!DnsMessageValidator.isValidResponse(response, fixture.query)) {
-                error("Fixture ${fixture.name} failed service validation")
+            val resolved = resolveResponse(fixture, path)
+            admission.completeLeader(leader.lease, resolved.response)
+            benchmarkSink += resolved.cacheEntry.estimatedCacheWeightBytes
+            val sharedResponses = listOf(resolved.response) + runBlocking {
+                waiters.map { it.lease.result.await() ?: error("Coalesced response was empty") }
             }
-            val entry = DnsResponseCacheEntry.create(response, fixture.query) { 0L }
-                ?: error("Fixture ${fixture.name} was not cacheable")
-            admission.completeLeader(leader.lease, response)
-            val waiterResponses = runBlocking { waiters.map { it.lease.result.await() } }
-            val allResponses = listOf(response) + waiterResponses.map {
-                it ?: error("Coalesced response was empty")
+            check(clientQueries.size == sharedResponses.size) { "Unexpected coalesced client count" }
+            val deliveredResponses = ArrayList<ByteArray>(sharedResponses.size)
+            val stateLock = Any()
+            sharedResponses.forEachIndexed { index, sharedResponse ->
+                val query = clientQueries[index]
+                check(
+                    DnsResolvedResponseCommitter.sendIfCurrent(
+                        stateLock = stateLock,
+                        isCurrent = { true },
+                        response = sharedResponse,
+                        transactionIdSource = query.wire,
+                        responseWriter = DnsResponseWriter { response ->
+                            deliveredResponses += deliverUdpPayload(response, query, path, IPV4_HEADER_BYTES)
+                        }
+                    )
+                ) { "Coalesced response was not committed" }
             }
-            var totalBytes = entry.estimatedCacheWeightBytes.toLong()
-            allResponses.forEach { sharedResponse ->
-                totalBytes += truncate(sharedResponse, fixture).size
-            }
-            benchmarkSink = benchmarkSink + totalBytes
+            return deliveredResponses
         } finally {
             waiters.forEach { admission.release(it.lease) }
             admission.release(leader.lease)
         }
     }
 
-    private fun readValidatedBody(fixture: Fixture): ByteArray? =
+    private fun assertPathParity(fixtures: List<Fixture>) {
+        fixtures.forEach { fixture ->
+            val legacy = deliveredFreshResponse(fixture, Path.LEGACY, IPV4_HEADER_BYTES)
+            val current = deliveredFreshResponse(fixture, Path.VALIDATED_METADATA, IPV4_HEADER_BYTES)
+            check(legacy.contentEquals(current)) {
+                "Legacy and validated-metadata delivery differed for ${fixture.name}"
+            }
+        }
+        listOf(fixtures.first(), fixtures.last()).forEach { fixture ->
+            val legacyHit = deliveredCacheHit(fixture, Path.LEGACY, IPV4_HEADER_BYTES)
+            val currentHit = deliveredCacheHit(fixture, Path.VALIDATED_METADATA, IPV4_HEADER_BYTES)
+            check(legacyHit.contentEquals(currentHit)) {
+                "Legacy and validated-metadata cache hits differed for ${fixture.name}"
+            }
+            val clientQueries = coalescedQueries(fixture)
+            val legacyCoalesced = coalescedResponses(fixture, Path.LEGACY, clientQueries)
+            val currentCoalesced = coalescedResponses(fixture, Path.VALIDATED_METADATA, clientQueries)
+            check(legacyCoalesced.size == WAITER_COUNT + 1)
+            check(currentCoalesced.size == WAITER_COUNT + 1)
+            legacyCoalesced.zip(currentCoalesced).forEachIndexed { index, (legacy, current) ->
+                val expectedId = (fixture.query.transactionId + index) and 0xFFFF
+                check(readTransactionId(legacy) == expectedId) {
+                    "Legacy coalesced response had the wrong transaction ID for client $index"
+                }
+                check(readTransactionId(current) == expectedId) {
+                    "Metadata coalesced response had the wrong transaction ID for client $index"
+                }
+                check(legacy.contentEquals(current)) {
+                    "Legacy and validated-metadata coalesced delivery differed for ${fixture.name} client $index"
+                }
+            }
+        }
+
+        val large = fixtures.last()
+        val maximumBytes = DnsMessageValidator.maxClientUdpResponseBytes(
+            large.query, ipHeaderBytes = IPV4_HEADER_BYTES
+        )
+        check(large.response.size > maximumBytes) { "Large fixture must exercise UDP truncation" }
+        val delivered = deliveredFreshResponse(
+            large, Path.VALIDATED_METADATA, IPV4_HEADER_BYTES
+        )
+        check(delivered.size <= maximumBytes) { "Large response exceeded the IPv4 UDP payload limit" }
+        check((delivered[2].toInt() and 0x02) != 0) { "Large response did not set the DNS TC flag" }
+
+        val ipv6Limit = DnsMessageValidator.maxClientUdpResponseBytes(
+            large.query, ipHeaderBytes = IPV6_HEADER_BYTES
+        )
+        val legacyIpv6 = legacyUdpPayloadForClient(large.response, large.query, IPV6_HEADER_BYTES)
+        val currentIpv6 = dnsUdpPayloadForClient(large.response, large.query, IPV6_HEADER_BYTES)
+        check(legacyIpv6.contentEquals(currentIpv6)) { "Large IPv6 UDP delivery differed by path" }
+        check(currentIpv6.size <= ipv6Limit) { "Large IPv6 response exceeded its UDP payload limit" }
+        check((currentIpv6[2].toInt() and 0x02) != 0) {
+            "Large IPv6 UDP response did not set the DNS TC flag"
+        }
+    }
+
+    private fun deliveredFreshResponse(fixture: Fixture, path: Path, ipHeaderBytes: Int): ByteArray {
+        val resolved = resolveResponse(fixture, path)
+        return deliverUdpPayload(resolved.response, fixture.query, path, ipHeaderBytes)
+    }
+
+    private fun deliveredCacheHit(fixture: Fixture, path: Path, ipHeaderBytes: Int): ByteArray {
+        val entry = resolveResponse(fixture, path).cacheEntry
+        val response = entry.responseAtCurrentTime(fixture.query.transactionId)
+            ?: error("Prepared cache entry expired")
+        return deliverUdpPayload(response, fixture.query, path, ipHeaderBytes)
+    }
+
+    private fun deliverUdpPayload(
+        response: ByteArray,
+        query: ParsedDnsQuery,
+        path: Path,
+        ipHeaderBytes: Int
+    ): ByteArray = when (path) {
+        Path.LEGACY -> legacyUdpPayloadForClient(response, query, ipHeaderBytes)
+        Path.VALIDATED_METADATA -> dnsUdpPayloadForClient(response, query, ipHeaderBytes)
+    }
+
+    private fun legacyUdpPayloadForClient(
+        response: ByteArray,
+        query: ParsedDnsQuery,
+        ipHeaderBytes: Int
+    ): ByteArray {
+        val maximumBytes = DnsMessageValidator.maxClientUdpResponseBytes(query, ipHeaderBytes = ipHeaderBytes)
+        return DnsMessageValidator.truncateResponseForClient(response, query, maximumBytes)
+            ?: DnsMessageValidator.buildServFailResponse(query)
+    }
+
+    private fun coalescedQueries(fixture: Fixture): List<ParsedDnsQuery> =
+        List(WAITER_COUNT + 1) { index ->
+            queryWithTransactionId(fixture.query, fixture.query.transactionId + index)
+        }
+
+    private fun readTransactionId(response: ByteArray): Int =
+        ((response[0].toInt() and 0xFF) shl 8) or (response[1].toInt() and 0xFF)
+
+    private fun queryWithTransactionId(query: ParsedDnsQuery, transactionId: Int): ParsedDnsQuery {
+        val wire = query.wire.copyOf()
+        val normalizedId = transactionId and 0xFFFF
+        wire[0] = (normalizedId ushr 8).toByte()
+        wire[1] = normalizedId.toByte()
+        return (DnsMessageValidator.parseQuery(wire) as? DnsQueryParseResult.Valid)?.query
+            ?: error("Could not create a coalesced client query")
+    }
+
+    private fun readLegacyValidatedBody(fixture: Fixture): ByteArray? =
         DnsDohResponseValidator.readValidatedBody(
             contentType = "application/dns-message",
             contentLength = fixture.response.size.toLong(),
@@ -170,33 +338,45 @@ class DnsResponseParseBenchmarkTest {
             query = fixture.query
         )
 
-    private fun truncate(response: ByteArray, fixture: Fixture): ByteArray =
-        DnsMessageValidator.truncateResponseForClient(
-            response,
-            fixture.query,
-            DnsMessageValidator.maxClientUdpResponseBytes(fixture.query)
-        ) ?: error("Fixture ${fixture.name} could not be delivered")
+    private fun readValidatedResponse(fixture: Fixture): ValidatedDnsResponse? =
+        DnsDohResponseValidator.readValidatedResponse(
+            contentType = "application/dns-message",
+            contentLength = fixture.response.size.toLong(),
+            stream = ByteArrayInputStream(fixture.response),
+            query = fixture.query
+        )
+
+    private fun truncationCount(fixture: Fixture, clientCount: Int): Int =
+        if (requiresTruncation(fixture)) clientCount else 0
+
+    private fun truncateCallCount(fixture: Fixture, path: Path, clientCount: Int): Int = when (path) {
+        Path.LEGACY -> clientCount
+        Path.VALIDATED_METADATA -> truncationCount(fixture, clientCount)
+    }
 
     private fun requiresTruncation(fixture: Fixture): Boolean =
-        fixture.response.size > DnsMessageValidator.maxClientUdpResponseBytes(fixture.query)
+        fixture.response.size > DnsMessageValidator.maxClientUdpResponseBytes(
+            fixture.query, ipHeaderBytes = IPV4_HEADER_BYTES
+        )
 
-    private fun report(scenario: Scenario) {
-        repeat(WARMUP_ROUNDS) { repeat(ITERATIONS_PER_SAMPLE) { scenario.runBatch() } }
-        val samples = List(MEASURED_ROUNDS) { measure(scenario) }
-        val medianWall = median(samples.map { it.wallNanos })
+    private fun report(scenario: Scenario, samples: List<Sample>) {
+        val medianWall = checkNotNull(median(samples.map { it.wallNanos }))
         val medianCpu = median(samples.mapNotNull { it.cpuNanos })
         val medianAllocated = median(samples.mapNotNull { it.allocatedBytes })
         println(
             "DNS_RESPONSE_PARSE_BENCHMARK runtime=jvm workload=${scenario.name} " +
                 "batches_per_sample=$ITERATIONS_PER_SAMPLE client_deliveries_per_batch=${scenario.clientDeliveries} " +
                 "structural_body_reads_per_batch=${scenario.bodyReads} " +
-                "structural_is_valid_response_calls_per_batch=${scenario.validations} " +
+                "structural_response_validation_passes_per_batch=${scenario.responseValidationPasses} " +
+                "structural_cache_metadata_passes_per_batch=${scenario.cacheMetadataPasses} " +
+                "structural_cache_metadata_rr_visits_per_batch=" +
+                "${scenario.cacheMetadataPasses * scenario.recordCount} " +
                 "structural_cache_creates_per_batch=${scenario.cacheCreates} " +
                 "structural_cache_hits_per_batch=${scenario.cacheHits} " +
-                "structural_cache_metadata_passes_per_batch=${scenario.cacheMetadataPasses} " +
-                "structural_cache_metadata_rr_visits_per_batch=${scenario.cacheMetadataPasses * scenario.recordCount} " +
-                "structural_truncate_calls_per_batch=${scenario.truncateCalls} " +
-                "structural_truncate_rr_scan_passes_per_batch=${scenario.truncateScanPasses} " +
+                "structural_udp_delivery_calls_per_batch=${scenario.clientDeliveries} " +
+                "structural_udp_truncation_calls_per_batch=${scenario.udpTruncationCalls} " +
+                "structural_udp_truncation_rr_scan_passes_per_batch=" +
+                "${scenario.udpTruncationRecordScanPasses} " +
                 "median_wall_ns_per_batch=${format(medianWall.toDouble() / ITERATIONS_PER_SAMPLE)} " +
                 "median_cpu_ns_per_batch=${formatCpuOrBelowResolution(medianCpu, ITERATIONS_PER_SAMPLE)} " +
                 "median_allocated_bytes_per_batch=${formatOrUnsupported(medianAllocated, ITERATIONS_PER_SAMPLE)}"
@@ -236,7 +416,7 @@ class DnsResponseParseBenchmarkTest {
             ?.takeIf { it >= 0L }
     }
 
-    private fun median(values: List<Long>): Long = values.sorted()[values.size / 2]
+    private fun median(values: List<Long>): Long? = values.sorted().getOrNull(values.size / 2)
 
     private fun formatCpuOrBelowResolution(value: Long?, iterations: Int): String = when {
         value == null -> "unsupported"
@@ -265,7 +445,9 @@ class DnsResponseParseBenchmarkTest {
             uint32(1) + uint32(3_600) + uint32(600) + uint32(86_400) + uint32(300)
         val response = DnsTestMessages.responseWithRecords(
             queryBytes,
-            authorities = listOf(DnsTestResourceRecord(type = 6, ttl = 120, data = soaData, ownerName = "example.com")),
+            authorities = listOf(
+                DnsTestResourceRecord(type = 6, ttl = 120, data = soaData, ownerName = "example.com")
+            ),
             flags = 0x8183
         )
         return fixture("negative_soa", queryBytes, response)
@@ -274,7 +456,8 @@ class DnsResponseParseBenchmarkTest {
     private fun dnssecFixture(): Fixture {
         val queryBytes = DnsTestMessages.query()
         val signature = uint16(1) + byteArrayOf(8, 2) + uint32(3_600) + uint32(2_000_000_000) +
-            uint32(1_000_000_000) + uint16(1234) + DnsTestMessages.encodedName("example.com") + byteArrayOf(1, 2, 3)
+            uint32(1_000_000_000) + uint16(1234) + DnsTestMessages.encodedName("example.com") +
+            byteArrayOf(1, 2, 3)
         val response = DnsTestMessages.responseWithRecords(
             queryBytes,
             answers = listOf(
@@ -302,7 +485,8 @@ class DnsResponseParseBenchmarkTest {
         return Fixture(name, query, response, DnsTestMessages.records(response).size)
     }
 
-    private fun uint16(value: Int): ByteArray = byteArrayOf((value ushr 8).toByte(), value.toByte())
+    private fun uint16(value: Int): ByteArray =
+        byteArrayOf((value ushr 8).toByte(), value.toByte())
 
     private fun uint32(value: Long): ByteArray = byteArrayOf(
         (value ushr 24).toByte(),
@@ -313,8 +497,10 @@ class DnsResponseParseBenchmarkTest {
 
     private companion object {
         const val WAITER_COUNT = 4
+        const val IPV4_HEADER_BYTES = 20
+        const val IPV6_HEADER_BYTES = 40
         const val LARGE_RECORD_COUNT = 60
-        const val WARMUP_ROUNDS = 2
+        const val WARMUP_ROUNDS = 4
         const val MEASURED_ROUNDS = 7
         const val ITERATIONS_PER_SAMPLE = 500
 

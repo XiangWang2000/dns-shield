@@ -8,6 +8,7 @@ import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.BypassedApp
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService
+import io.github.xiangwang2000.dnsshield.service.VpnRuntimeState
 import io.github.xiangwang2000.dnsshield.service.VpnLifecycleState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
@@ -93,7 +94,7 @@ class InstalledAppsLoadingInstrumentedTest {
 
         try {
             dnsDao.insertBypassedApp(BypassedApp(packageName, "Test exclusion"))
-            DnsVpnService.lifecycleStateFlow.value = VpnLifecycleState.FAILED
+            VpnRuntimeState.lifecycle.value = VpnLifecycleState.FAILED
             val viewModel = DnsVpnViewModel(application)
             instrumentation.runOnMainSync { store.put("unapplied-exclusion", viewModel) }
 
@@ -104,7 +105,7 @@ class InstalledAppsLoadingInstrumentedTest {
             }
             assertEquals(emptyList<AppInfo>(), failed.filteredApps)
 
-            DnsVpnService.lifecycleStateFlow.value = VpnLifecycleState.STOPPED
+            VpnRuntimeState.lifecycle.value = VpnLifecycleState.STOPPED
             withTimeout(5_000) {
                 viewModel.uiState.first {
                     it.vpnLifecycleState == VpnLifecycleState.STOPPED && !it.vpnSettingsModified
@@ -112,7 +113,7 @@ class InstalledAppsLoadingInstrumentedTest {
             }
         } finally {
             instrumentation.runOnMainSync { store.clear() }
-            DnsVpnService.lifecycleStateFlow.value = previousLifecycle
+            VpnRuntimeState.lifecycle.value = previousLifecycle
             if (previousExclusion == null) {
                 dnsDao.deleteBypassedAppByPackage(packageName)
             } else {

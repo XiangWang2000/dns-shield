@@ -13,11 +13,11 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DnsResponseCacheEvictionInstrumentedTest {
     @Test
-    fun actualServiceCacheWeightsLargeTcpQueriesAndKeepsSmallEntryLimit() {
+    fun serviceCacheWeightsLargeTcpQueriesAndKeepsSmallEntryLimit() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertTrue(context.packageName.endsWith(".vpnnetworkrecoverytest"))
         assertEquals(VpnLifecycleState.STOPPED, DnsVpnService.lifecycleStateFlow.value)
-        val cache = DnsAnswerCache
+        val cache = DnsAnswerCache()
         val assembly = DomainPolicyAssembly(DomainMatcher { false }, CompiledBlocklistStatus.NotConfigured)
         val query = byteArrayOf(0,1,1,0,0,1,0,0,0,0,0,0,3,114,48,56,4,116,101,115,116,0,0,16,0,1)
         val parsed = (DnsMessageValidator.parseQuery(query) as DnsQueryParseResult.Valid).query
@@ -57,50 +57,44 @@ class DnsResponseCacheEvictionInstrumentedTest {
             assertEquals(size, wire.size)
             return requireNotNull(DnsResponseCacheEntry.create(wire, queryForValidation) { 0L })
         }
-        synchronized(cache) {
-            val previous = cache.snapshot()
-            try {
-                cache.evictAll()
-                assertEquals(2_048_000, cache.maxSize())
-                val largeAnswer = entry(65_535)
-                val answerWeight = largeAnswer.estimatedCacheWeightBytes(query.size)
-                repeat(64) { cache.put(key(it), largeAnswer) }
-                val answerFitting = cache.maxSize() / answerWeight
-                assertEquals(answerFitting, cache.snapshot().size)
-                assertEquals(answerFitting * answerWeight, cache.size())
-                assertNull(cache.get(key(0)))
-                assertNotNull(cache.get(key(63)))
-                assertTrue(cache.size() <= cache.maxSize())
+        assertEquals(2_048_000, cache.maxSize())
+        val largeAnswer = entry(65_535)
+        val answerWeight = largeAnswer.estimatedCacheWeightBytes(query.size)
+        repeat(64) { cache.put(key(it), largeAnswer) }
+        val answerFitting = cache.maxSize() / answerWeight
+        assertEquals(answerFitting, cache.snapshot().size)
+        assertEquals(answerFitting * answerWeight, cache.size())
+        assertNull(cache.get(key(0)))
+        assertNotNull(cache.get(key(63)))
+        assertTrue(cache.size() <= cache.maxSize())
 
-                cache.evictAll()
-                val largeQuery = queryWithPadding(32 * 1024)
-                val parsedLargeQuery = (DnsMessageValidator.parseQuery(
-                    largeQuery,
-                    DnsTcpFrameCodec.MAX_DNS_MESSAGE_BYTES
-                ) as DnsQueryParseResult.Valid).query
-                val smallResponseEntry = entry(query.size + 13, parsedLargeQuery)
-                assertEquals(query.size + 13, smallResponseEntry.responseAtCurrentTime()?.size)
-                val queryWeight = smallResponseEntry.estimatedCacheWeightBytes(largeQuery.size)
-                assertTrue(queryWeight > smallResponseEntry.estimatedCacheWeightBytes)
-                repeat(64) { cache.put(key(it, largeQuery), smallResponseEntry) }
-                val queryFitting = cache.maxSize() / queryWeight
-                assertEquals(queryFitting, cache.snapshot().size)
-                assertEquals(queryFitting * queryWeight, cache.size())
-                assertNull(cache.get(key(0, largeQuery)))
-                assertNotNull(cache.get(key(63, largeQuery)))
-                assertTrue(cache.size() <= cache.maxSize())
+        cache.evictAll()
+        val largeQuery = queryWithPadding(32 * 1024)
+        val parsedLargeQuery = (DnsMessageValidator.parseQuery(
+            largeQuery,
+            DnsTcpFrameCodec.MAX_DNS_MESSAGE_BYTES
+        ) as DnsQueryParseResult.Valid).query
+        val smallResponseEntry = entry(query.size + 13, parsedLargeQuery)
+        assertEquals(query.size + 13, smallResponseEntry.responseAtCurrentTime()?.size)
+        val queryWeight = smallResponseEntry.estimatedCacheWeightBytes(largeQuery.size)
+        assertTrue(queryWeight > smallResponseEntry.estimatedCacheWeightBytes)
+        repeat(64) { cache.put(key(it, largeQuery), smallResponseEntry) }
+        val queryFitting = cache.maxSize() / queryWeight
+        assertEquals(queryFitting, cache.snapshot().size)
+        assertEquals(queryFitting * queryWeight, cache.size())
+        assertNull(cache.get(key(0, largeQuery)))
+        assertNotNull(cache.get(key(63, largeQuery)))
+        assertTrue(cache.size() <= cache.maxSize())
 
-                cache.evictAll()
-                val small = entry(query.size + 13)
-                repeat(501) { cache.put(key(it), small) }
-                assertEquals(500, cache.snapshot().size)
-                assertNull(cache.get(key(0)))
-                assertNotNull(cache.get(key(500)))
-                assertTrue(cache.size() <= cache.maxSize())
-            } finally {
-                cache.evictAll()
-                previous.forEach { (key,value) -> cache.put(key,value) }
-            }
-        }
+        cache.evictAll()
+        val small = entry(query.size + 13)
+        repeat(501) { cache.put(key(it), small) }
+        val otherServiceCache = DnsAnswerCache()
+        assertNull(otherServiceCache.get(key(500)))
+        otherServiceCache.clear()
+        assertEquals(500, cache.snapshot().size)
+        assertNull(cache.get(key(0)))
+        assertNotNull(cache.get(key(500)))
+        assertTrue(cache.size() <= cache.maxSize())
     }
 }

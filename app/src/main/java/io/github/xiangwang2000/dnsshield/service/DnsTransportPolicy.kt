@@ -27,13 +27,13 @@ internal class DnsSig0RetryRequired(
 internal inline fun finishPlaintextDnsResponse(
     response: ByteArray,
     query: ParsedDnsQuery,
-    sentQuery: ByteArray,
+    sentQueryMatchesOriginal: () -> Boolean,
     hasSig0: Boolean,
     requireSig0Response: Boolean,
     retryRequired: () -> DnsSig0RetryRequired
 ): ByteArray? {
     if (hasSig0) {
-        if (!sentQuery.contentEquals(query.wire)) throw retryRequired()
+        if (!sentQueryMatchesOriginal()) throw retryRequired()
         return response
     }
     if (requireSig0Response) return null

@@ -4,6 +4,8 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Socket
 import java.net.SocketException
+import java.nio.ByteBuffer
+import java.nio.channels.GatheringByteChannel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
@@ -189,6 +191,20 @@ internal class DnsPlaintextFallbackFence {
         }
     }
 
+    fun writeTcpBuffersIfAllowed(
+        resolverId: Int,
+        snapshotAllowsPlaintext: Boolean,
+        currentPolicyAllowsPlaintext: () -> Boolean,
+        channel: GatheringByteChannel,
+        buffers: Array<ByteBuffer>
+    ): Boolean = sendIfAllowed(
+        resolverId,
+        snapshotAllowsPlaintext,
+        currentPolicyAllowsPlaintext
+    ) {
+        DnsTcpFrameCodec.writeBuffers(channel, buffers)
+    }
+
     fun sendIfAllowed(
         resolverId: Int,
         snapshotAllowsPlaintext: Boolean,
@@ -269,7 +285,7 @@ internal class PolicyFencedDatagramSocket(
     private val resolverId: Int,
     private val snapshotAllowsPlaintext: Boolean,
     private val fence: DnsPlaintextFallbackFence,
-    private val currentPolicyAllowsPlaintext: () -> Boolean
+    @Volatile internal var currentPolicyAllowsPlaintext: () -> Boolean
 ) : DatagramSocket() {
     override fun send(packet: DatagramPacket) {
         if (!fence.sendIfAllowed(

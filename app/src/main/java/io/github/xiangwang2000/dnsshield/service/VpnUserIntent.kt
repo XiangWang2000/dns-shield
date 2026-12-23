@@ -8,7 +8,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
 internal const val VPN_SERVICE_PREFERENCES = "vpn_service_state"
@@ -87,13 +86,18 @@ private object VpnUserIntentPersistence {
 
     class Coordinator(initialState: VpnUserIntentState) {
         private val lock = Any()
-        private val writes = Channel<VpnUserIntentWriteRequest>(Channel.UNLIMITED)
+        private val writes = VpnLifecycleMailbox<VpnUserIntentWriteRequest, VpnUserIntentWriteKind>(
+            capacity = 64,
+            keys = VpnUserIntentWriteKind.values().toSet(),
+            keyOf = { it.write.kind }
+        )
         private var requestedState = initialState
         private var latestRevision = 0L
 
         init {
             scope.launch {
-                for (request in writes) {
+                while (true) {
+                    val request = writes.receive() ?: break
                     try {
                         val persisted = request.writer(request.write.state)
                         if (!persisted) {
@@ -144,12 +148,16 @@ private object VpnUserIntentPersistence {
                 kind = kind,
                 durableCompletion = CompletableDeferred()
             )
-            check(writes.trySend(VpnUserIntentWriteRequest(write, writer)).isSuccess) {
+            val result = writes.offer(VpnUserIntentWriteRequest(write, writer))
+            check(result.accepted) {
                 "Intent persistence worker is unavailable"
             }
             latestRevision = write.revision
             requestedState = state
-            return write
+            result.discarded.forEach { superseded ->
+                superseded.write.durableCompletion.complete(false)
+            }
+            return checkNotNull(result.retained).write
         }
     }
 

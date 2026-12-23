@@ -32,11 +32,29 @@ verify.ps1 會檢查 PowerShell 腳本語法、Python 工具、production blockl
 
 | 路徑 | 責任 |
 | --- | --- |
-| [MainActivity.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/MainActivity.kt)、[ManagementTabs.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ui/ManagementTabs.kt)、[DnsServerDialogs.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ui/DnsServerDialogs.kt)、[ExemptAppsTab.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ui/ExemptAppsTab.kt) 與 ui/theme | Compose 控制中心、設定與狀態呈現。 |
-| [viewmodel/DnsVpnViewModel.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/viewmodel/DnsVpnViewModel.kt) | UI state、Room 資料、App 排除名單與 VPN 操作。 |
+| [MainActivity.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/MainActivity.kt)、[VpnLaunchActions.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/VpnLaunchActions.kt) | Activity 生命週期、畫面與 ViewModel 的連接，以及通知和 VPN 授權。 |
+| [DashboardScreen.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/DashboardScreen.kt)、[ControlCenterUi.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ControlCenterUi.kt)、[ProtectionStatusUi.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ProtectionStatusUi.kt)、[DnsDashboardCards.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/DnsDashboardCards.kt) | 儀表板分頁、控制中心、防護狀態與 DNS 設定及診斷卡片。 |
+| [DomainRulesTab.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ui/DomainRulesTab.kt)、[LogsTab.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ui/LogsTab.kt)、[ExemptAppsTab.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/ui/ExemptAppsTab.kt) | 管理網域規則、查詢紀錄與 App 排除名單。編輯對話框與清單項目位於同一個 ui 套件。 |
+| [DnsVpnViewModel.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/viewmodel/DnsVpnViewModel.kt) | 持有畫面生命週期內的狀態，整合服務與各功能的資料流，協調 VPN 操作。 |
+| [DnsResolverSettingsController.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/viewmodel/DnsResolverSettingsController.kt)、[DomainRulesController.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/viewmodel/DomainRulesController.kt)、[InstalledAppsController.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/viewmodel/InstalledAppsController.kt) | 分別處理解析器命令與交易、網域規則與復原、App 載入及排除設定。 |
 | [data/](../app/src/main/java/io/github/xiangwang2000/dnsshield/data) | DNS 設定、網域規則與排除 App 的 Room 資料。 |
+| [DnsBackup.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/data/DnsBackup.kt)、[DnsBackupCodec.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/data/DnsBackupCodec.kt)、[DnsBackupMergePlanner.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/data/DnsBackupMergePlanner.kt) | 備份匯入與匯出、JSON 格式驗證及衝突判定。預覽與實際套用共用合併規則。 |
 | [blocking/](../app/src/main/java/io/github/xiangwang2000/dnsshield/blocking) | 規則比對、compiled blocklist、Public Suffix 載入及政策組裝。 |
-| [service/DnsVpnService.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnService.kt) | VPN／TUN 生命週期、查詢排程、網路切換、規則更新與回覆前的狀態檢查。 |
+| [service/DnsVpnService.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnService.kt) | 協調 Android 服務生命週期、前景通知與通道啟停。對外僅提供唯讀的狀態串流。 |
+| [VpnLifecycleDispatcher.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnLifecycleDispatcher.kt) | 接收與排序 Android 啟停命令、追蹤 startId 和使用者意圖寫入。 |
+| [VpnDnsSession.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnDnsSession.kt) | 在同一把鎖下管理解析器、網路、規則、暫停與工作階段的版本，避免舊查詢回寫。 |
+| [VpnResolverSettings.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnResolverSettings.kt) | 載入啟動設定並依序套用最新的解析器版本。 |
+| [VpnDomainPolicyController.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnDomainPolicyController.kt) | 監聽本機清單變更，依序載入並發布封鎖政策。 |
+| [VpnNetworkMonitor.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnNetworkMonitor.kt) | 管理底層網路回呼與延遲更新，切換網路時撤銷舊查詢。 |
+| [VpnTunnelConfiguration.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnTunnelConfiguration.kt) | 設定 TUN 路由、DNS 和 App 例外。 |
+| [VpnTunnelSession.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnTunnelSession.kt) | 每條通道各自持有描述元、工作、讀取器與原生 TCP 執行環境，所有子工作結束後才關閉描述元。 |
+| [VpnDnsQueryProcessor.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnDnsQueryProcessor.kt) | 查詢排程、合併相同請求、規則判斷，以及回覆與寫入快取前的狀態檢查。 |
+| [VpnDnsQueryLogger.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnDnsQueryLogger.kt) | 格式化查詢日誌，限制背景錯誤訊息的頻率並彙整成功紀錄。 |
+| [DnsWireReader.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsWireReader.kt)、[DnsMessageValidator.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsMessageValidator.kt)、[DnsDohResponseValidator.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsDohResponseValidator.kt) | 解析 DNS 名稱與資源紀錄、驗證查詢與回應，以及限制 DoH 回應格式和長度。 |
+| [VpnRuntimeState.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnRuntimeState.kt) | 跨服務實例的 UI 狀態，以及限制明文備援的政策。規則比對器與決策快取由各服務實例持有。 |
+| [VpnLifecycleCommands.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnLifecycleCommands.kt) | 生命週期命令與佇列滿載時的合併規則。服務命令和使用者設定寫入各有 64 個待處理位置。 |
+| [DnsDohClients.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsDohClients.kt) | 管理 DoH 用戶端和共用連線池。更換網路或停止 VPN 時清除閒置連線。 |
+| [DnsPlaintextSocketPool.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsPlaintextSocketPool.kt) | 在相同 VPN 工作階段、網路、解析器和端點內重用已排除於 VPN 的 socket。 |
 | [VpnNetworkRegistration.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnNetworkRegistration.kt) | 註冊及解除 Android 網路回呼，收集網路資訊並檢查 VPN 位址衝突。 |
 | [VpnDnsPacketHandler.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnDnsPacketHandler.kt) | 解析 IPv4／IPv6 UDP 封包與 TCP DNS 訊息，將查詢交給服務並組裝用戶端回覆。 |
 | [DnsAnswerCache.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsAnswerCache.kt) | DNS 查詢鍵與答案快取的讀取、寫入及清除。服務負責判定答案是否仍可寫入。 |
@@ -45,7 +63,7 @@ verify.ps1 會檢查 PowerShell 腳本語法、Python 工具、production blockl
 | [DnsUpstreamResolver.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsUpstreamResolver.kt) | 單筆 DNS 查詢的 DoH、UDP／TCP 備援與系統 DNS 分派。使用服務擷取的解析器與網路狀態。 |
 | [DnsLogRuntime.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsLogRuntime.kt) | DNS 日誌、決策事件和診斷快照的保留與發布。資料隨 App 程序存續，可跨 VPN 服務重啟。 |
 | [DnsVpnServiceTestHooks.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnServiceTestHooks.kt) | 隔離建置的測試設定與觀測入口。D07 的即時規則重載由 VPN tunnel 裝置測試覆蓋。 |
-| [app/src/main/cpp/](../app/src/main/cpp) 與 NativeDnsTcpRuntime、SocksDnsServer | 用於轉送用戶端 TCP/53 DNS 的 JNI／Hev 與 SOCKS 橋接。 |
+| [app/src/main/cpp/](../app/src/main/cpp)、[SocksDnsServer.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/SocksDnsServer.kt)、[SocksDnsHandshake.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/SocksDnsHandshake.kt) | NativeDnsTcpRuntime 透過 JNI／Hev 橋接 TCP DNS。伺服器管理連線與逾時，握手程序驗證帳密與虛擬 DNS 目的位址。 |
 | [app/src/main/assets/](../app/src/main/assets) | 隨 APK 發布並由工具驗證的 production 資產。 |
 | [tools/](../tools)、[app/src/test/](../app/src/test)、[app/src/androidTest/](../app/src/androidTest) | 離線資產工具、CI、JVM 與裝置測試。 |
 
@@ -120,6 +138,10 @@ API 35 模擬器已在受控雙棧及 IPv6-only 網路（有、無 464XLAT）驗
 
 UDP DNS 查詢上限為 4 KiB，DNS-over-TCP 可接受最多 65,535 bytes 的查詢。App 設定的解析器若需使用未加密備援，超過 UDP 上限的查詢會以 TCP 送到上游。
 
+明文 UDP 與 TCP 各保留最多 4 個閒置 socket，每個 socket 同時只處理一筆查詢。借出時檢查建立時間，滿 2 秒或已傳送 8 次就不再重用。每次借用都會重新檢查明文政策，並避免在同一 socket 上重複使用交易 ID。SIG(0) 查詢及原文重試會建立新 socket。TCP 遇到已關閉的閒置連線時，可在原有期限內重連一次。
+
+原生 TCP 封包緩衝區只在同步寫入 TUN 期間借用。上游 TCP 和 SOCKS 回覆透過 `SocketChannel` 分段寫入長度前綴與原始 DNS 內容，持續寫到所有片段送完。上游若需改寫交易 ID 或 EDNS 長度，會用小型片段替換對應欄位。原始查詢保持不變，SIG(0) 仍保留完整原文。這省去應用層組框時的整包複製，跨回呼保留的封包、快取副本及底層系統 I/O 仍可能複製資料。
+
 一般明文查詢會以獨立的交易 ID 向上游查詢。收到符合該交易的 SIG(0) 回應時，如需保留原始查詢內容，服務會在同一查詢期限內使用新連線向同一上游重試一次。簽章回應須完整且符合原查詢才會交付，簽章驗證由客戶端執行。
 
 「系統 DNS」是 Android 10 以上可選用的解析器，使用目前底層網路的 Android `DnsResolver`；DNS 加密沿用 Android「私人 DNS」設定。此選項預設不會啟用，也不會替使用者變更系統設定。其他解析器則依 DNS Shield 儲存的 DoH、UDP 或 TCP 設定傳送。
@@ -158,7 +180,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/setup-release-signing.
 完成本次程式與資產驗證後，從根目錄執行：
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release.ps1 -BaselineApk "C:\release\dns-shield-v1.4.0.apk"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release.ps1 -BaselineApk "C:\release\previous\app-release.apk"
 ~~~
 
 `BaselineApk` 必須指向可信任的既有正式 APK，建議使用目前最新公開版本。腳本會先驗證基準 APK 簽章與中繼資料，再執行 Full verify.ps1、建置 Release APK，並要求新版的 applicationId 相同、versionCode 較高且簽章憑證相同。相容性檢查前會清除上次產生的 SHA-256 sidecar。寫入新版 sidecar 前，還會透過 [APK 資產檢查](../tools/verify_release_apk_assets.py) 對照 APK 內的 `active.bin` 與 `public_suffix.bin` 和各自的 production manifest。CI 另用短期測試金鑰建置並驗證 Release APK，該金鑰只用於建置檢查，不能用來發布或升級正式安裝。

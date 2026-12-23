@@ -4,8 +4,8 @@ import okhttp3.OkHttpClient
 
 /**
  * Keep endpoint DNS identity stable for pooling. Only the current resolver configuration is retained.
- * A new immutable base client (including TLS settings/network generation) retires the old clients.
- * Existing in-flight calls keep their original client and remain subject to the service's stale fence.
+ * Configuration or base-client changes evict idle sockets from the retired generation. Existing
+ * in-flight calls keep their original client and remain subject to the service's stale fence.
  */
 internal class DohEndpointClientCache {
     private var baseClient: OkHttpClient? = null
@@ -20,6 +20,7 @@ internal class DohEndpointClientCache {
     ): OkHttpClient {
         require(endpoint in endpoints)
         if (baseClient !== base || configuration != endpoints) {
+            baseClient?.connectionPool?.evictAll()
             val nextConfiguration = endpoints.toList()
             val nextClients = nextConfiguration.associateWith { base.forDohEndpoint(it) }
             baseClient = base
@@ -27,5 +28,14 @@ internal class DohEndpointClientCache {
             clients = nextClients
         }
         return clients.getValue(endpoint)
+    }
+
+    @Synchronized
+    fun clear() {
+        val retiredBase = baseClient
+        baseClient = null
+        configuration = emptyList()
+        clients = emptyMap()
+        retiredBase?.connectionPool?.evictAll()
     }
 }

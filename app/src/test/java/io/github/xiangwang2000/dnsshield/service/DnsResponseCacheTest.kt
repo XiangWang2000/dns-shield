@@ -146,7 +146,7 @@ class DnsResponseCacheTest {
         val restored = assertNotNull(finishPlaintextDnsResponse(
             response = upstreamResponse,
             query = query,
-            sentQuery = upstreamQueryBytes,
+            sentQueryMatchesOriginal = { upstreamQueryBytes.contentEquals(query.wire) },
             hasSig0 = false,
             requireSig0Response = false,
             retryRequired = { error("A SIG(0) retry was not expected") }

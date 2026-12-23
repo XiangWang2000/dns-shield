@@ -14,6 +14,8 @@ import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
@@ -177,6 +179,132 @@ class DnsUpstreamResolverTest {
         val protectedUdpSockets: List<DatagramSocket>,
         val protectedTcpSockets: List<Socket>
     )
+
+    @Test
+    fun pooledUdpRejectsDelayedDuplicatesAndResetForcesNewProtectedSocket() {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        DatagramSocket(0, loopback).use { server ->
+            server.soTimeout = 4_000
+            val endpoint = DnsUdpUpstreamEndpoint(loopback, server.localPort)
+            val sockets = CopyOnWriteArrayList<DatagramSocket>()
+            val (resolver, state) = newResolver(endpoint, sockets, mutableListOf())
+            val query = assertIsValidUdpQuery(DnsTestMessages.query(name = QUERY_NAME))
+            val listener = FutureTask {
+                var first = byteArrayOf()
+                repeat(3) { index ->
+                    val packet = DatagramPacket(ByteArray(512), 512)
+                    server.receive(packet)
+                    val wire = packet.data.copyOf(packet.length)
+                    fun reply(response: ByteArray) {
+                        server.send(DatagramPacket(response, response.size, packet.socketAddress))
+                    }
+                    if (index == 0) first = wire
+                    if (index == 1) {
+                        assertFalse(readU16(first, 0) == readU16(wire, 0))
+                        reply(unsignedAnswer(first).apply { this[lastIndex] = 99 })
+                    }
+                    reply(unsignedAnswer(wire))
+                }
+            }
+            thread(isDaemon = true) { listener.run() }
+            try {
+                repeat(2) { checkLookup(resolver, state, query, DnsTransport.PLAINTEXT_UDP) }
+                assertEquals(1, sockets.size)
+                resolver.clearIdleSockets()
+                assertTrue(sockets.single().isClosed)
+                checkLookup(resolver, state, query, DnsTransport.PLAINTEXT_UDP)
+                assertEquals(2, sockets.size)
+                listener.get(2, TimeUnit.SECONDS)
+            } finally {
+                resolver.clearIdleSockets()
+            }
+            assertTrue(sockets.all { it.isClosed })
+        }
+    }
+
+    @Test
+    fun pooledTcpReusesProtectedSocketAndReconnectsAfterPeerClose() {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        ServerSocket(0, 2, loopback).use { server ->
+            server.soTimeout = 4_000
+            val endpoint = DnsUdpUpstreamEndpoint(loopback, server.localPort)
+            val sockets = CopyOnWriteArrayList<Socket>()
+            val (resolver, state) = newResolver(endpoint, mutableListOf(), sockets)
+            val query = assertIsValidTcpQuery(queryWithPadding(4_300))
+            val listener = FutureTask {
+                for (count in listOf(2, 1)) {
+                    server.accept().use { peer ->
+                        peer.soTimeout = 2_000
+                        repeat(count) {
+                            val wire = requireNotNull(DnsTcpFrameCodec.readFrame(peer.getInputStream()))
+                            DnsTcpFrameCodec.writeFrame(peer.getOutputStream(), unsignedAnswer(wire))
+                        }
+                    }
+                }
+            }
+            thread(isDaemon = true) { listener.run() }
+            try {
+                repeat(2) { checkLookup(resolver, state, query, DnsTransport.PLAINTEXT_TCP) }
+                assertEquals(1, sockets.size)
+                checkLookup(resolver, state, query, DnsTransport.PLAINTEXT_TCP)
+                listener.get(2, TimeUnit.SECONDS)
+                assertEquals(2, sockets.size)
+                assertTrue(sockets.first().isClosed)
+            } finally {
+                resolver.clearIdleSockets()
+            }
+            assertTrue(sockets.all { it.isClosed })
+        }
+    }
+
+    private fun checkLookup(
+        resolver: DnsUpstreamResolver,
+        state: DnsStateSnapshot,
+        query: ParsedDnsQuery,
+        transport: DnsTransport
+    ) = runBlocking {
+        val now = System.nanoTime()
+        val outcome = withTimeout(2_500L) {
+            resolver.resolve(query, state, DnsRequestDeadline.fromReceivedAt(now, 2_000L),
+                DnsDiagnosticMetrics().begin(now))
+        }
+        assertEquals(transport, outcome.transport)
+        val response = assertNotNull(outcome.response)
+        assertEquals(query.transactionId, readU16(response, 0))
+        assertEquals(7, response.last().toInt())
+    }
+
+    @Test
+    fun poolExcludesBusyExpiredAndInvalidatedLeases() {
+        val endpoint = DnsUdpUpstreamEndpoint(InetAddress.getByName("127.0.0.1"), 53)
+        val (_, state) = newResolver(endpoint, mutableListOf(), mutableListOf())
+        var now = 0L
+        val pool = DnsPlaintextSocketPool<Socket>({ it.isClosed }, { _, socket -> socket.close() }, { now })
+        fun borrow(snapshot: DnsStateSnapshot = state) =
+            pool.acquire(snapshot, endpoint, fresh = false) { Socket() }.also { it.nextId() }
+        val busy = borrow()
+        val second = borrow()
+        assertNotSame(busy.socket, second.socket)
+        pool.release(second, true)
+        val other = borrow(state.copy(underlyingNetworkGeneration = 2L))
+        assertNotSame(second.socket, other.socket)
+        pool.release(other, true)
+        now = TimeUnit.SECONDS.toNanos(2)
+        val fresh = borrow()
+        assertTrue(second.socket.isClosed && other.socket.isClosed)
+        pool.reset()
+        pool.release(busy, true)
+        pool.release(fresh, true)
+        assertTrue(busy.socket.isClosed && fresh.socket.isClosed)
+        val first = borrow()
+        pool.release(first, true)
+        repeat(7) {
+            val same = borrow()
+            assertTrue(same.socket === first.socket)
+            pool.release(same, true)
+        }
+        assertTrue(first.socket.isClosed)
+    }
 
     private fun runUdpScenario(originalQuery: ByteArray, signRetry: Boolean): ResolverRun {
         val query = assertIsValidUdpQuery(originalQuery)

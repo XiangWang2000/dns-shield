@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal object NativeDnsTcp {
     init { System.loadLibrary("dns-shield-tcp") }
+    external fun prepare()
     external fun run(config: String, fd: Int): Int
     external fun stop()
 }
@@ -21,7 +22,8 @@ internal object NativeDnsTcp {
 /** One packet socket feeds the native TCP stack; the service remains the sole TUN reader. */
 internal class NativeDnsTcpRuntime(
     handler: (ByteArray, (ByteArray) -> Unit) -> Unit,
-    private val sendPacket: (ByteArray) -> Unit,
+    /** Consumes [packet] synchronously. The same buffer is reused after this callback returns. */
+    private val sendPacket: (ByteArray, Int) -> Unit,
     private val onFailure: () -> Unit
 ) : Closeable {
     private val stopping = AtomicBoolean(false)
@@ -30,9 +32,13 @@ internal class NativeDnsTcpRuntime(
     private val writeFailureLogged = AtomicBoolean(false)
     private val bridge = SocksDnsServer(handler)
     private val packetFd = FileDescriptor()
+    private var stopReader: ParcelFileDescriptor? = null
+    private var stopWriter: ParcelFileDescriptor? = null
+    @Volatile private var nativeExited = false
     private var nativeThread: Thread? = null
     private var outputThread: Thread? = null
 
+    @Synchronized
     fun start() {
         check(!stopping.get()) { "TCP adapter is closed" }
         check(nativeOwner.compareAndSet(false, true)) { "A native TCP stack is already active" }
@@ -67,9 +73,19 @@ internal class NativeDnsTcpRuntime(
                   tcp-read-write-timeout: 10000
                   log-level: error
             """.trimIndent()
+            val (reader, writer) = ParcelFileDescriptor.createPipe()
+            stopReader = reader
+            stopWriter = writer
+            // A stop racing the end of the previous run may have latched in Hev.
+            // Do this before start(), so an immediate stop of this run is never lost.
+            NativeDnsTcp.prepare()
             val native = Thread({
                 try {
-                    val result = NativeDnsTcp.run(config, fd.fd)
+                    val result = try {
+                        NativeDnsTcp.run(config, fd.fd)
+                    } finally {
+                        nativeExited = true
+                    }
                     if (!stopping.get()) {
                         logError("DnsTcp", "Native TCP stack exited: $result")
                         onFailure()
@@ -81,17 +97,20 @@ internal class NativeDnsTcpRuntime(
                     }
                 } finally { fd.close() }
             }, "dns-tcp-stack")
-            nativeThread = native
             native.start()
+            nativeThread = native
             // The native thread owns the duplicated descriptor from here on.
             duplicatedStack = null
             val output = Thread({
                 val packet = ByteArray(1500)
-                val poll = StructPollfd().apply { this.fd = packetFd; events = OsConstants.POLLIN.toShort() }
+                val data = StructPollfd().apply { this.fd = packetFd; events = OsConstants.POLLIN.toShort() }
+                val stop = StructPollfd().apply { this.fd = reader.fileDescriptor; events = OsConstants.POLLIN.toShort() }
+                val polls = arrayOf(data, stop)
                 try {
                     while (!stopping.get()) {
-                        if (Os.poll(arrayOf(poll), POLL_TIMEOUT_MILLIS) <= 0) continue
-                        if (stopping.get()) break
+                        if (Os.poll(polls, -1) <= 0) continue
+                        if (stopping.get() || stop.revents.toInt() != 0) break
+                        check(data.revents.toInt() and OsConstants.POLLIN != 0) { "TCP packet socket closed" }
                         val count = try {
                             Os.read(packetFd, packet, 0, packet.size)
                         } catch (exception: ErrnoException) {
@@ -105,7 +124,7 @@ internal class NativeDnsTcpRuntime(
                             }
                             break
                         }
-                        sendPacket(packet.copyOf(count))
+                        sendPacket(packet, count)
                     }
                 } catch (exception: Exception) {
                     if (!stopping.get()) {
@@ -150,14 +169,17 @@ internal class NativeDnsTcpRuntime(
         return true
     }
 
+    @Synchronized
     fun requestStop() {
         if (!stopping.compareAndSet(false, true)) return
-        bridge.close()
-        if (nativeThread != null) NativeDnsTcp.stop()
-        if (packetFd.valid()) {
-            // The peer may already be gone. close() still joins the threads and closes both descriptors.
-            val _ = runCatching { Os.shutdown(packetFd, OsConstants.SHUT_RDWR) }
+        // Closing the only writer delivers POLLHUP even if the output thread has not entered poll yet.
+        try {
+            stopWriter?.close()
+        } catch (exception: Exception) {
+            logWarning("DnsTcp", "Failed to signal TCP output stop", exception)
         }
+        bridge.close()
+        if (nativeThread != null && !nativeExited) NativeDnsTcp.stop()
     }
 
     override fun close() {
@@ -165,6 +187,7 @@ internal class NativeDnsTcpRuntime(
         requestStop()
         nativeThread?.join(10_000)
         outputThread?.join(10_000)
+        stopReader?.close()
         if (packetFd.valid()) Os.close(packetFd)
         check(nativeThread?.isAlive != true && outputThread?.isAlive != true) {
             "TCP stack did not stop; refusing to start a second native instance"
@@ -175,7 +198,6 @@ internal class NativeDnsTcpRuntime(
     private companion object {
         // Hev owns process-wide state. A failed stop must keep the next start fenced out.
         val nativeOwner = AtomicBoolean(false)
-        const val POLL_TIMEOUT_MILLIS = 250
     }
 }
 

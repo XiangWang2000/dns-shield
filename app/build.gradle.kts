@@ -71,8 +71,8 @@ android {
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
     externalNativeBuild { ndkBuild { arguments += "NDK_APPLICATION_MK=${projectDir}/src/main/cpp/Application.mk" } }
     targetSdk = 37
-    versionCode = 19
-    versionName = "1.9.2"
+    versionCode = 20
+    versionName = "1.9.3"
     // The Release probe uses platform instrumentation without keeping test APIs in the app.
     testInstrumentationRunner = if (releaseInstrumentation) {
       "io.github.xiangwang2000.dnsshield.service.ReleaseLogcatPrivacyInstrumentation"
@@ -234,12 +234,15 @@ dependencies {
 val prepareNativeSources = tasks.register<Sync>("prepareNativeSources") {
     from("src/main/cpp/hev") {
         exclude("**/.git", "**/.git/**", "src/hev-jni.c")
+        // Compile the pinned tunnel implementation once, inside our session adapter.
+        filesMatching("src/hev-socks5-tunnel.c") { name = "hev-socks5-tunnel.inc" }
         filesMatching("**/include/*.h") {
             filter { line: String ->
                 if (line.matches(Regex("\\.\\./[A-Za-z0-9_./-]+\\.h"))) "#include \"$line\"" else line
             }
         }
     }
+    from("src/main/cpp/dns-shield-hev-session.c") { into("src") }
     into(layout.buildDirectory.dir("generated/hev"))
 }
 tasks.configureEach {

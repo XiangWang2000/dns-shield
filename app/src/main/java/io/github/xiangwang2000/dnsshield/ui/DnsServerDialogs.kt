@@ -39,13 +39,14 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.service.DohEndpointConfiguration
 import io.github.xiangwang2000.dnsshield.service.isIpLiteral
+import io.github.xiangwang2000.dnsshield.viewmodel.CustomDnsServerInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun AddDnsDialog(
     onDismiss: () -> Unit,
-    onConfirm: suspend (String, String, String?, Boolean, String?, String?, String?, String?) -> String?
+    onConfirm: suspend (CustomDnsServerInput) -> String?
 ) {
     val localizedResources = LocalResources.current
     var name by rememberSaveable { mutableStateOf("") }
@@ -174,10 +175,18 @@ internal fun AddDnsDialog(
                     saveError = null
                     scope.launch {
                         try {
-                            saveError = onConfirm(name.trim(), primaryIp.trim(), secondaryIp.trim().takeIf(String::isNotEmpty),
-                                allowPlaintextFallback, primaryDohUrl.trim().takeIf(String::isNotEmpty),
-                                primaryBootstrapIps.trim().takeIf(String::isNotEmpty),
-                                secondaryDohUrl.trim().takeIf(String::isNotEmpty), secondaryBootstrapIps.trim().takeIf(String::isNotEmpty))
+                            saveError = onConfirm(
+                                CustomDnsServerInput(
+                                    name = name.trim(),
+                                    primaryIp = primaryIp.trim(),
+                                    secondaryIp = secondaryIp.trim().takeIf(String::isNotEmpty),
+                                    allowPlaintextFallback = allowPlaintextFallback,
+                                    primaryDohUrl = primaryDohUrl.trim().takeIf(String::isNotEmpty),
+                                    primaryDohBootstrapIps = primaryBootstrapIps.trim().takeIf(String::isNotEmpty),
+                                    secondaryDohUrl = secondaryDohUrl.trim().takeIf(String::isNotEmpty),
+                                    secondaryDohBootstrapIps = secondaryBootstrapIps.trim().takeIf(String::isNotEmpty)
+                                )
+                            )
                             if (saveError == null) onDismiss() else formScrollState.scrollTo(0)
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (exception: Exception) {

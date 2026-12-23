@@ -5,14 +5,14 @@ import java.io.IOException
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.ServerSocket
 import java.net.Socket
+import java.nio.channels.ServerSocketChannel
+import java.nio.channels.SocketChannel
 import java.security.SecureRandom
+import java.util.PriorityQueue
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.Semaphore
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 
@@ -47,13 +48,14 @@ internal class SocksDnsServer(
         daemonThreadFactory("socks-dns-worker"),
         ThreadPoolExecutor.AbortPolicy()
     )
-    private val watchdog = ScheduledThreadPoolExecutor(1, daemonThreadFactory("socks-dns-watchdog")).apply {
-        removeOnCancelPolicy = true
-    }
+    private val watchdogLock = ReentrantLock()
+    private val watchdogChanged = watchdogLock.newCondition()
+    private val deadlineQueue = PriorityQueue<Session>(compareBy { it.deadlineNanos })
+    private var watchdogThread: Thread? = null
     private val lifecycleLock = Any()
 
     @Volatile
-    private var listener: ServerSocket? = null
+    private var listener: ServerSocketChannel? = null
 
     @Volatile
     private var boundPort: Int? = null
@@ -70,11 +72,13 @@ internal class SocksDnsServer(
         synchronized(lifecycleLock) {
             check(!stopped.get()) { "SocksDnsServer is closed" }
             check(listener == null) { "SocksDnsServer has already been started" }
-            val server = ServerSocket()
+            val server = ServerSocketChannel.open()
             try {
-                server.bind(InetSocketAddress(LOOPBACK, 0), maxSessions)
+                server.configureBlocking(true)
+                server.socket().bind(InetSocketAddress(LOOPBACK, 0), maxSessions)
                 listener = server
-                boundPort = server.localPort
+                boundPort = server.socket().localPort
+                startWatchdog()
                 daemonThreadFactory("socks-dns-accept").newThread { acceptLoop(server) }.start()
             } catch (failure: Throwable) {
                 closeQuietly(server)
@@ -89,30 +93,36 @@ internal class SocksDnsServer(
         synchronized(lifecycleLock) {
             if (!stopped.compareAndSet(false, true)) return
             listener?.let(::closeQuietly)
+            watchdogLock.lock()
+            try {
+                watchdogChanged.signalAll()
+            } finally {
+                watchdogLock.unlock()
+            }
+            watchdogThread?.interrupt()
             sessions.forEach(Session::close)
-            watchdog.shutdownNow()
             workers.shutdownNow()
         }
     }
 
-    private fun acceptLoop(server: ServerSocket) {
+    private fun acceptLoop(server: ServerSocketChannel) {
         while (!stopped.get()) {
-            val socket = try {
+            val channel = try {
                 server.accept()
             } catch (failure: IOException) {
                 if (stopped.get()) return
                 throw failure
             }
             if (stopped.get()) {
-                closeQuietly(socket)
+                closeQuietly(channel)
                 return
             }
             if (!sessionSlots.tryAcquire()) {
-                closeQuietly(socket)
+                closeQuietly(channel)
                 continue
             }
 
-            val session = Session(socket)
+            val session = Session(channel)
             sessions.add(session)
             if (stopped.get()) {
                 session.close()
@@ -127,8 +137,14 @@ internal class SocksDnsServer(
         }
     }
 
-    private inner class Session(private val socket: Socket) : Runnable {
+    private inner class Session(private val channel: SocketChannel) : Runnable {
+        private val socket = channel.socket()
         private val finished = AtomicBoolean(false)
+        val isFinished get() = finished.get()
+        private val frameReader = DnsTcpFrameReader()
+        var deadlineNanos: Long = 0L
+        var deadlineQueued: Boolean = false
+        var timedOut: Boolean = false
 
         override fun run() {
             if (finished.get()) return
@@ -168,38 +184,38 @@ internal class SocksDnsServer(
                 throw failure
             }
 
-            val handshakeWatchdog = scheduleSocketClose(socket) ?: return
+            if (!armDeadline(this)) return
             val authenticated = try {
                 try {
-                    negotiate(input, output)
+                    SocksDnsHandshake.negotiate(input, output, username, password)
                 } catch (_: IOException) {
                     false
                 }
             } finally {
-                handshakeWatchdog.cancel(false)
+                clearDeadline(this)
             }
             if (!authenticated) return
 
             while (!stopped.get() && !socket.isClosed) {
-                val frameWatchdog = scheduleSocketClose(socket) ?: return
+                if (!armDeadline(this)) return
                 val query = try {
                     try {
-                        DnsTcpFrameCodec.readFrame(input)
+                        frameReader.readFrame(input)
                     } catch (_: IOException) {
                         return
                     }
                 } finally {
-                    frameWatchdog.cancel(false)
+                    clearDeadline(this)
                 } ?: return
 
-                val requestWatchdog = scheduleSocketClose(socket) ?: return
+                if (!armDeadline(this)) return
                 val responseSent = AtomicBoolean(false)
                 val peerWriteFailure = AtomicReference<IOException?>()
                 try {
                     handler(query) { response ->
                         if (responseSent.compareAndSet(false, true)) {
                             try {
-                                DnsTcpFrameCodec.writeFrame(output, response)
+                                writeResponse(response)
                             } catch (failure: IOException) {
                                 peerWriteFailure.set(failure)
                                 closeQuietly(socket)
@@ -207,130 +223,109 @@ internal class SocksDnsServer(
                         }
                     }
                 } finally {
-                    requestWatchdog.cancel(false)
+                    clearDeadline(this)
                 }
                 if (peerWriteFailure.get() != null || !responseSent.get()) return
             }
         }
 
+        @Synchronized
+        private fun writeResponse(response: ByteArray) {
+            DnsTcpFrameCodec.writeFrame(channel, response)
+        }
+
+        fun closeIfTimedOut() {
+            closeQuietly(socket)
+        }
+
         private fun finish() {
             if (finished.compareAndSet(false, true)) {
+                clearDeadline(this)
                 closeQuietly(socket)
                 sessions.remove(this)
                 sessionSlots.release()
             }
         }
     }
-    private fun scheduleSocketClose(socket: Socket): ScheduledFuture<*>? = try {
-        watchdog.schedule(
-            { closeQuietly(socket) },
-            idleTimeoutMillis.toLong(),
-            TimeUnit.MILLISECONDS
-        )
-    } catch (failure: RejectedExecutionException) {
-        if (stopped.get()) null else throw failure
+
+    private fun startWatchdog() {
+        if (watchdogThread?.isAlive == true) return
+        val worker = daemonThreadFactory("socks-dns-watchdog").newThread(::watchdogLoop)
+        watchdogThread = worker
+        worker.start()
     }
 
-    private fun negotiate(input: DataInputStream, output: OutputStream): Boolean {
-        val version = input.read()
-        val methodCount = input.read()
-        if (version != SOCKS_VERSION || methodCount < 0) {
-            writeQuietly(output, byteArrayOf(SOCKS_VERSION.toByte(), NO_ACCEPTABLE_METHOD.toByte()))
-            return false
+    private fun armDeadline(session: Session): Boolean {
+        watchdogLock.lock()
+        try {
+            if (stopped.get() || session.isFinished || session.timedOut) return false
+            if (session.deadlineQueued) deadlineQueue.remove(session)
+            session.deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(idleTimeoutMillis.toLong())
+            session.deadlineQueued = true
+            deadlineQueue.add(session)
+            watchdogChanged.signalAll()
+            return true
+        } finally {
+            watchdogLock.unlock()
         }
-        val methods = ByteArray(methodCount)
-        input.readFully(methods)
-        if (methods.none { (it.toInt() and 0xFF) == METHOD_USER_PASSWORD }) {
-            writeQuietly(output, byteArrayOf(SOCKS_VERSION.toByte(), NO_ACCEPTABLE_METHOD.toByte()))
-            return false
-        }
-        if (!writeQuietly(output, byteArrayOf(SOCKS_VERSION.toByte(), METHOD_USER_PASSWORD.toByte()))) return false
+    }
 
-        val authVersion = input.read()
-        val usernameLength = input.read()
-        if (authVersion < 0 || usernameLength <= 0) {
-            writeQuietly(output, byteArrayOf(AUTH_VERSION.toByte(), AUTH_FAILURE.toByte()))
-            return false
-        }
-        val suppliedUsername = ByteArray(usernameLength)
-        input.readFully(suppliedUsername)
-        val passwordLength = input.read()
-        if (passwordLength <= 0) {
-            writeQuietly(output, byteArrayOf(AUTH_VERSION.toByte(), AUTH_FAILURE.toByte()))
-            return false
-        }
-        val suppliedPassword = ByteArray(passwordLength)
-        input.readFully(suppliedPassword)
-
-        val usernameMatches = constantTimeEquals(username.toByteArray(Charsets.UTF_8), suppliedUsername)
-        val passwordMatches = constantTimeEquals(password.toByteArray(Charsets.UTF_8), suppliedPassword)
-        val valid = authVersion == AUTH_VERSION && usernameMatches && passwordMatches
-        if (!writeQuietly(output, byteArrayOf(AUTH_VERSION.toByte(), if (valid) 0.toByte() else AUTH_FAILURE.toByte()))) {
-            return false
-        }
-        if (!valid) return false
-
-        val request = ByteArray(4)
-        input.readFully(request)
-        if ((request[0].toInt() and 0xFF) != SOCKS_VERSION || request[2].toInt() != 0) {
-            writeReply(output, REP_GENERAL_FAILURE)
-            return false
-        }
-        val addressType = request[3].toInt() and 0xFF
-        // Consume known address forms before rejecting; unread request bytes can reset the reply.
-        val addressLength = when (addressType) {
-            ATYP_IPV4 -> 4
-            ATYP_DOMAIN -> input.readUnsignedByte()
-            ATYP_IPV6 -> 16
-            else -> {
-                writeReply(output, REP_ADDRESS_NOT_SUPPORTED)
-                return false
+    private fun clearDeadline(session: Session) {
+        watchdogLock.lock()
+        try {
+            if (session.deadlineQueued) {
+                deadlineQueue.remove(session)
+                session.deadlineQueued = false
+                session.deadlineNanos = 0L
+                watchdogChanged.signalAll()
             }
+        } finally {
+            watchdogLock.unlock()
         }
-        val address = ByteArray(addressLength)
-        input.readFully(address)
-        val destinationPort = input.readUnsignedShort()
-        if ((request[1].toInt() and 0xFF) != CMD_CONNECT) {
-            writeReply(output, REP_COMMAND_NOT_SUPPORTED)
-            return false
-        }
-        if (addressType != ATYP_IPV4 && addressType != ATYP_IPV6) {
-            writeReply(output, REP_ADDRESS_NOT_SUPPORTED)
-            return false
-        }
-        val isVirtualDns = when (addressType) {
-            ATYP_IPV4 -> address.contentEquals(DNS_IPV4)
-            ATYP_IPV6 -> address.contentEquals(DNS_IPV6)
-            else -> false
-        }
-        if (!isVirtualDns || destinationPort != DNS_PORT) {
-            writeReply(output, REP_NOT_ALLOWED)
-            return false
-        }
-        return writeReply(output, REP_SUCCEEDED)
     }
 
-    private fun writeReply(output: OutputStream, status: Int): Boolean =
-        writeQuietly(
-            output,
-            byteArrayOf(SOCKS_VERSION.toByte(), status.toByte(), 0, ATYP_IPV4.toByte(), 0, 0, 0, 0, 0, 0)
-        )
-
-    private fun writeQuietly(output: OutputStream, bytes: ByteArray): Boolean = try {
-        output.write(bytes)
-        output.flush()
-        true
-    } catch (_: IOException) {
-        false
+    private fun watchdogLoop() {
+        while (true) {
+            val expired = awaitExpiredSession() ?: return
+            expired.closeIfTimedOut()
+        }
     }
 
-    private fun constantTimeEquals(expected: ByteArray, actual: ByteArray): Boolean {
-        var difference = expected.size xor actual.size
-        expected.indices.forEach { index ->
-            val supplied = if (index < actual.size) actual[index].toInt() else 0
-            difference = difference or (expected[index].toInt() xor supplied)
+    private fun awaitExpiredSession(): Session? {
+        watchdogLock.lock()
+        try {
+            while (!stopped.get()) {
+                val next = deadlineQueue.peek()
+                if (next == null) {
+                    try {
+                        watchdogChanged.await()
+                    } catch (_: InterruptedException) {
+                        if (stopped.get()) return null
+                    }
+                    continue
+                }
+
+                val remainingNanos = next.deadlineNanos - System.nanoTime()
+                if (remainingNanos > 0L) {
+                    try {
+                        watchdogChanged.awaitNanos(remainingNanos)
+                    } catch (_: InterruptedException) {
+                        if (stopped.get()) return null
+                    }
+                    continue
+                }
+
+                deadlineQueue.remove()
+                next.deadlineQueued = false
+                // Mark expiration while holding the queue lock, so the worker cannot arm a later phase.
+                next.timedOut = true
+                next.deadlineNanos = 0L
+                return next
+            }
+            return null
+        } finally {
+            watchdogLock.unlock()
         }
-        return difference == 0
     }
 
     private fun closeQuietly(socket: Socket) {
@@ -348,9 +343,16 @@ internal class SocksDnsServer(
         }
     }
 
-    private fun closeQuietly(server: ServerSocket) {
+    private fun closeQuietly(server: ServerSocketChannel) {
         try {
             server.close()
+        } catch (_: IOException) {
+        }
+    }
+
+    private fun closeQuietly(channel: SocketChannel) {
+        try {
+            channel.close()
         } catch (_: IOException) {
         }
     }
@@ -374,25 +376,8 @@ internal class SocksDnsServer(
     }
 
     private companion object {
-        const val SOCKS_VERSION = 5
-        const val AUTH_VERSION = 1
-        const val METHOD_USER_PASSWORD = 2
-        const val NO_ACCEPTABLE_METHOD = 0xFF
-        const val AUTH_FAILURE = 1
-        const val CMD_CONNECT = 1
-        const val ATYP_IPV4 = 1
-        const val ATYP_DOMAIN = 3
-        const val ATYP_IPV6 = 4
-        const val REP_SUCCEEDED = 0
-        const val REP_GENERAL_FAILURE = 1
-        const val REP_NOT_ALLOWED = 2
-        const val REP_COMMAND_NOT_SUPPORTED = 7
-        const val REP_ADDRESS_NOT_SUPPORTED = 8
-        const val DNS_PORT = 53
         const val CREDENTIAL_BYTES = 24
         const val HEX = "0123456789abcdef"
-        val DNS_IPV4 = InetAddress.getByName(DnsVpnAddresses.IPV4_DNS).address
-        val DNS_IPV6 = InetAddress.getByName(DnsVpnAddresses.IPV6_DNS).address
         val LOOPBACK: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         val SECURE_RANDOM = SecureRandom()
     }

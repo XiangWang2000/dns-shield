@@ -12,32 +12,17 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.xiangwang2000.dnsshield.BuildConfig
 import io.github.xiangwang2000.dnsshield.MainActivity
 import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.DnsResolverMode
 import io.github.xiangwang2000.dnsshield.data.DnsServer
-import java.io.ByteArrayOutputStream
-import java.io.Closeable
-import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
-import java.security.KeyStore
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
-import javax.net.ssl.KeyManagerFactory
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLException
-import javax.net.ssl.SSLServerSocket
-import javax.net.ssl.SSLSocket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -337,12 +322,12 @@ class DohTlsFallbackInstrumentedTest {
             dao.insertDnsServer(
                 DnsServer(
                     name = resolverName,
-                    primaryIp = RESOLVER_IP,
+                    primaryIp = TLS_FALLBACK_RESOLVER_IP,
                     secondaryIp = null,
                     isCustom = true,
                     isActive = false,
                     allowPlaintextFallback = false,
-                    primaryDohUrl = "https://$RESOLVER_IP:${tlsServer.port}/dns-query"
+                    primaryDohUrl = "https://$TLS_FALLBACK_RESOLVER_IP:${tlsServer.port}/dns-query"
                 )
             )
             resolverId = dao.getDnsServersList().first { it.name == resolverName }.id
@@ -444,7 +429,7 @@ class DohTlsFallbackInstrumentedTest {
         val dao = AppDatabase.getDatabase(context).dnsDao()
         val originalServers = dao.getDnsServersList()
         val domain = "upstream-dns-${UUID.randomUUID().toString().replace("-", "")}.example.test"
-        val resolverIp = if (ipv6) "::1" else RESOLVER_IP
+        val resolverIp = if (ipv6) "::1" else TLS_FALLBACK_RESOLVER_IP
         val endpointHost = if (namedEndpoint) "ipv6.upstream-dns.invalid" else if (ipv6) "[$resolverIp]" else resolverIp
         val tlsServer = RejectingTlsServer(instrumentation.context, handshakeDelayMillis, resolverIp = resolverIp)
         val udpServer = FakeUdpDnsServer(domain, resolverIp)
@@ -636,7 +621,7 @@ class DohTlsFallbackInstrumentedTest {
         val request = DatagramPacket(query, query.size,
             InetAddress.getByName(virtualDnsIp), 53)
         val response = DatagramPacket(ByteArray(2048), 2048)
-        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(QUERY_TIMEOUT_MILLIS.toLong())
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(TLS_FALLBACK_QUERY_TIMEOUT_MILLIS.toLong())
         while (true) {
             socket.send(request)
             try { socket.receive(response); break }
@@ -649,7 +634,7 @@ class DohTlsFallbackInstrumentedTest {
 
     private fun sendQueryThroughTunOnce(query: ByteArray, network: Network? = null): ByteArray? = DatagramSocket().use { socket ->
         network?.bindSocket(socket)
-        socket.soTimeout = QUERY_TIMEOUT_MILLIS
+        socket.soTimeout = TLS_FALLBACK_QUERY_TIMEOUT_MILLIS
         socket.send(DatagramPacket(query, query.size, InetAddress.getByName(DnsVpnService.DUMMY_DNS_IP), 53))
         val response = DatagramPacket(ByteArray(2048), 2048)
         try {
@@ -775,208 +760,7 @@ class DohTlsFallbackInstrumentedTest {
         assertEquals(expected, flags and 0x0f)
     }
 
-    private fun dnsAnswerCount(response: ByteArray): Int =
-        ((response[6].toInt() and 0xff) shl 8) or (response[7].toInt() and 0xff)
-
-    private fun buildDnsQuery(domain: String, transactionId: Int, queryType: Int = 1): ByteArray {
-        val output = ByteArrayOutputStream()
-        output.write(transactionId shr 8)
-        output.write(transactionId)
-        output.write(byteArrayOf(0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
-        domain.split('.').forEach { label ->
-            val bytes = label.toByteArray(Charsets.US_ASCII)
-            output.write(bytes.size)
-            output.write(bytes)
-        }
-        output.write(0)
-        output.write(queryType shr 8)
-        output.write(queryType)
-        output.write(byteArrayOf(0x00, 0x01))
-        return output.toByteArray()
-    }
-
-    private fun buildDnsResponse(query: ByteArray): ByteArray {
-        val isAQuery = query.size >= 4 &&
-            (query[query.size - 4].toInt() and 0xff) == 0 &&
-            (query[query.size - 3].toInt() and 0xff) == 1
-        val output = ByteArrayOutputStream()
-        output.write(query.copyOfRange(0, 2))
-        output.write(byteArrayOf(
-            0x81.toByte(), 0x80.toByte(), 0, 1, 0,
-            if (isAQuery) 0x01 else 0x00,
-            0, 0, 0, 0
-        ))
-        output.write(query.copyOfRange(12, query.size))
-        if (isAQuery) {
-            output.write(byteArrayOf(0xc0.toByte(), 0x0c, 0x00, 0x01, 0x00, 0x01))
-            output.write(byteArrayOf(0x00, 0x00, 0x00, 0x3c, 0x00, 0x04))
-            output.write(byteArrayOf(192.toByte(), 0, 2, 53))
-        }
-        return output.toByteArray()
-    }
-
-    private fun dnsQuestionName(query: ByteArray): String? {
-        if (query.size <= 12) return null
-        val labels = mutableListOf<String>()
-        var offset = 12
-        while (offset < query.size) {
-            val length = query[offset++].toInt() and 0xff
-            if (length == 0) return labels.joinToString(".")
-            if (length >= 64 || offset + length > query.size) return null
-            labels += String(query, offset, length, Charsets.US_ASCII)
-            offset += length
-        }
-        return null
-    }
-
-    private class RejectingTlsServer(
-        testContext: Context,
-        private val handshakeDelayMillis: Long,
-        private val expectedConnections: Int = 1,
-        resolverIp: String = RESOLVER_IP
-    ) : Closeable {
-        private val firstAccepted = CountDownLatch(1)
-        private val allAccepted = CountDownLatch(expectedConnections)
-        private val allHandshakesFinished = CountDownLatch(expectedConnections)
-        private val handshakeFailure = AtomicReference<Throwable?>()
-        private val handshakeSucceeded = AtomicBoolean(false)
-        private val serverSocket: SSLServerSocket
-        private val worker: Thread
-        val port: Int
-            get() = serverSocket.localPort
-
-        init {
-            val keyStore = KeyStore.getInstance("PKCS12")
-            testContext.assets.open(CERT_ASSET).use { keyStore.load(it, CERT_PASSWORD.toCharArray()) }
-            val keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-            keyManagerFactory.init(keyStore, CERT_PASSWORD.toCharArray())
-            val sslContext = SSLContext.getInstance("TLS")
-            sslContext.init(keyManagerFactory.keyManagers, null, null)
-            serverSocket = sslContext.serverSocketFactory.createServerSocket(
-                0,
-                expectedConnections,
-                InetAddress.getByName(resolverIp)
-            ) as SSLServerSocket
-            worker = Thread {
-                for (connectionIndex in 0 until expectedConnections) {
-                    var client: SSLSocket? = null
-                    try {
-                        client = serverSocket.accept() as SSLSocket
-                        firstAccepted.countDown()
-                        allAccepted.countDown()
-                        client.soTimeout = SERVER_TIMEOUT_MILLIS
-                        if (connectionIndex == 0 && handshakeDelayMillis > 0L) Thread.sleep(handshakeDelayMillis)
-                        client.startHandshake()
-                        handshakeSucceeded.set(true)
-                    } catch (_: InterruptedException) {
-                        // The test closed the server while the controlled handshake delay was active.
-                        break
-                    } catch (exception: SSLException) {
-                        handshakeFailure.set(exception)
-                    } catch (exception: IOException) {
-                        if (!serverSocket.isClosed) handshakeFailure.set(exception)
-                    } finally {
-                        try {
-                            client?.close()
-                        } catch (_: IOException) {
-                        }
-                        allHandshakesFinished.countDown()
-                    }
-                }
-            }.apply {
-                name = "upstream-dns-rejecting-tls-server"
-                isDaemon = true
-                start()
-            }
-        }
-
-        fun assertClientConnected() {
-            assertTrue("DoH client never connected to the local TLS endpoint",
-                firstAccepted.await(SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS))
-        }
-
-        fun assertClientRejectedCertificate() {
-            assertClientConnected()
-            assertTrue("TLS handshake did not finish after the test certificate was presented",
-                allHandshakesFinished.await(SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS))
-            assertFalse("The client accepted the untrusted test certificate", handshakeSucceeded.get())
-            assertNotNull("Expected the client to reject the self-signed test certificate", handshakeFailure.get())
-        }
-
-        fun assertExpectedConnectionsCompleted() {
-            assertTrue("Post-handoff DoH did not open a fresh TLS connection",
-                allAccepted.await(SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS))
-            assertTrue("TLS handshakes did not finish after the network handoff",
-                allHandshakesFinished.await(SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS))
-            assertFalse("The client accepted the untrusted test certificate", handshakeSucceeded.get())
-            assertNotNull("Expected the client to reject the self-signed test certificate", handshakeFailure.get())
-        }
-
-        override fun close() {
-            try {
-                serverSocket.close()
-            } catch (_: IOException) {
-            }
-            worker.interrupt()
-            worker.join(1_000)
-        }
-    }
-
-    private inner class FakeUdpDnsServer(
-        private val expectedDomain: String,
-        resolverIp: String = RESOLVER_IP
-    ) : Closeable {
-        private val running = AtomicBoolean(true)
-        private val requestReceived = CountDownLatch(1)
-        private val socket = DatagramSocket(null).apply {
-            reuseAddress = true
-            bind(InetSocketAddress(InetAddress.getByName(resolverIp), BuildConfig.DNS_UPSTREAM_PORT))
-            soTimeout = 200
-        }
-        val targetQueryCount = AtomicInteger(0)
-        val backgroundQueryCount = AtomicInteger(0)
-        val failure = AtomicReference<IOException?>()
-        private val worker = Thread {
-            while (running.get()) {
-                val packet = DatagramPacket(ByteArray(2048), 2048)
-                try {
-                    socket.receive(packet)
-                    val query = packet.data.copyOf(packet.length)
-                    if (dnsQuestionName(query)?.equals(expectedDomain, ignoreCase = true) == true) {
-                        targetQueryCount.incrementAndGet()
-                        requestReceived.countDown()
-                    } else {
-                        backgroundQueryCount.incrementAndGet()
-                    }
-                    val response = buildDnsResponse(query)
-                    socket.send(DatagramPacket(response, response.size, packet.socketAddress))
-                } catch (_: SocketTimeoutException) {
-                    // Recheck the close flag.
-                } catch (exception: IOException) {
-                    if (running.get()) failure.set(exception)
-                }
-            }
-        }.apply {
-            name = "upstream-dns-fake-udp-dns"
-            isDaemon = true
-            start()
-        }
-
-        fun awaitQuery(): Boolean = requestReceived.await(QUERY_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
-
-        override fun close() {
-            running.set(false)
-            socket.close()
-            worker.join(1_000)
-        }
-    }
-
     companion object {
-        private const val RESOLVER_IP = "127.0.0.2"
-        private const val CERT_ASSET = "upstream-test-server.p12"
-        private const val CERT_PASSWORD = "upstream-dns-test-only-password"
-        private const val QUERY_TIMEOUT_MILLIS = 12_000
-        private const val SERVER_TIMEOUT_MILLIS = 8_000
         private const val SERVICE_TIMEOUT_MILLIS = 30_000L
         private const val HANDOFF_TIMEOUT_MILLIS = 30_000L
         private const val NETWORK_STABLE_MILLIS = 500L

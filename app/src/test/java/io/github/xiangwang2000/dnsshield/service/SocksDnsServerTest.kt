@@ -90,6 +90,21 @@ class SocksDnsServerTest {
     }
 
     @Test
+    fun writesLargeResponseAndContinuesServingFrames() {
+        val response = ByteArray(48_000) { it.toByte() }
+        withServer(handler = { _, respond -> respond(response) }) { server ->
+            connect(server).use { socket ->
+                assertEquals(0, requestStatus(socket, server, 1, 1, dnsEndpoint))
+                val query = byteArrayOf(1, 2, 3)
+                DnsTcpFrameCodec.writeFrame(socket.getOutputStream(), query)
+                assertContentEquals(response, DnsTcpFrameCodec.readFrame(socket.getInputStream()))
+                DnsTcpFrameCodec.writeFrame(socket.getOutputStream(), query)
+                assertContentEquals(response, DnsTcpFrameCodec.readFrame(socket.getInputStream()))
+            }
+        }
+    }
+
+    @Test
     fun drainsResponseAfterClientHalfCloses() {
         withServer { server ->
             connect(server).use { socket ->
@@ -131,6 +146,31 @@ class SocksDnsServerTest {
                 assertEquals(0, requestStatus(socket, server, 1, 1, dnsEndpoint))
                 socket.getOutputStream().write(byteArrayOf(0, 0))
                 socket.getOutputStream().flush()
+                awaitClosed(socket)
+            }
+        }
+    }
+
+    @Test
+    fun closesSlowDripFrameAtAbsoluteDeadline() {
+        withServer(idleTimeoutMillis = 180) { server ->
+            connect(server).use { socket ->
+                assertEquals(0, requestStatus(socket, server, 1, 1, dnsEndpoint))
+                val output = socket.getOutputStream()
+                output.write(byteArrayOf(0, 5, 1))
+                output.flush()
+                Thread.sleep(100)
+                try {
+                    output.write(2)
+                    output.flush()
+                } catch (_: IOException) {
+                }
+                Thread.sleep(100)
+                try {
+                    output.write(3)
+                    output.flush()
+                } catch (_: IOException) {
+                }
                 awaitClosed(socket)
             }
         }

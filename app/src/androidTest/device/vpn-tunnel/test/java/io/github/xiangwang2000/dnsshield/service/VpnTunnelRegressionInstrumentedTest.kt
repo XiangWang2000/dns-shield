@@ -459,7 +459,7 @@ class VpnTunnelRegressionInstrumentedTest {
     @Test
     fun restoresSettingsAfterQueuedStopFromFailedState() = runBlocking {
         val context = isolatedVpnTunnelContext()
-        val lifecycle = DnsVpnService.lifecycleStateFlow
+        val lifecycle = VpnRuntimeState.lifecycle
         assertEquals(VpnLifecycleState.STOPPED, lifecycle.value)
         val preferences = context.getSharedPreferences(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_PREFS_NAME, Context.MODE_PRIVATE)
         val savedPreferences = preferences.all

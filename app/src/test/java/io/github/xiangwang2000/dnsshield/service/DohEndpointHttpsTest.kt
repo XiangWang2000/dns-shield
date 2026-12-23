@@ -14,6 +14,8 @@ import kotlinx.coroutines.async
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import okhttp3.EventListener
 import okhttp3.Call
 import okhttp3.Connection
@@ -186,29 +188,89 @@ class DohEndpointHttpsTest {
         LocalHttpsDns("127.0.0.1").use { first ->
             LocalHttpsDns("127.0.0.2", first.port).use { second ->
                 val handshakes = AtomicInteger()
-                val base = trustedClient().newBuilder().eventListener(object : EventListener() {
+                val handshakeListener = object : EventListener() {
                     override fun secureConnectEnd(call: Call, handshake: Handshake?) { handshakes.incrementAndGet() }
-                }).build()
+                }
+                val base = trustedClient().newBuilder().eventListener(handshakeListener).build()
+                val nextNetworkBase = trustedClient().newBuilder().eventListener(handshakeListener).build()
                 val primary = endpoint("dns.example.test", first.port, "primary", "127.0.0.1")
                 val backup = endpoint("dns.example.test", second.port, "backup", "127.0.0.2")
                 val configuration = listOf(primary, backup)
                 val cache = DohEndpointClientCache()
                 try {
-                    repeat(5) { lookup(cache.clientFor(base, configuration, primary), primary, "cached-$it.example") }
+                    val primaryClient = cache.clientFor(base, configuration, primary)
+                    val backupClient = cache.clientFor(base, configuration, backup)
+                    assertSame(base.connectionPool, primaryClient.connectionPool)
+                    assertSame(primaryClient.connectionPool, backupClient.connectionPool)
+                    assertSame(base.dispatcher, primaryClient.dispatcher)
+                    assertSame(primaryClient.dispatcher, backupClient.dispatcher)
+                    repeat(5) { lookup(primaryClient, primary, "cached-$it.example") }
                     assertEquals(5, first.paths.size)
                     assertEquals(1, handshakes.get(), "Unique DNS queries should reuse one HTTPS connection")
                     println("DOH_POOL_CANDIDATE unique_queries=5 tls=${handshakes.get()}")
-                    lookup(cache.clientFor(base, configuration, backup), backup, "backup.example")
+                    lookup(backupClient, backup, "backup.example")
                     assertEquals(listOf("/backup"), second.paths.toList())
                     assertEquals(2, handshakes.get())
                     val edited = primary.copy(bootstrapAddresses = listOf("127.0.0.2"))
-                    lookup(cache.clientFor(base, listOf(edited, backup), edited), edited, "edited-bootstrap.example")
+                    val editedClient = cache.clientFor(base, listOf(edited, backup), edited)
+                    assertEquals(0, base.connectionPool.idleConnectionCount(), "Configuration changes must retire idle sockets")
+                    lookup(editedClient, edited, "edited-bootstrap.example")
                     assertEquals(listOf("/backup", "/primary"), second.paths.toList())
                     assertEquals(3, handshakes.get(), "Bootstrap edits must retire DNS identity")
-                    val nextNetworkBase = base.newBuilder().build()
                     lookup(cache.clientFor(nextNetworkBase, listOf(edited, backup), edited), edited, "new-network.example")
                     assertEquals(4, handshakes.get(), "New network/TLS base must retire endpoint clients")
-                } finally { closeClient(base) }
+                } finally {
+                    closeClient(base)
+                    closeClient(nextNetworkBase)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun serviceInstancesHaveSeparateDohClientsAndPools() {
+        val first = DnsDohClients()
+        val second = DnsDohClients()
+        val client = first.base()
+        val other = second.base()
+        try {
+            assertSame(client, first.base())
+            assertNotSame(client.connectionPool, other.connectionPool)
+            first.reset()
+            assertSame(other, second.base())
+            assertNotSame(client, first.base())
+        } finally {
+            first.reset()
+            second.reset()
+        }
+    }
+
+    @Test
+    fun resetRetiresIdleConnectionsBeforeTheNextNetworkGeneration() = runBlocking {
+        LocalHttpsDns("127.0.0.1").use { server ->
+            val ep = endpoint("dns.example.test", server.port, "dns-query", "127.0.0.1")
+            val firstBase = trustedClient()
+            val nextBase = trustedClient()
+            val clients = DnsDohClients()
+            try {
+                clients.replace(firstBase)
+                val firstClient = clients.clientFor(listOf(ep), ep)
+                lookup(firstClient, ep, "before-network-change.example")
+                assertEquals(1, firstBase.connectionPool.idleConnectionCount())
+
+                clients.reset()
+                assertEquals(0, firstBase.connectionPool.connectionCount(), "Network reset must close the idle pool")
+
+                clients.replace(nextBase)
+                val nextClient = clients.clientFor(listOf(ep), ep)
+                assertNotSame(firstClient, nextClient)
+                assertNotSame(firstBase.connectionPool, nextBase.connectionPool)
+                lookup(nextClient, ep, "after-network-change.example")
+                assertEquals(2, server.paths.size)
+            } finally {
+                clients.reset()
+                closeClient(firstBase)
+                closeClient(nextBase)
             }
         }
     }

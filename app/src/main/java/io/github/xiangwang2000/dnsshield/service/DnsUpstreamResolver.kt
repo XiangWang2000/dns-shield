@@ -8,6 +8,7 @@ import io.github.xiangwang2000.dnsshield.data.DnsServer
 import java.io.IOException
 import java.net.DatagramSocket
 import java.net.Socket
+import java.nio.channels.SocketChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -23,8 +24,23 @@ internal data class DnsStateSnapshot(
     val systemDnsNetwork: Network?,
     val policyAssembly: DomainPolicyAssembly,
     val dohCandidates: List<DnsDohEndpoint> =
-        DnsTransportPolicy.eligibleEndpoints(dohEndpoints)
-)
+        DnsTransportPolicy.eligibleEndpoints(dohEndpoints),
+    val sessionGeneration: Long = 0L
+) {
+    internal inline fun matchesCurrentSession(
+        activeServiceIsCurrent: Boolean,
+        lifecycleState: VpnLifecycleState,
+        currentSessionGeneration: Long,
+        currentResolverGeneration: Int,
+        currentUnderlyingNetworkGeneration: Long,
+        currentPolicyAssembly: () -> DomainPolicyAssembly
+    ): Boolean = activeServiceIsCurrent &&
+        lifecycleState == VpnLifecycleState.RUNNING &&
+        sessionGeneration == currentSessionGeneration &&
+        resolverGeneration == currentResolverGeneration &&
+        underlyingNetworkGeneration == currentUnderlyingNetworkGeneration &&
+        currentPolicyAssembly() === policyAssembly
+}
 
 
 /** Dispatches one query against a captured resolver configuration and a shared deadline. */
@@ -36,8 +52,24 @@ internal class DnsUpstreamResolver(
     private val isCurrentDnsState: (DnsStateSnapshot) -> Boolean
 ) {
     private val dohFailureBackoff = DohFailureBackoff()
+    private val udpPool = DnsPlaintextSocketPool<PolicyFencedDatagramSocket>(
+        closed = { it.isClosed }, dispose = { _, socket -> socket.close() }
+    )
+    private val tcpPool = DnsPlaintextSocketPool<Socket>(
+        closed = { it.isClosed },
+        dispose = { resolverId, socket ->
+            plaintextFallbackFence.unregisterTcpSocket(resolverId, socket)
+            try { socket.close() } catch (_: IOException) { /* Already retired. */ }
+        }
+    )
+
+    fun clearIdleSockets() {
+        udpPool.reset()
+        tcpPool.reset()
+    }
 
     fun resetBackoff(resolverGeneration: Int, networkGeneration: Long) {
+        clearIdleSockets()
         dohFailureBackoff.resetForGeneration(DohFailureBackoff.Generation(resolverGeneration, networkGeneration))
     }
 
@@ -136,21 +168,7 @@ internal class DnsUpstreamResolver(
                             }
                             return@plaintext null
                         }
-                        openProtectedUdpSocket(dnsState, deadline).use { socket ->
-                            DnsUdpUpstreamClient.queryWithFallback(
-                                socket = socket,
-                                query = query,
-                                upstreams = dnsState.udpEndpoints,
-                                deadline = deadline,
-                                onAttempt = { DnsLogRuntime.recordTransportAttempt(request, DnsUpstreamTransport.UDP) },
-                                onRetry = { DnsLogRuntime.recordUdpRetryAttempt(request) },
-                                primaryBackoff = dnsState.udpPrimaryBackoff,
-                                onTimeout = { DnsLogRuntime.recordUdpTimeout(request, it) },
-                                onAnswer = { DnsLogRuntime.recordUdpAnswer(request, it) },
-                                onPrimaryDeferred = { DnsLogRuntime.recordUdpPrimaryDeferred(request) },
-                                tcpQuery = { queryPlaintextTcp(query, it, dnsState, deadline, request) }
-                            )
-                        }
+                        queryPlaintextUdp(query, dnsState, deadline, request)
                     } catch (retry: DnsSig0RetryRequired) {
                         retrySignedTransaction(query, dnsState, deadline, request, retry)
                     }
@@ -159,10 +177,57 @@ internal class DnsUpstreamResolver(
         )
     }
 
+    private suspend fun queryPlaintextUdp(
+        query: ParsedDnsQuery,
+        state: DnsStateSnapshot,
+        deadline: DnsRequestDeadline,
+        request: DnsDiagnosticMetrics.Request
+    ): DnsResolutionOutcome? {
+        val primary = state.udpEndpoints.firstOrNull() ?: return null
+        val entry = udpPool.acquire(state, primary, fresh = query.hasSig0) {
+            openProtectedUdpSocket(state, deadline)
+        }
+        val socket = entry.socket
+        // A lease must never retain a previous request's deadline or policy assembly.
+        socket.currentPolicyAllowsPlaintext = { isCurrentDnsState(state) && deadline.remainingMillis() > 0L }
+        var reusable = false
+        var attempts = 0
+        try {
+            val result = DnsUdpUpstreamClient.queryWithFallback(
+                socket = socket,
+                query = query,
+                upstreams = state.udpEndpoints,
+                deadline = deadline,
+                onAttempt = {
+                    attempts++
+                    DnsLogRuntime.recordTransportAttempt(request, DnsUpstreamTransport.UDP)
+                },
+                onRetry = { DnsLogRuntime.recordUdpRetryAttempt(request) },
+                primaryBackoff = state.udpPrimaryBackoff,
+                onTimeout = { DnsLogRuntime.recordUdpTimeout(request, it) },
+                onAnswer = { DnsLogRuntime.recordUdpAnswer(request, it) },
+                onPrimaryDeferred = { DnsLogRuntime.recordUdpPrimaryDeferred(request) },
+                tcpQuery = { queryPlaintextTcp(query, it, state, deadline, request) },
+                transactionIdSource = entry::nextId,
+                receiveBufferAllocator = { size ->
+                    entry.receiveBuffer ?: ByteArray(size).also { entry.receiveBuffer = it }
+                }
+            )
+            reusable = !query.hasSig0 && attempts == 1 && result?.transport == DnsTransport.PLAINTEXT_UDP &&
+                result.response != null && socket.inetAddress == primary.address && socket.port == primary.port &&
+                !DnsMessageValidator.isTruncatedResponse(result.response, query) &&
+                plaintextFallbackFence.allows(state.server.id) && isCurrentDnsState(state)
+            return result
+        } finally {
+            socket.currentPolicyAllowsPlaintext = { false }
+            udpPool.release(entry, reusable)
+        }
+    }
+
     private fun openProtectedUdpSocket(
         dnsState: DnsStateSnapshot,
         deadline: DnsRequestDeadline
-    ): DatagramSocket {
+    ): PolicyFencedDatagramSocket {
         val socket = PolicyFencedDatagramSocket(
             resolverId = dnsState.server.id,
             snapshotAllowsPlaintext = dnsState.server.allowPlaintextFallback,
@@ -224,7 +289,8 @@ internal class DnsUpstreamResolver(
         dnsState: DnsStateSnapshot,
         deadline: DnsRequestDeadline,
         request: DnsDiagnosticMetrics.Request,
-        requireSig0Response: Boolean = false
+        requireSig0Response: Boolean = false,
+        forceFresh: Boolean = false
     ): ByteArray? {
         if (!dnsState.server.allowPlaintextFallback ||
             !plaintextFallbackFence.allows(dnsState.server.id) ||
@@ -232,16 +298,25 @@ internal class DnsUpstreamResolver(
             deadline.remainingMillis() <= 0L
         ) return null
 
-        val tcpSocket = Socket()
-        return try {
-            DnsTcpUpstreamClient.query(
+        val signed = query.hasSig0 || requireSig0Response
+        val entry = tcpPool.acquire(dnsState, upstream, fresh = signed || forceFresh) {
+            SocketChannel.open().socket()
+        }
+        val tcpSocket = entry.socket
+        val reused = entry.reused
+        var reusable = false
+        try {
+            val result = DnsTcpUpstreamClient.query(
                 socket = tcpSocket,
                 query = query,
                 server = upstream.address,
                 port = upstream.port,
                 deadline = deadline,
                 requireSig0Response = requireSig0Response,
+                reuseConnectedSocket = reused,
+                transactionIdSource = entry::nextId,
                 prepareSocket = { candidate ->
+                    if (reused) return@query true
                     if (!plaintextFallbackFence.registerTcpSocketIfAllowed(
                             resolverId = dnsState.server.id,
                             snapshotAllowsPlaintext = dnsState.server.allowPlaintextFallback,
@@ -258,30 +333,32 @@ internal class DnsUpstreamResolver(
                         true
                     }
                 },
-                sendQueryFrame = { candidate, frame ->
-                    plaintextFallbackFence.writeTcpFrameIfAllowed(
+                sendQueryBuffers = { candidate, buffers ->
+                    val channel = candidate.channel
+                        ?: throw IOException("DNS TCP socket does not expose a gathering channel.")
+                    plaintextFallbackFence.writeTcpBuffersIfAllowed(
                         resolverId = dnsState.server.id,
                         snapshotAllowsPlaintext = dnsState.server.allowPlaintextFallback,
                         currentPolicyAllowsPlaintext = {
                             isCurrentDnsState(dnsState) && deadline.remainingMillis() > 0L
                         },
-                        socket = candidate,
-                        frame = frame
+                        channel = channel,
+                        buffers = buffers
                     ).also { sent ->
                         if (sent) DnsLogRuntime.recordTransportAttempt(request, DnsUpstreamTransport.TCP)
                     }
                 }
             )
+            reusable = result != null && !signed && isCurrentDnsState(dnsState) &&
+                plaintextFallbackFence.allows(dnsState.server.id)
+            if (result != null || !reused) return result
+        } catch (failure: IOException) {
+            if (!reused) throw failure
         } finally {
-            try {
-                tcpSocket.close()
-            } finally {
-                plaintextFallbackFence.unregisterTcpSocket(
-                    dnsState.server.id,
-                    tcpSocket
-                )
-            }
+            tcpPool.release(entry, reusable)
         }
+        // A peer may close an idle connection. Retry once on a fresh socket within the original budget.
+        return queryPlaintextTcp(query, upstream, dnsState, deadline, request, forceFresh = true)
     }
 
     private suspend fun performDohLookup(
