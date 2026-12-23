@@ -22,7 +22,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
-/** Shared loopback upstream and TUN client helpers for isolated D14 instrumentation. */
+/** Shared loopback upstream and TUN client helpers for isolated VPN tunnel instrumentation. */
 internal class FakeDnsUpstream : AutoCloseable {
     private val running = AtomicBoolean(true)
     private val socket = DatagramSocket(null).apply {
@@ -40,7 +40,7 @@ internal class FakeDnsUpstream : AutoCloseable {
     @Volatile var delayDomain: String? = null
     @Volatile var delayMillis: Long = 0L
     private val requestCounts = ConcurrentHashMap<String, AtomicInteger>()
-    private val thread = Thread(::serve, "d14-fake-dns").apply {
+    private val thread = Thread(::serve, "vpn-tunnel-fake-dns").apply {
         isDaemon = true
         start()
     }
@@ -135,19 +135,19 @@ internal class FakeDnsUpstream : AutoCloseable {
     }
 }
 
-internal class D14FakeUpstreamFixture(private val context: Context) {
+internal class VpnTunnelFakeUpstreamFixture(private val context: Context) {
     val upstream = FakeDnsUpstream()
     private val preferences =
-        context.getSharedPreferences(DnsVpnServiceTestHooks.D14_TEST_PREFS_NAME, Context.MODE_PRIVATE)
-    private val oldHost = preferences.getString(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_HOST_KEY, null)
-    private val hadPort = preferences.contains(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_PORT_KEY)
-    private val oldPort = preferences.getInt(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_PORT_KEY, -1)
+        context.getSharedPreferences(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_PREFS_NAME, Context.MODE_PRIVATE)
+    private val oldHost = preferences.getString(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY, null)
+    private val hadPort = preferences.contains(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY)
+    private val oldPort = preferences.getInt(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY, -1)
 
     fun install() {
         check(
             preferences.edit()
-                .putString(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_HOST_KEY, "127.0.0.1")
-                .putInt(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_PORT_KEY, upstream.port)
+                .putString(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY, "127.0.0.1")
+                .putInt(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY, upstream.port)
                 .commit()
         ) { "Could not persist the loopback-only fake upstream settings." }
     }
@@ -167,11 +167,11 @@ internal class D14FakeUpstreamFixture(private val context: Context) {
             val stopIntent = Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP)
             try {
                 context.startService(stopIntent)
-                d14WaitForLifecycle(VpnLifecycleState.STOPPED, 10_000L)
+                waitForVpnTunnelLifecycle(VpnLifecycleState.STOPPED, 10_000L)
             } catch (stopFailure: Throwable) {
                 try {
                     context.stopService(stopIntent)
-                    d14WaitForLifecycle(VpnLifecycleState.STOPPED, 10_000L)
+                    waitForVpnTunnelLifecycle(VpnLifecycleState.STOPPED, 10_000L)
                 } catch (fallbackFailure: Throwable) {
                     stopFailure.addSuppressed(fallbackFailure)
                     rememberCleanupFailure(stopFailure)
@@ -183,17 +183,17 @@ internal class D14FakeUpstreamFixture(private val context: Context) {
         if (DnsVpnService.lifecycleStateFlow.value == VpnLifecycleState.STOPPED) {
             val restored = runCatching {
                 preferences.edit().apply {
-                    if (oldHost == null) remove(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_HOST_KEY)
-                    else putString(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_HOST_KEY, oldHost)
-                    if (hadPort) putInt(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_PORT_KEY, oldPort)
-                    else remove(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_PORT_KEY)
+                    if (oldHost == null) remove(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY)
+                    else putString(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY, oldHost)
+                    if (hadPort) putInt(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY, oldPort)
+                    else remove(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY)
                 }.commit()
             }.getOrElse {
                 rememberCleanupFailure(it)
                 false
             }
             if (!restored) {
-                rememberCleanupFailure(IllegalStateException("Could not restore D14 test upstream preferences."))
+                rememberCleanupFailure(IllegalStateException("Could not restore VPN tunnel test upstream preferences."))
             }
         } else {
             rememberCleanupFailure(
@@ -213,27 +213,27 @@ internal class D14FakeUpstreamFixture(private val context: Context) {
     }
 }
 
-internal const val D14_VPN_CONSENT_TIMEOUT_MS = 120_000L
+internal const val VPN_TUNNEL_CONSENT_TIMEOUT_MS = 120_000L
 
-internal fun ensureD14VpnConsent(context: Context) {
+internal fun ensureVpnTunnelConsent(context: Context) {
     if (VpnService.prepare(context) == null) return
     context.startActivity(
         Intent(context, TunnelVpnConsentActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
-    val deadline = SystemClock.elapsedRealtime() + D14_VPN_CONSENT_TIMEOUT_MS
+    val deadline = SystemClock.elapsedRealtime() + VPN_TUNNEL_CONSENT_TIMEOUT_MS
     while (SystemClock.elapsedRealtime() < deadline) {
         if (VpnService.prepare(context) == null) return
         SystemClock.sleep(250L)
     }
     assertEquals(
-        "Approve the Android VPN consent prompt for the isolated .d14test package to continue.",
+        "Approve the Android VPN consent prompt for the isolated .vpntunneltest package to continue.",
         null,
         VpnService.prepare(context)
     )
 }
 
-internal suspend fun d14WaitForLifecycle(expected: VpnLifecycleState, timeoutMillis: Long) {
+internal suspend fun waitForVpnTunnelLifecycle(expected: VpnLifecycleState, timeoutMillis: Long) {
     val reached = withTimeoutOrNull(timeoutMillis) {
         DnsVpnService.lifecycleStateFlow.first { state ->
             when {
@@ -252,7 +252,7 @@ internal suspend fun d14WaitForLifecycle(expected: VpnLifecycleState, timeoutMil
     }
 }
 
-internal fun d14BuildQuery(domain: String, transactionId: Int): ByteArray {
+internal fun buildVpnTunnelDnsQuery(domain: String, transactionId: Int): ByteArray {
     val labels = domain.split('.')
     require(labels.all { it.isNotEmpty() && it.length <= 63 })
     val question = labels.flatMap { label ->
@@ -267,13 +267,13 @@ internal fun d14BuildQuery(domain: String, transactionId: Int): ByteArray {
     return query
 }
 
-internal fun d14ResponseCode(response: ByteArray): Int {
+internal fun vpnTunnelResponseCode(response: ByteArray): Int {
     assertTrue("DNS response is too short.", response.size >= 4)
     return response[3].toInt() and 0x0F
 }
 
-internal fun d14SendQuery(domain: String, transactionId: Int, timeoutMillis: Int = 7_000): ByteArray {
-    val query = d14BuildQuery(domain, transactionId)
+internal fun sendVpnTunnelDnsQuery(domain: String, transactionId: Int, timeoutMillis: Int = 7_000): ByteArray {
+    val query = buildVpnTunnelDnsQuery(domain, transactionId)
     DatagramSocket().use { socket ->
         socket.soTimeout = timeoutMillis
         socket.send(DatagramPacket(query, query.size, InetAddress.getByName(DnsVpnService.DUMMY_DNS_IP), 53))
@@ -290,14 +290,14 @@ internal fun d14SendQuery(domain: String, transactionId: Int, timeoutMillis: Int
     }
 }
 
-internal fun d14AssertDnsAnswer(response: ByteArray) {
+internal fun assertVpnTunnelDnsAnswer(response: ByteArray) {
     assertTrue("DNS response is too short.", response.size >= 12)
     assertTrue("Expected DNS QR bit.", (response[2].toInt() and 0x80) != 0)
-    assertEquals("Expected NOERROR.", 0, d14ResponseCode(response))
+    assertEquals("Expected NOERROR.", 0, vpnTunnelResponseCode(response))
     assertEquals("Expected one answer record.", 1, unsignedShort(response, 6))
 }
 
-internal fun d14AwaitRcode(
+internal fun awaitVpnTunnelRcode(
     domain: String,
     expected: Int,
     timeoutMillis: Long = 15_000L,
@@ -307,8 +307,8 @@ internal fun d14AwaitRcode(
     var lastRcode: Int? = null
     while (SystemClock.elapsedRealtime() < deadline) {
         try {
-            val response = d14SendQuery(domain, transactionId)
-            lastRcode = d14ResponseCode(response)
+            val response = sendVpnTunnelDnsQuery(domain, transactionId)
+            lastRcode = vpnTunnelResponseCode(response)
             if (lastRcode == expected) return response
         } catch (_: SocketTimeoutException) {
             // Tunnel startup or policy reload may still be in progress.

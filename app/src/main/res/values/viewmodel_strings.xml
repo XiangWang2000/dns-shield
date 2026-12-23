@@ -24,6 +24,7 @@
     <string name="excluded_apps_load_error">無法載入 App 清單，請再試一次。</string>
     <string name="excluded_app_added_log">新增排除應用: %1$s (%2$s)</string>
     <string name="excluded_app_removed_log">將排除名單中移除: %1$s</string>
+    <string name="excluded_app_update_failed_log">無法更新排除應用 %1$s，請稍後再試。</string>
     <string name="excluded_apps_restart_log">排除名單已更新。請點「重啟套用」以套用設定。</string>
     <string name="resolver_system_android_required">需要 Android 10 以上</string>
     <string name="resolver_missing">找不到這組 DNS，請重新選擇。</string>

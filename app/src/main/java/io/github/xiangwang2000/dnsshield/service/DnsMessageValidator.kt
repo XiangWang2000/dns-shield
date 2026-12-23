@@ -523,7 +523,7 @@ internal object DnsMessageValidator {
         val response = ByteArray(HEADER_BYTES)
         response[0] = message[0]
         response[1] = message[1]
-        val responseFlags = 0x8000 or (requestFlags and 0x7800) or (requestFlags and 0x0100) or rcode
+        val responseFlags = 0x8000 or (requestFlags and 0x7800) or (requestFlags and 0x0110) or rcode
         writeUnsignedShort(response, 2, responseFlags)
         writeUnsignedShort(response, 4, 0)
         writeUnsignedShort(response, 6, 0)

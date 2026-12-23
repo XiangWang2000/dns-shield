@@ -69,12 +69,12 @@ import org.junit.runner.RunWith
 class DohFailureBackoffTunInstrumentedTest {
     @Before
     fun isolateTestTraffic() {
-        DnsVpnService.testHooks.setD08StartupBenchmarkIsolation(true)
+        DnsVpnService.testHooks.setUpstreamDnsStartupBenchmarkIsolation(true)
     }
 
     @After
     fun restoreTrafficScope() {
-        DnsVpnService.testHooks.setD08StartupBenchmarkIsolation(false)
+        DnsVpnService.testHooks.setUpstreamDnsStartupBenchmarkIsolation(false)
     }
 
     @Test
@@ -89,16 +89,16 @@ class DohFailureBackoffTunInstrumentedTest {
 
     private suspend fun runSameKeyRetryCapacityScenario(retransmit: Boolean) = coroutineScope {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue("Run only in the isolated D08 test package", context.packageName.endsWith(".d08test"))
+        assertTrue("Run only in the isolated Upstream DNS test package", context.packageName.endsWith(".upstreamdnstest"))
         assertEquals(15353, BuildConfig.DNS_UPSTREAM_PORT)
         ensureVpnConsent(context)
-        assertNull("Approve VPN consent for .d08test", VpnService.prepare(context))
+        assertNull("Approve VPN consent for .upstreamdnstest", VpnService.prepare(context))
 
         val dao = AppDatabase.getDatabase(context).dnsDao()
         val originalServers = dao.getDnsServersList()
         val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
-        val resolverName = "D08 held upstream capacity $suffix"
-        val domain = "d08-held-capacity-$suffix.example.test"
+        val resolverName = "Upstream DNS held upstream capacity $suffix"
+        val domain = "upstream-dns-held-capacity-$suffix.example.test"
         val primary = LocalTlsDohServer(PRIMARY_IP, 0, answer = null, holdFirstResponse = true)
         val doh = LocalTlsDohServer(SECONDARY_IP, primary.port, answer = ::buildDnsResponse, holdFirstResponse = true)
         val plaintext = PlaintextUdpCounter()
@@ -127,7 +127,7 @@ class DohFailureBackoffTunInstrumentedTest {
             DnsVpnService.clearLogs()
             startVpn(context)
             awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
-            DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
+            DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(pinnedUpstreamDnsHttpClient())
 
             val transactionId = if (retransmit) 0x8701 else 0x8700
             queryTask = async(Dispatchers.IO) {
@@ -195,11 +195,11 @@ class DohFailureBackoffTunInstrumentedTest {
             doh.releaseFirstResponse()
             runCatching {
                 queryTask?.let { withTimeout(QUERY_TIMEOUT_MILLIS.toLong()) { it.await() } }
-            }.onFailure { android.util.Log.w("D08", "Could not drain the query during cleanup") }
+            }.onFailure { android.util.Log.w("UpstreamDns", "Could not drain the query during cleanup") }
             try {
                 stopVpnIfRunning(context)
             } finally {
-                DnsVpnService.testHooks.setD08TestHttpClient(null)
+                DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(null)
                 DnsVpnService.clearLogs()
                 DnsVpnService.setUiForeground(false)
                 try {
@@ -229,16 +229,16 @@ class DohFailureBackoffTunInstrumentedTest {
     private suspend fun runSavedAllowConvergence(initialStoredAllowed: Boolean) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        assertTrue("Run only in the isolated D08 test package", context.packageName.endsWith(".d08test"))
+        assertTrue("Run only in the isolated Upstream DNS test package", context.packageName.endsWith(".upstreamdnstest"))
         assertEquals(15353, BuildConfig.DNS_UPSTREAM_PORT)
-        assertNull("Approve VPN consent for .d08test", VpnService.prepare(context))
+        assertNull("Approve VPN consent for .upstreamdnstest", VpnService.prepare(context))
 
         val dao = AppDatabase.getDatabase(context).dnsDao()
         val originalServers = dao.getDnsServersList()
         val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
-        val resolverName = "D08 same-resolver ALLOW $suffix"
-        val domain = "d08-same-allow-$suffix.example.test"
-        val initialStrictDomain = "d08-same-allow-initial-strict-$suffix.example.test"
+        val resolverName = "Upstream DNS same-resolver ALLOW $suffix"
+        val domain = "upstream-dns-same-allow-$suffix.example.test"
+        val initialStrictDomain = "upstream-dns-same-allow-initial-strict-$suffix.example.test"
         val doh = LocalTlsDohServer(PRIMARY_IP, 0, answer = null)
         val plaintext = PlaintextUdpCounter(expectedDomains = setOf(domain, initialStrictDomain), answer = ::buildDnsResponse)
         val testStore = ViewModelStore()
@@ -272,12 +272,12 @@ class DohFailureBackoffTunInstrumentedTest {
             val resolver = dao.getDnsServersList().first { it.name == resolverName }
             resolverId = resolver.id
             assertTrue(dao.setActiveDnsServer(resolver.id))
-            DnsVpnService.testHooks.setD08TestPlaintextFallbackPolicy(resolver.id, false)
+            DnsVpnService.testHooks.setUpstreamDnsTestPlaintextFallbackPolicy(resolver.id, false)
             DnsVpnService.setUiForeground(true)
             DnsVpnService.clearLogs()
             startVpn(context)
             awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
-            DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
+            DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(pinnedUpstreamDnsHttpClient())
 
             val beforeRow = dao.getActiveDnsServer()
             if (initialStoredAllowed) {
@@ -326,11 +326,11 @@ class DohFailureBackoffTunInstrumentedTest {
             runCatching {
                 gateResult?.let { withTimeout(COMMAND_TIMEOUT_MILLIS) { it.await() } }
                 withTimeout(COMMAND_TIMEOUT_MILLIS) { ResolverCommandRuntime.coordinator.awaitPriorCommands() }
-            }.onFailure { android.util.Log.w("D08", "Could not drain resolver commands during cleanup") }
+            }.onFailure { android.util.Log.w("UpstreamDns", "Could not drain resolver commands during cleanup") }
             try {
                 stopVpnIfRunning(context)
             } finally {
-                DnsVpnService.testHooks.setD08TestHttpClient(null)
+                DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(null)
                 DnsVpnService.clearLogs()
                 DnsVpnService.setUiForeground(false)
                 try {
@@ -351,18 +351,18 @@ class DohFailureBackoffTunInstrumentedTest {
     fun finalAllowAfterResolverRoundTripAndStrictSurvivesStaleIntentAndServiceRestart() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        assertTrue("Run only in the isolated D08 test package", context.packageName.endsWith(".d08test"))
+        assertTrue("Run only in the isolated Upstream DNS test package", context.packageName.endsWith(".upstreamdnstest"))
         assertEquals(15353, BuildConfig.DNS_UPSTREAM_PORT)
-        assertNull("Approve VPN consent for .d08test", VpnService.prepare(context))
+        assertNull("Approve VPN consent for .upstreamdnstest", VpnService.prepare(context))
 
         val dao = AppDatabase.getDatabase(context).dnsDao()
         val originalServers = dao.getDnsServersList()
         val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
-        val resolverAName = "D08 round-trip resolver A $suffix"
-        val resolverBName = "D08 round-trip resolver B $suffix"
-        val allowDomain = "d08-roundtrip-allow-$suffix.example.test"
-        val strictDomain = "d08-roundtrip-strict-$suffix.example.test"
-        val restartDomain = "d08-roundtrip-restart-$suffix.example.test"
+        val resolverAName = "Upstream DNS round-trip resolver A $suffix"
+        val resolverBName = "Upstream DNS round-trip resolver B $suffix"
+        val allowDomain = "upstream-dns-roundtrip-allow-$suffix.example.test"
+        val strictDomain = "upstream-dns-roundtrip-strict-$suffix.example.test"
+        val restartDomain = "upstream-dns-roundtrip-restart-$suffix.example.test"
         val domains = setOf(allowDomain, strictDomain, restartDomain)
         val doh = LocalTlsDohServer(PRIMARY_IP, 0, answer = null)
         val plaintext = PlaintextUdpCounter(expectedDomains = domains, answer = ::buildDnsResponse)
@@ -411,12 +411,12 @@ class DohFailureBackoffTunInstrumentedTest {
             resolverAId = resolverA.id
             resolverBId = resolverB.id
             assertTrue(dao.setActiveDnsServer(resolverA.id))
-            DnsVpnService.testHooks.setD08TestPlaintextFallbackPolicy(resolverA.id, false)
+            DnsVpnService.testHooks.setUpstreamDnsTestPlaintextFallbackPolicy(resolverA.id, false)
             DnsVpnService.setUiForeground(true)
             DnsVpnService.clearLogs()
             startVpn(context)
             awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
-            DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
+            DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(pinnedUpstreamDnsHttpClient())
 
             val gateEntered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Boolean>()
@@ -500,7 +500,7 @@ class DohFailureBackoffTunInstrumentedTest {
             DnsVpnService.clearLogs()
             startVpn(context)
             awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
-            DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
+            DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(pinnedUpstreamDnsHttpClient())
             val restartedResponse = sendQueryThroughTun(buildDnsQuery(restartDomain, 0x8604))
             assertDnsResponseCode(restartedResponse, 2, 0x8604)
             assertEquals("Strict policy did not survive same-process service restart over UDP/53", 0, plaintext.queryCount(restartDomain))
@@ -510,11 +510,11 @@ class DohFailureBackoffTunInstrumentedTest {
             runCatching {
                 gateResult?.let { withTimeout(COMMAND_TIMEOUT_MILLIS) { it.await() } }
                 withTimeout(COMMAND_TIMEOUT_MILLIS) { ResolverCommandRuntime.coordinator.awaitPriorCommands() }
-            }.onFailure { android.util.Log.w("D08", "Could not drain resolver commands during cleanup") }
+            }.onFailure { android.util.Log.w("UpstreamDns", "Could not drain resolver commands during cleanup") }
             try {
                 stopVpnIfRunning(context)
             } finally {
-                DnsVpnService.testHooks.setD08TestHttpClient(null)
+                DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(null)
                 DnsVpnService.clearLogs()
                 DnsVpnService.setUiForeground(false)
                 try {
@@ -537,16 +537,16 @@ class DohFailureBackoffTunInstrumentedTest {
     fun viewModelSubmissionsReturnWhilePlaintextSendCallbackIsHeld() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        assertTrue("Run only in the isolated D08 test package", context.packageName.endsWith(".d08test"))
+        assertTrue("Run only in the isolated Upstream DNS test package", context.packageName.endsWith(".upstreamdnstest"))
         assertEquals(15353, BuildConfig.DNS_UPSTREAM_PORT)
-        assertNull("Approve VPN consent for .d08test", VpnService.prepare(context))
+        assertNull("Approve VPN consent for .upstreamdnstest", VpnService.prepare(context))
 
         val dao = AppDatabase.getDatabase(context).dnsDao()
         val originalServers = dao.getDnsServersList()
         val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
-        val resolverAName = "D08 held-send strict resolver $suffix"
-        val resolverBName = "D08 held-send selected resolver $suffix"
-        val resolverCName = "D08 held-send deleted resolver $suffix"
+        val resolverAName = "Upstream DNS held-send strict resolver $suffix"
+        val resolverBName = "Upstream DNS held-send selected resolver $suffix"
+        val resolverCName = "Upstream DNS held-send deleted resolver $suffix"
         val testStore = ViewModelStore()
         val owner = object : ViewModelStoreOwner {
             override val viewModelStore = testStore
@@ -597,7 +597,7 @@ class DohFailureBackoffTunInstrumentedTest {
             resolverBId = resolverB.id
             resolverCId = resolverC.id
             assertTrue(dao.setActiveDnsServer(resolverA.id))
-            DnsVpnService.testHooks.setD08TestPlaintextFallbackPolicy(resolverA.id, true)
+            DnsVpnService.testHooks.setUpstreamDnsTestPlaintextFallbackPolicy(resolverA.id, true)
             DnsVpnService.setUiForeground(true)
             DnsVpnService.clearLogs()
             startVpn(context)
@@ -607,7 +607,7 @@ class DohFailureBackoffTunInstrumentedTest {
                 {
                     try {
                         sendResult.set(
-                            DnsVpnService.testHooks.runD08TestPlaintextSend(
+                            DnsVpnService.testHooks.runUpstreamDnsTestPlaintextSend(
                                 resolverA.id,
                                 snapshotAllowsPlaintext = true,
                                 currentPolicyAllowsPlaintext = { true }
@@ -624,7 +624,7 @@ class DohFailureBackoffTunInstrumentedTest {
                         sendCompleted.countDown()
                     }
                 },
-                "d08-controlled-plaintext-send"
+                "upstream-dns-controlled-plaintext-send"
             ).apply {
                 isDaemon = true
                 start()
@@ -703,7 +703,7 @@ class DohFailureBackoffTunInstrumentedTest {
             assertNull(dao.getDnsServerById(resolverC.id))
 
             val laterSendInvoked = AtomicBoolean(false)
-            val laterSendAllowed = DnsVpnService.testHooks.runD08TestPlaintextSend(
+            val laterSendAllowed = DnsVpnService.testHooks.runUpstreamDnsTestPlaintextSend(
                 resolverA.id,
                 snapshotAllowsPlaintext = true,
                 currentPolicyAllowsPlaintext = { true }
@@ -719,12 +719,12 @@ class DohFailureBackoffTunInstrumentedTest {
             }
             runCatching {
                 withTimeout(COMMAND_TIMEOUT_MILLIS) { ResolverCommandRuntime.coordinator.awaitPriorCommands() }
-            }.onFailure { android.util.Log.w("D08", "Could not drain resolver commands during cleanup") }
+            }.onFailure { android.util.Log.w("UpstreamDns", "Could not drain resolver commands during cleanup") }
             sendThread?.join(COMMAND_TIMEOUT_MILLIS)
             try {
                 stopVpnIfRunning(context)
             } finally {
-                DnsVpnService.testHooks.setD08TestHttpClient(null)
+                DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(null)
                 DnsVpnService.clearLogs()
                 DnsVpnService.setUiForeground(false)
                 try {
@@ -744,15 +744,15 @@ class DohFailureBackoffTunInstrumentedTest {
     @Test
     fun sameUrlWithDifferentBootstrapKeepsHealthyAlternateDuringBackoff() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue("Run only in the isolated D08 test package", context.packageName.endsWith(".d08test"))
+        assertTrue("Run only in the isolated Upstream DNS test package", context.packageName.endsWith(".upstreamdnstest"))
         assertEquals(15353, BuildConfig.DNS_UPSTREAM_PORT)
-        assumeTrue("Approve VPN consent for .d08test before this run", VpnService.prepare(context) == null)
+        assumeTrue("Approve VPN consent for .upstreamdnstest before this run", VpnService.prepare(context) == null)
 
         val dao = AppDatabase.getDatabase(context).dnsDao()
         val originalServers = dao.getDnsServersList()
         val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
-        val resolverName = "D08 backoff pair $suffix"
-        val domains = (1..4).map { "d08-backoff-$it-$suffix.example.test" }
+        val resolverName = "Upstream DNS backoff pair $suffix"
+        val domains = (1..4).map { "upstream-dns-backoff-$it-$suffix.example.test" }
         val primary = LocalTlsDohServer(PRIMARY_IP, 0, answer = null)
         val secondary = LocalTlsDohServer(
             SECONDARY_IP,
@@ -783,7 +783,7 @@ class DohFailureBackoffTunInstrumentedTest {
             ensureVpnConsent(context)
             startVpn(context)
             awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
-            DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
+            DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(pinnedUpstreamDnsHttpClient())
 
             repeat(3) { index ->
                 val transactionId = 0x8400 + index
@@ -807,7 +807,7 @@ class DohFailureBackoffTunInstrumentedTest {
             try {
                 stopVpnIfRunning(context)
             } finally {
-                DnsVpnService.testHooks.setD08TestHttpClient(null)
+                DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(null)
                 try {
                     resolverId?.let { dao.deleteDnsServerById(it) }
                     dao.getDnsServersList().filter { it.name == resolverName }
@@ -825,20 +825,20 @@ class DohFailureBackoffTunInstrumentedTest {
     @Test
     fun lateFailureFromOldResolverGenerationDoesNotTripNewCircuit() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue("Run only in the isolated D08 test package", context.packageName.endsWith(".d08test"))
+        assertTrue("Run only in the isolated Upstream DNS test package", context.packageName.endsWith(".upstreamdnstest"))
         assertEquals(15353, BuildConfig.DNS_UPSTREAM_PORT)
-        assumeTrue("Approve VPN consent for .d08test before this run", VpnService.prepare(context) == null)
+        assumeTrue("Approve VPN consent for .upstreamdnstest before this run", VpnService.prepare(context) == null)
 
         val dao = AppDatabase.getDatabase(context).dnsDao()
         val originalServers = dao.getDnsServersList()
         val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
-        val initialName = "D08 late DoH $suffix"
+        val initialName = "Upstream DNS late DoH $suffix"
         val updatedName = "$initialName updated"
-        val oldDomain = "d08-late-old-$suffix.example.test"
+        val oldDomain = "upstream-dns-late-old-$suffix.example.test"
         val currentDomains = listOf(
-            "d08-late-current-a-$suffix.example.test",
-            "d08-late-current-b-$suffix.example.test",
-            "d08-late-current-c-$suffix.example.test"
+            "upstream-dns-late-current-a-$suffix.example.test",
+            "upstream-dns-late-current-b-$suffix.example.test",
+            "upstream-dns-late-current-c-$suffix.example.test"
         )
         val primary = LocalTlsDohServer(
             PRIMARY_IP,
@@ -869,7 +869,7 @@ class DohFailureBackoffTunInstrumentedTest {
             ensureVpnConsent(context)
             startVpn(context)
             awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
-            DnsVpnService.testHooks.setD08TestHttpClient(pinnedD08HttpClient())
+            DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(pinnedUpstreamDnsHttpClient())
 
             oldQuery = async(Dispatchers.IO) {
                 sendQueryThroughTunOnce(buildDnsQuery(oldDomain, 0x8500))
@@ -928,7 +928,7 @@ class DohFailureBackoffTunInstrumentedTest {
             try {
                 stopVpnIfRunning(context)
             } finally {
-                DnsVpnService.testHooks.setD08TestHttpClient(null)
+                DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(null)
                 try {
                     resolverId?.let { dao.deleteDnsServerById(it) }
                     dao.getDnsServersList().filter { it.name == initialName || it.name == updatedName }
@@ -948,7 +948,7 @@ class DohFailureBackoffTunInstrumentedTest {
             putExtra("resolverId", resolverId)
             putExtra(DnsVpnService.EXTRA_RESOLVER_COMMAND_REVISION, revision)
         }
-    private fun pinnedD08HttpClient(): OkHttpClient {
+    private fun pinnedUpstreamDnsHttpClient(): OkHttpClient {
         val fixtureStore = KeyStore.getInstance("PKCS12")
         InstrumentationRegistry.getInstrumentation().context.assets.open(CERT_ASSET).use {
             fixtureStore.load(it, CERT_PASSWORD.toCharArray())
@@ -957,7 +957,7 @@ class DohFailureBackoffTunInstrumentedTest {
         val fixtureCertificate = fixtureStore.getCertificate(fixtureAlias) as X509Certificate
         val trustStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null, null)
-            setCertificateEntry("d08-local-doh-fixture", fixtureCertificate)
+            setCertificateEntry("upstream-dns-local-doh-fixture", fixtureCertificate)
         }
         val trustFactory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
             init(trustStore)
@@ -1116,7 +1116,7 @@ class DohFailureBackoffTunInstrumentedTest {
                     }
                 }
             }.apply {
-                name = "d08-local-doh-accept"
+                name = "upstream-dns-local-doh-accept"
                 isDaemon = true
                 start()
             }
@@ -1238,7 +1238,7 @@ class DohFailureBackoffTunInstrumentedTest {
                 }
             }
         }.apply {
-            name = "d08-strict-plaintext-counter"
+            name = "upstream-dns-strict-plaintext-counter"
             isDaemon = true
             start()
         }
@@ -1296,7 +1296,7 @@ class DohFailureBackoffTunInstrumentedTest {
                 }
             }
         }.apply {
-            name = "d08-strict-plaintext-tcp-counter"
+            name = "upstream-dns-strict-plaintext-tcp-counter"
             isDaemon = true
             start()
         }
@@ -1304,9 +1304,9 @@ class DohFailureBackoffTunInstrumentedTest {
         override fun close() {
             running.set(false)
             runCatching { activeClient.getAndSet(null)?.close() }
-                .onFailure { android.util.Log.w("D08", "Could not close the test TCP client") }
+                .onFailure { android.util.Log.w("UpstreamDns", "Could not close the test TCP client") }
             runCatching { server.close() }
-                .onFailure { android.util.Log.w("D08", "Could not close the test TCP server") }
+                .onFailure { android.util.Log.w("UpstreamDns", "Could not close the test TCP server") }
             worker.join(1_000)
         }
     }
@@ -1316,7 +1316,7 @@ class DohFailureBackoffTunInstrumentedTest {
         private const val SECONDARY_IP = "127.0.0.1"
         private const val TEST_HOSTNAME = "doh.example.test"
         private const val CERT_ASSET = "upstream-test-server.p12"
-        private const val CERT_PASSWORD = "d08-test-only-password"
+        private const val CERT_PASSWORD = "upstream-dns-test-only-password"
         private const val QUERY_TIMEOUT_MILLIS = 12_000
         private const val QUERY_RETRY_MILLIS = 500
         private const val SERVER_TIMEOUT_MILLIS = 10_000

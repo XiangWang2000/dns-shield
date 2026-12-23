@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
-import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
@@ -36,6 +35,7 @@ import io.github.xiangwang2000.dnsshield.service.ResolverCommandRuntime
 import io.github.xiangwang2000.dnsshield.service.VpnLifecycleState
 import io.github.xiangwang2000.dnsshield.service.VpnToggleAction
 import io.github.xiangwang2000.dnsshield.service.UnderlyingNetworkConnectivity
+import io.github.xiangwang2000.dnsshield.logError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -257,7 +257,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         message: String,
         commandId: Long
     ) {
-        Log.e("DnsVpnViewModel", operation, exception)
+        logError("DnsVpnViewModel", operation, exception)
         showResolverCommandMessage(message, commandId)
     }
 
@@ -506,7 +506,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
-            Log.e("DnsVpnViewModel", "Failed to save user domain rule", exception)
+            logError("DnsVpnViewModel", "Failed to save user domain rule", exception)
             DomainRuleSaveResult.ValidationError(
                 application.getString(R.string.rule_save_error, exception.localizedMessage ?: application.getString(R.string.database_error))
             )
@@ -521,7 +521,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
-            Log.e("DnsVpnViewModel", "Failed to delete user domain rule", exception)
+            logError("DnsVpnViewModel", "Failed to delete user domain rule", exception)
             addLog(application.getString(R.string.rule_delete_error, rule.domain, exception.localizedMessage ?: application.getString(R.string.database_error)))
             throw exception
         }
@@ -575,7 +575,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         try {
             getApplication<Application>().startService(intent)
         } catch (exception: Exception) {
-            Log.e("DnsVpnViewModel", "Failed to request active domain policy reload", exception)
+            logError("DnsVpnViewModel", "Failed to request active domain policy reload", exception)
             addLog(application.getString(R.string.rule_restart_required_log))
         }
     }
@@ -624,7 +624,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                Log.e("DnsVpnViewModel", "Failed to load installed apps", exception)
+                logError("DnsVpnViewModel", "Failed to load installed apps", exception)
                 result = AppLoadStatus.FAILED
             } finally {
                 _appLoadStatus.value = result
@@ -670,12 +670,20 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
 
     fun toggleAppBypass(packageName: String, appName: String, shouldBypass: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            if (shouldBypass) {
-                dnsDao.insertBypassedApp(BypassedApp(packageName, appName, isBypassed = true))
-                addLog(application.getString(R.string.excluded_app_added_log, appName, packageName))
-            } else {
-                dnsDao.deleteBypassedAppByPackage(packageName)
-                addLog(application.getString(R.string.excluded_app_removed_log, appName))
+            try {
+                if (shouldBypass) {
+                    dnsDao.insertBypassedApp(BypassedApp(packageName, appName, isBypassed = true))
+                    addLog(application.getString(R.string.excluded_app_added_log, appName, packageName))
+                } else {
+                    dnsDao.deleteBypassedAppByPackage(packageName)
+                    addLog(application.getString(R.string.excluded_app_removed_log, appName))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError("DnsVpnViewModel", "Failed to update bypassed app", e)
+                addLog(application.getString(R.string.excluded_app_update_failed_log, appName))
+                return@launch
             }
 
             // If VPN is running, warn that a restart will capture the new split tunnel
@@ -948,7 +956,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                Log.e("DnsVpnViewModel", "Failed to add custom DNS server", exception)
+                logError("DnsVpnViewModel", "Failed to add custom DNS server", exception)
                 application.getString(R.string.resolver_add_failed)
             }
         }
@@ -1044,7 +1052,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
                 }
             }
         } catch (e: Exception) {
-            Log.e("DnsVpnViewModel", "Failed to start/stop VPN service", e)
+            logError("DnsVpnViewModel", "Failed to start/stop VPN service", e)
             addLog(application.getString(R.string.vpn_toggle_failed_log, e.localizedMessage.orEmpty()))
         }
     }
@@ -1058,17 +1066,21 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
                 }
                 ContextCompat.startForegroundService(context, restartIntent)
             } catch (e: Exception) {
-                Log.e("DnsVpnViewModel", "Failed to restart VPN", e)
+                logError("DnsVpnViewModel", "Failed to restart VPN", e)
                 addLog(application.getString(R.string.vpn_restart_failed_log, e.message.orEmpty()))
             }
         }
     }
 
     fun clearVpnLogs() {
-        val intent = Intent(getApplication(), DnsVpnService::class.java).apply {
-            action = DnsVpnService.ACTION_CLEAR_LOGS
+        try {
+            val intent = Intent(getApplication(), DnsVpnService::class.java).apply {
+                action = DnsVpnService.ACTION_CLEAR_LOGS
+            }
+            getApplication<Application>().startService(intent)
+        } catch (e: Exception) {
+            logError("DnsVpnViewModel", "Failed to request VPN log clear", e)
         }
-        getApplication<Application>().startService(intent)
 
         // snappiness backup values
         _liveLogs.value = emptyList()

@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 class DnsTcpTunInstrumentedTest {
     @Test fun tcpThroughRealTunMultipleFramesHalfCloseAndStop() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue(context.packageName.endsWith(".d04test"))
+        assertTrue(context.packageName.endsWith(".vpnnetworkrecoverytest"))
         assertNull(VpnService.prepare(context))
         ContextCompat.startForegroundService(context,
             Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START))
@@ -86,7 +86,7 @@ class DnsTcpTunInstrumentedTest {
 
     @Test fun udpTruncationClientTcpRetryAndSharedCache(): Unit = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue(context.packageName.endsWith(".d04test"))
+        assertTrue(context.packageName.endsWith(".vpnnetworkrecoverytest"))
         assertNull(VpnService.prepare(context))
         val dao = io.github.xiangwang2000.dnsshield.data.AppDatabase.getDatabase(context).dnsDao()
         val previous = dao.getActiveDnsServer()
@@ -365,7 +365,7 @@ class DnsTcpTunInstrumentedTest {
 
     @Test fun idleTcpSessionClosesAndNextConnectionStillWorks() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue(context.packageName.endsWith(".d04test"))
+        assertTrue(context.packageName.endsWith(".vpnnetworkrecoverytest"))
         assertNull(VpnService.prepare(context))
         ContextCompat.startForegroundService(context,
             Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START))
@@ -396,7 +396,7 @@ class DnsTcpTunInstrumentedTest {
 
     @Test fun exhaustedTcpSessionsKeepThe32ndClientAndBoundOverflow() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue(context.packageName.endsWith(".d04test"))
+        assertTrue(context.packageName.endsWith(".vpnnetworkrecoverytest"))
         assertNull(VpnService.prepare(context))
         ContextCompat.startForegroundService(context,
             Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START))

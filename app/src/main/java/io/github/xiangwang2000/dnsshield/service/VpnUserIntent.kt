@@ -2,7 +2,7 @@ package io.github.xiangwang2000.dnsshield.service
 
 import android.annotation.SuppressLint
 import android.content.SharedPreferences
-import android.util.Log
+import io.github.xiangwang2000.dnsshield.logError
 import java.util.IdentityHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -155,7 +155,7 @@ private object VpnUserIntentPersistence {
 
     private fun reportFailure(message: String, exception: Exception? = null) {
         try {
-            if (exception == null) Log.e(TAG, message) else Log.e(TAG, message, exception)
+            logError(TAG, message, exception)
         } catch (_: RuntimeException) {
             // Android's Log methods are unavailable in local JVM tests.
         }

@@ -21,7 +21,9 @@ internal data class DnsStateSnapshot(
     val resolverGeneration: Int,
     val underlyingNetworkGeneration: Long,
     val systemDnsNetwork: Network?,
-    val policyAssembly: DomainPolicyAssembly
+    val policyAssembly: DomainPolicyAssembly,
+    val dohCandidates: List<DnsDohEndpoint> =
+        DnsTransportPolicy.eligibleEndpoints(dohEndpoints)
 )
 
 
@@ -79,6 +81,7 @@ internal class DnsUpstreamResolver(
             allowPlaintextFallback = dnsState.server.allowPlaintextFallback,
             endpoints = endpoints,
             deadline = deadline,
+            candidates = dnsState.dohCandidates,
             dohQuery = { endpoint, attemptTimeoutMillis ->
                 if (!isCurrentDnsState(dnsState) ||
                     !dohFailureBackoff.tryAcquire(endpoint, backoffGeneration)) {

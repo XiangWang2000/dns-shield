@@ -171,17 +171,17 @@ class VerifyScopeTest(unittest.TestCase):
         self.assertIn(":app:assembleDebugAndroidTest", calls[0])
 
     def test_selected_runs_core_and_only_selected_builds(self):
-        result, calls = self.run_verifier("-Scope Selected -Variants 'd08,d15'")
+        result, calls = self.run_verifier("-Scope Selected -Variants 'upstream-dns,vpn-lifecycle'")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(calls), 3)
-        self.assertIn("-PandroidTestBuildType=d08test", calls[1])
-        self.assertIn(":app:assembleD08testAndroidTest", calls[1])
-        self.assertIn("-PandroidTestBuildType=d15test", calls[2])
-        self.assertIn(":app:assembleD15testAndroidTest", calls[2])
+        self.assertIn("-PandroidTestBuildType=upstreamDnsTest", calls[1])
+        self.assertIn(":app:assembleUpstreamDnsTestAndroidTest", calls[1])
+        self.assertIn("-PandroidTestBuildType=vpnLifecycleTest", calls[2])
+        self.assertIn(":app:assembleVpnLifecycleTestAndroidTest", calls[2])
 
     def test_core_and_isolated_partition_preserve_exact_full_builds(self):
         full, full_calls = self.run_verifier()
-        variants = "d03,d04,d08,d14,d15"
+        variants = "ipv6-pass-through,vpn-network-recovery,upstream-dns,vpn-tunnel,vpn-lifecycle"
         core, core_calls = self.run_verifier(partition=("core", "Full", variants))
         isolated, isolated_calls = self.run_verifier(partition=("isolated", "Full", variants))
         for result in (full, core, isolated):
@@ -192,19 +192,19 @@ class VerifyScopeTest(unittest.TestCase):
         self.assertEqual(len(core_calls), 3)
         self.assertEqual(len(isolated_calls), 3)
         self.assertCountEqual(full_calls, core_calls + isolated_calls)
-        self.assertIn(":app:assembleD04DeviceTestAndroidTest", core_calls[1])
-        self.assertIn(":app:assembleD03testAndroidTest", core_calls[2])
+        self.assertIn(":app:assembleVpnNetworkRecoveryTestAndroidTest", core_calls[1])
+        self.assertIn(":app:assembleIpv6PassThroughTestAndroidTest", core_calls[2])
 
-        for variant in ("D03test", "D04DeviceTest", "D14DeviceTest", "D08test", "D15test"):
+        for variant in ("Ipv6PassThroughTest", "VpnNetworkRecoveryTest", "VpnTunnelTest", "UpstreamDnsTest", "VpnLifecycleTest"):
             matching = [line.split() for line in full_calls if f":app:assemble{variant}AndroidTest" in line]
             self.assertEqual(len(matching), 1, full_calls)
             self.assertIn(f"-PandroidTestBuildType={variant[0].lower() + variant[1:]}", matching[0])
             self.assertIn(f":app:assemble{variant}", matching[0])
 
     def test_selected_partitions_keep_only_requested_variants(self):
-        selected, expected = self.run_verifier("-Scope Selected -Variants d03,d14 -ReuseGradleDaemon")
-        core, core_calls = self.run_verifier(partition=("core", "Selected", "d03,d14"))
-        isolated, isolated_calls = self.run_verifier(partition=("isolated", "Selected", "d03,d14"))
+        selected, expected = self.run_verifier("-Scope Selected -Variants ipv6-pass-through,vpn-tunnel -ReuseGradleDaemon")
+        core, core_calls = self.run_verifier(partition=("core", "Selected", "ipv6-pass-through,vpn-tunnel"))
+        isolated, isolated_calls = self.run_verifier(partition=("isolated", "Selected", "ipv6-pass-through,vpn-tunnel"))
         for result in (selected, core, isolated):
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(core_calls), 1)
@@ -213,20 +213,20 @@ class VerifyScopeTest(unittest.TestCase):
 
     def test_failure_stops_before_remaining_builds(self):
         for task, count, diagnostic in (("assembleDebug", 1, "Gradle verification failed"),
-                                        ("assembleD08test", 5, "D08 APK build failed: 7"),
-                                        ("assembleD15test", 6, "D15 APK build failed: 7")):
+                                        ("assembleUpstreamDnsTest", 5, "Upstream DNS APK build failed: 7"),
+                                        ("assembleVpnLifecycleTest", 6, "VPN lifecycle APK build failed: 7")):
             with self.subTest(task=task):
                 result, calls = self.run_verifier(failure=task)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(diagnostic, result.stderr)
                 self.assertEqual(len(calls), count)
-                if task != "assembleD15test":
-                    self.assertNotIn("assembleD15test", " ".join(calls))
+                if task != "assembleVpnLifecycleTest":
+                    self.assertNotIn("assembleVpnLifecycleTest", " ".join(calls))
 
     def test_invalid_scope_selection_does_not_run_builds(self):
-        for options in ("-Scope Isolated", "-Scope Selected", "-Scope Core -Variants d08", "-Scope Unknown",
-                        "-Scope Tools -Variants d08", "-Scope Selected -Variants unknown",
-                        "-Scope Selected -Variants 'd08,bad'", "-Scope Selected -Variants 'd08,'"):
+        for options in ("-Scope Isolated", "-Scope Selected", "-Scope Core -Variants upstream-dns", "-Scope Unknown",
+                        "-Scope Tools -Variants upstream-dns", "-Scope Selected -Variants unknown",
+                        "-Scope Selected -Variants 'upstream-dns,bad'", "-Scope Selected -Variants 'upstream-dns,'"):
             with self.subTest(options=options):
                 result, calls = self.run_verifier(options)
                 self.assertNotEqual(result.returncode, 0)

@@ -17,14 +17,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Run separately after revoking the isolated D15 VPN in system settings. */
+/** Run separately after revoking the isolated VPN lifecycle app's VPN in system settings. */
 @RunWith(AndroidJUnit4::class)
 class VpnFailedStartRecoveryInstrumentedTest {
     @Test
     @Suppress("DEPRECATION")
     fun failedStartsAndLateRecoveryLeaveNoForegroundKeeper() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertNotNull("Revoke the isolated D15 VPN first", VpnService.prepare(context))
+        assertNotNull("Revoke the isolated VPN lifecycle app's VPN first", VpnService.prepare(context))
         val preferences = context.getSharedPreferences(VPN_SERVICE_PREFERENCES, Context.MODE_PRIVATE)
         try {
             for (action in listOf(DnsVpnService.ACTION_START, DnsVpnService.ACTION_RESTART)) {

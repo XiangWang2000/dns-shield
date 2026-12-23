@@ -53,21 +53,21 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
 
     private fun runBenchmark(manualHandoff: Boolean, checkDelayedResponseFence: Boolean = false) {
         clientTimeouts.set(0)
-        assertTrue("Run only the isolated .d14test target.", BuildConfig.D14_DEVICE_TEST)
+        assertTrue("Run only the isolated .vpntunneltest target.", BuildConfig.VPN_TUNNEL_DEVICE_TEST)
 
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext.applicationContext
-        assertEquals("io.github.xiangwang2000.dnsshield.d14test", context.packageName)
-        ensureD14VpnConsent(context)
+        assertEquals("io.github.xiangwang2000.dnsshield.vpntunneltest", context.packageName)
+        ensureVpnTunnelConsent(context)
 
         val upstream = FakeDnsUpstream()
-        val preferences = context.getSharedPreferences(DnsVpnServiceTestHooks.D14_TEST_PREFS_NAME, Context.MODE_PRIVATE)
-        val oldHost = preferences.getString(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_HOST_KEY, null)
-        val hadPort = preferences.contains(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_PORT_KEY)
-        val oldPort = preferences.getInt(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_PORT_KEY, -1)
+        val preferences = context.getSharedPreferences(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_PREFS_NAME, Context.MODE_PRIVATE)
+        val oldHost = preferences.getString(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY, null)
+        val hadPort = preferences.contains(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY)
+        val oldPort = preferences.getInt(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY, -1)
         val preferencesPersisted = preferences.edit()
-            .putString(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_HOST_KEY, "127.0.0.1")
-            .putInt(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_PORT_KEY, upstream.port)
+            .putString(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY, "127.0.0.1")
+            .putInt(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY, upstream.port)
             .commit()
         if (!preferencesPersisted) {
             upstream.close()
@@ -105,12 +105,12 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
             waitForLifecycle(VpnLifecycleState.RUNNING, 20_000L)
             vpnReadyNanos = SystemClock.elapsedRealtimeNanos()
             waitForSelectedValidatedPhysicalNetwork(context, 5_000L)
-            assertTrue("Policy assembly should be measured in the D14 target.", DnsVpnService.testHooks.d14PolicyAssemblyNanos.get() > 0L)
-            DnsVpnService.testHooks.resetD14Diagnostics()
+            assertTrue("Policy assembly should be measured in the VPN tunnel target.", DnsVpnService.testHooks.vpnTunnelPolicyAssemblyNanos.get() > 0L)
+            DnsVpnService.testHooks.resetVpnTunnelDiagnostics()
             val initial = DnsVpnService.testHooks.diagnosticsSnapshot()
             diagnosticsBefore = initial
 
-            val cacheDomain = "d14-cache-$runId.example.invalid"
+            val cacheDomain = "vpn-tunnel-cache-$runId.example.invalid"
             val miss = sendQuery(cacheDomain, 0x1401)
             assertDnsAnswer(miss.response, 0x1401)
             latencySamples.getOrPut("cache_seed_miss") { mutableListOf() }.add(miss.elapsedMillis)
@@ -127,7 +127,7 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
 
             if (!manualHandoff) {
                 val warmCacheLatencies = DoubleArray(WARM_CACHE_SAMPLES)
-                Trace.beginSection("D14 warm cache phase")
+                Trace.beginSection("VPN tunnel warm cache phase")
                 val allocatedBytes = try {
                     measureWarmCache(cacheDomain, warmCacheLatencies)
                 } finally {
@@ -142,11 +142,11 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
                     .put("process_allocated_bytes_per_query", allocatedBytes ?: JSONObject.NULL))
 
                 val coldDomains = (0 until COLD_CACHE_WARMUP + COLD_CACHE_SAMPLES).map {
-                    "d14-cold-$runId-${it.toString().padStart(4, '0')}.example.invalid"
+                    "vpn-tunnel-cold-$runId-${it.toString().padStart(4, '0')}.example.invalid"
                 }
                 val coldBefore = DnsVpnService.testHooks.diagnosticsSnapshot()
                 val coldCacheLatencies = DoubleArray(COLD_CACHE_SAMPLES)
-                Trace.beginSection("D14 cold cache phase")
+                Trace.beginSection("VPN tunnel cold cache phase")
                 val coldAllocatedBytes = try {
                     measureColdCache(coldDomains, coldCacheLatencies)
                 } finally {
@@ -183,7 +183,7 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
                     .put("passed", true)
                     .put("upstream_requests", 0))
 
-                val uniqueDomains = (0 until UNIQUE_MISS_SAMPLES).map { "d14-unique-$runId-$it.example.invalid" }
+                val uniqueDomains = (0 until UNIQUE_MISS_SAMPLES).map { "vpn-tunnel-unique-$runId-$it.example.invalid" }
                 val uniqueResults = sendConcurrentQueries(uniqueDomains, 0x2000)
                 uniqueResults.forEach { result ->
                     assertDnsAnswer(result.response, result.transactionId)
@@ -197,7 +197,7 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
                     .put("samples", uniqueResults.size)
                     .put("upstream_requests", uniqueDomains.sumOf(upstream::count)))
 
-                val coalescedDomain = "d14-coalesced-$runId.example.invalid"
+                val coalescedDomain = "vpn-tunnel-coalesced-$runId.example.invalid"
                 val coalescedBefore = upstream.count(coalescedDomain)
                 upstream.delayDomain = coalescedDomain
                 upstream.delayMillis = COALESCED_UPSTREAM_DELAY_MS
@@ -218,7 +218,7 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
                     .put("upstream_requests", upstream.count(coalescedDomain) - coalescedBefore)
                     .put("coalesced_wait_samples", afterCoalescing.coalescedWait.sampleCount))
 
-                val burstDomains = (0 until BURST_CLIENTS).map { "d14-burst-$runId-$it.example.invalid" }
+                val burstDomains = (0 until BURST_CLIENTS).map { "vpn-tunnel-burst-$runId-$it.example.invalid" }
                 val burstResults = sendConcurrentQueries(burstDomains, 0x4000)
                 burstResults.forEach { result ->
                     assertDnsAnswer(result.response, result.transactionId)
@@ -229,7 +229,7 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
                     .put("clients", BURST_CLIENTS)
                     .put("upstream_requests", burstDomains.sumOf(upstream::count)))
 
-                val failingDomain = "d14-upstream-fail-$runId.example.invalid"
+                val failingDomain = "vpn-tunnel-upstream-fail-$runId.example.invalid"
                 val failedBefore = DnsVpnService.diagnosticsFlow.value.failed
                 val dropsBefore = upstream.droppedRequests.get()
                 upstream.droppedDomains.add(failingDomain)
@@ -257,13 +257,13 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
             }
             if (manualHandoff) {
                 val networkBefore = waitForSelectedValidatedPhysicalNetwork(context, 5_000L)
-                val networkChangeCountBefore = DnsVpnService.testHooks.d14NetworkChangeCount.get()
-                val delayedDomain = "d14-old-$runId.example.invalid"
+                val networkChangeCountBefore = DnsVpnService.testHooks.vpnTunnelNetworkChangeCount.get()
+                val delayedDomain = "vpn-tunnel-old-$runId.example.invalid"
                 if (checkDelayedResponseFence) {
                     upstream.answerGates[delayedDomain] = CountDownLatch(1)
                 }
                 val delayedExecutor = if (checkDelayedResponseFence) Executors.newSingleThreadExecutor { task ->
-                    Thread(task, "d14-delayed-client").apply { isDaemon = true }
+                    Thread(task, "vpn-tunnel-delayed-client").apply { isDaemon = true }
                 } else null
                 val delayedResponse = delayedExecutor?.submit(Callable {
                     observeOldQueryAfterAnswerRelease(delayedDomain, 0x6101, upstream)
@@ -280,9 +280,9 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
                     }
                 }
                 networkSwitchAttempted = true
-                val prompt = "D14_NETWORK_SWITCH_REQUIRED=Switch Wi-Fi off and back on, or hand off between Wi-Fi and cellular, within 90 seconds."
+                val prompt = "VPN_TUNNEL_NETWORK_SWITCH_REQUIRED=Switch Wi-Fi off and back on, or hand off between Wi-Fi and cellular, within 90 seconds."
                 println(prompt)
-                android.util.Log.i("D14Handoff", prompt)
+                android.util.Log.i("VpnTunnelHandoff", prompt)
                 val networkAfter = try {
                     waitForNetworkHandoff(context, networkChangeCountBefore, networkBefore, 90_000L).also {
                         if (checkDelayedResponseFence) {
@@ -321,7 +321,7 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
                 )
                 scenarioResults.put("network_switch", JSONObject()
                     .put("passed", true)
-                    .put("observed_service_transitions", DnsVpnService.testHooks.d14NetworkChangeCount.get() - networkChangeCountBefore)
+                    .put("observed_service_transitions", DnsVpnService.testHooks.vpnTunnelNetworkChangeCount.get() - networkChangeCountBefore)
                     .put("selected_network_id_before", networkBefore.selectedNetworkId ?: JSONObject.NULL)
                     .put("selected_network_id_after", networkAfter.selectedNetworkId ?: JSONObject.NULL)
                     .put("selected_transport_mask_before", networkBefore.selectedTransportMask)
@@ -368,18 +368,18 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
                 runCatching { upstream.close() }.onFailure(::rememberCleanupFailure)
                 val restored = runCatching {
                     preferences.edit().apply {
-                        if (oldHost == null) remove(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_HOST_KEY)
-                        else putString(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_HOST_KEY, oldHost)
-                        if (hadPort) putInt(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_PORT_KEY, oldPort)
-                        else remove(DnsVpnServiceTestHooks.D14_TEST_UPSTREAM_PORT_KEY)
+                        if (oldHost == null) remove(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY)
+                        else putString(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY, oldHost)
+                        if (hadPort) putInt(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY, oldPort)
+                        else remove(DnsVpnServiceTestHooks.VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY)
                     }.commit()
                 }.getOrElse {
                     rememberCleanupFailure(it)
                     false
                 }
-                if (!restored) rememberCleanupFailure(IllegalStateException("Could not restore D14 test upstream preferences."))
+                if (!restored) rememberCleanupFailure(IllegalStateException("Could not restore VPN tunnel test upstream preferences."))
             } else {
-                rememberCleanupFailure(AssertionError("Leaving the loopback fake upstream active because its D14 VPN did not stop."))
+                rememberCleanupFailure(AssertionError("Leaving the loopback fake upstream active because the VPN did not stop."))
             }
             runCatching {
                 writeReport(
@@ -606,7 +606,7 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
         val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val deadline = SystemClock.elapsedRealtime() + timeoutMillis
         while (SystemClock.elapsedRealtime() < deadline) {
-            val snapshot = DnsVpnService.testHooks.d14UnderlyingNetworkSnapshot.get()
+            val snapshot = DnsVpnService.testHooks.vpnTunnelUnderlyingNetworkSnapshot.get()
             if (snapshot != null && isSelectedValidatedPhysicalNetwork(connectivityManager, snapshot)) return snapshot
             SystemClock.sleep(250L)
         }
@@ -623,16 +623,16 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
         val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val deadline = SystemClock.elapsedRealtime() + timeoutMillis
         while (SystemClock.elapsedRealtime() < deadline) {
-            val snapshot = DnsVpnService.testHooks.d14UnderlyingNetworkSnapshot.get()
+            val snapshot = DnsVpnService.testHooks.vpnTunnelUnderlyingNetworkSnapshot.get()
             val selectedNetworkChanged = snapshot != null &&
                 (snapshot.selectedNetworkId != baseline.selectedNetworkId ||
                     snapshot.selectedTransportMask != baseline.selectedTransportMask)
-            val serviceTransitioned = DnsVpnService.testHooks.d14NetworkChangeCount.get() > baselineChangeCount
+            val serviceTransitioned = DnsVpnService.testHooks.vpnTunnelNetworkChangeCount.get() > baselineChangeCount
             if (selectedNetworkChanged && serviceTransitioned &&
                 isSelectedValidatedPhysicalNetwork(connectivityManager, snapshot)
             ) {
                 SystemClock.sleep(NETWORK_CHANGE_DEBOUNCE_MS)
-                val stableSnapshot = DnsVpnService.testHooks.d14UnderlyingNetworkSnapshot.get()
+                val stableSnapshot = DnsVpnService.testHooks.vpnTunnelUnderlyingNetworkSnapshot.get()
                 val remainsChanged = stableSnapshot != null &&
                     (stableSnapshot.selectedNetworkId != baseline.selectedNetworkId ||
                         stableSnapshot.selectedTransportMask != baseline.selectedTransportMask)
@@ -706,7 +706,7 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
     ) {
         val nowNanos = SystemClock.elapsedRealtimeNanos()
         val snapshot = DnsVpnService.testHooks.diagnosticsSnapshot()
-        val packetRejectionCounts = DnsVpnService.testHooks.d14PacketRejectionCountsSnapshot()
+        val packetRejectionCounts = DnsVpnService.testHooks.vpnTunnelPacketRejectionCountsSnapshot()
         val diagnosticDeltas = diagnosticDeltasJson(diagnosticsBefore, snapshot, clientTimeouts.get())
         val samplesJson = JSONObject()
         val summariesJson = JSONObject()
@@ -728,11 +728,11 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
         val cpuElapsedMillis = (Process.getElapsedCpuTime() - cpuBeforeMillis).coerceAtLeast(0L)
         val cpuOneCoreUtilizationPercent = cpuElapsedMillis * 100.0 / runDurationMillis.coerceAtLeast(1.0)
         val report = JSONObject()
-            .put("schema", "dns-shield-d14-device-report-v1")
+            .put("schema", "dns-shield-vpn-tunnel-device-report-v1")
             .put("run_id", runId)
             .put("run_kind", if (manualHandoff) "manual_network_handoff" else "automatic_benchmark")
-            .put("benchmark_label", InstrumentationRegistry.getArguments().getString("d14_label", "unlabeled"))
-            .put("source_revision", InstrumentationRegistry.getArguments().getString("d14_source_revision", "not_recorded"))
+            .put("benchmark_label", InstrumentationRegistry.getArguments().getString("vpn_tunnel_label", "unlabeled"))
+            .put("source_revision", InstrumentationRegistry.getArguments().getString("vpn_tunnel_source_revision", "not_recorded"))
             .put("captured_at_utc", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }.format(Date()))
@@ -744,7 +744,7 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
             .put("sdk", Build.VERSION.SDK_INT)
             .put("service_start_to_running_ms", if (vpnReadyNanos > 0L) (vpnReadyNanos - serviceStartNanos) / 1_000_000.0 else JSONObject.NULL)
             .put("application_on_create_to_vpn_running_ms", appCreatedToVpnReadyMs)
-            .put("policy_assembly_ms", DnsVpnService.testHooks.d14PolicyAssemblyNanos.get().takeIf { it >= 0L }?.div(1_000_000.0) ?: JSONObject.NULL)
+            .put("policy_assembly_ms", DnsVpnService.testHooks.vpnTunnelPolicyAssemblyNanos.get().takeIf { it >= 0L }?.div(1_000_000.0) ?: JSONObject.NULL)
             .put("client_latency_samples_ms", samplesJson)
             .put("client_latency_percentiles_ms", summariesJson)
             .put("scenarios", scenarioResults)
@@ -788,14 +788,14 @@ class VpnTunnelEndToEndInstrumentedBenchmarkTest {
             .put("run_duration_ms", runDurationMillis)
             .put("failure", failure?.let { "${it::class.java.simpleName}: ${it.message}" } ?: JSONObject.NULL)
 
-        val reportFile = java.io.File(context.filesDir, "d14-e2e-$runId.json")
+        val reportFile = java.io.File(context.filesDir, "vpn-tunnel-e2e-$runId.json")
         reportFile.writeText(report.toString(2) + "\n", Charsets.UTF_8)
         assertEquals(
             "Rejected diagnostics must equal the parser rejection reason total.",
             diagnosticDeltas.getLong("rejected"),
             packetRejectionCounts.values.sum()
         )
-        println("DNS_SHIELD_D14_REPORT=${reportFile.absolutePath}")
+        println("DNS_SHIELD_VPN_TUNNEL_REPORT=${reportFile.absolutePath}")
     }
 
     private fun diagnosticsJson(snapshot: DnsDiagnosticsSnapshot) = JSONObject()

@@ -1,8 +1,5 @@
 package io.github.xiangwang2000.dnsshield.service
 
-import io.github.xiangwang2000.dnsshield.R
-import io.github.xiangwang2000.dnsshield.BuildConfig
-
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
@@ -30,7 +27,11 @@ import io.github.xiangwang2000.dnsshield.blocking.RulePolicyStatus
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.BypassedApp
 import io.github.xiangwang2000.dnsshield.data.DnsResolverMode
+import io.github.xiangwang2000.dnsshield.BuildConfig
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.data.DnsServer
+import io.github.xiangwang2000.dnsshield.logError
+import io.github.xiangwang2000.dnsshield.logWarning
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -150,7 +151,7 @@ class DnsVpnService : VpnService() {
                 val service = checkNotNull(activeService?.get())
                 val registration = checkNotNull(service.networkCallbackRegistration)
                 service.enqueueLifecycleCommand(
-                    LifecycleCommand.NetworkAddressConflict(registration.token, networkId, d14Ipv4Overlap = true)
+                    LifecycleCommand.NetworkAddressConflict(registration.token, networkId, vpnTunnelIpv4Overlap = true)
                 )
             }
         )
@@ -269,7 +270,7 @@ class DnsVpnService : VpnService() {
         exception: Exception? = null
     ) {
         val message = "Failed to persist explicit VPN $action intent; $consequence"
-        if (exception == null) Log.e(TAG, message) else Log.e(TAG, message, exception)
+        logError(TAG, message, exception)
         addLog(message)
     }
 
@@ -278,7 +279,7 @@ class DnsVpnService : VpnService() {
             lifecycleCommandTracker.commandEnqueued()
             val result = lifecycleCommands.trySend(command)
             if (result.isFailure) {
-                Log.e(TAG, "Failed to queue VPN lifecycle command", result.exceptionOrNull())
+                logError(TAG, "Failed to queue VPN lifecycle command", result.exceptionOrNull())
                 lifecycleCommandTracker.commandCompleted()?.let { startId ->
                     serviceScope.launch(Dispatchers.Main.immediate) { stopSelfIfIdle(startId) }
                 }
@@ -315,7 +316,7 @@ class DnsVpnService : VpnService() {
         data class NetworkAddressConflict(
             val callbackToken: Long,
             val networkId: Long?, // Null requests a fresh check of the physical default.
-            val d14Ipv4Overlap: Boolean = false
+            val vpnTunnelIpv4Overlap: Boolean = false
         ) : LifecycleCommand()
         data class TunnelEnded(
             val generation: Long,
@@ -391,6 +392,7 @@ class DnsVpnService : VpnService() {
     )
 
     private var upstreamDohEndpoints = DohEndpointConfiguration.endpoints(upstreamDnsServer)
+    private var upstreamDohCandidates = DnsTransportPolicy.eligibleEndpoints(upstreamDohEndpoints)
     private var upstreamUdpEndpoints = udpEndpoints(upstreamDnsServer, BuildConfig.DNS_UPSTREAM_PORT)
 
     private fun updateResolverState(
@@ -401,10 +403,12 @@ class DnsVpnService : VpnService() {
             getString(R.string.vpn_system_android_required)
         }
         val endpoints = DohEndpointConfiguration.endpoints(server)
+        val candidates = DnsTransportPolicy.eligibleEndpoints(endpoints)
         val udpEndpoints = udpEndpoints(server, udpPort)
         synchronized(dnsStateLock) {
             upstreamDnsServer = server
             upstreamDohEndpoints = endpoints
+            upstreamDohCandidates = candidates
             upstreamUdpEndpoints = udpEndpoints
             udpPrimaryBackoff = UdpPrimaryBackoff()
             resolverGeneration++
@@ -484,7 +488,7 @@ class DnsVpnService : VpnService() {
     private suspend fun reportDomainPolicyReloadFailure(exception: Exception) {
         val reason = exception.message?.takeIf(String::isNotBlank)
             ?: exception.javaClass.simpleName
-        Log.e(TAG, "Failed to reload domain policy", exception)
+        logError(TAG, "Failed to reload domain policy", exception)
         withContext(Dispatchers.Main.immediate) {
             rulePolicyStatusFlow.value = rulePolicyStatusFlow.value.copy(reloadError = reason)
         }
@@ -543,7 +547,7 @@ class DnsVpnService : VpnService() {
             val manager = getSystemService(NotificationManager::class.java)
             manager?.notify(VPN_NOTIFICATION_ID, createNotification(VpnLifecycleState.RUNNING))
         }.onFailure { exception ->
-            Log.w(TAG, "Unable to refresh protection notification", exception)
+            logWarning(TAG, "Unable to refresh protection notification", exception)
         }
     }
 
@@ -566,7 +570,8 @@ class DnsVpnService : VpnService() {
             resolverGeneration = resolverGeneration,
             underlyingNetworkGeneration = underlyingNetworkGeneration,
             systemDnsNetwork = systemDnsNetwork,
-            policyAssembly = currentDomainPolicyLocked()
+            policyAssembly = currentDomainPolicyLocked(),
+            dohCandidates = upstreamDohCandidates
         )
     }
 
@@ -613,7 +618,7 @@ class DnsVpnService : VpnService() {
                 _underlyingNetworkConnectivityFlow.value = state.connectivity
             }
         }
-        testHooks.recordD14NetworkSnapshot(initialState)
+        testHooks.recordVpnTunnelNetworkSnapshot(initialState)
         scheduleNetworkStatusUpdate(
             token = registration.token,
             state = initialState,
@@ -625,7 +630,7 @@ class DnsVpnService : VpnService() {
             registration.register()
         } catch (exception: Exception) {
             unregisterUnderlyingNetworkCallback()
-            Log.w(TAG, "Unable to register the underlying network callback", exception)
+            logWarning(TAG, "Unable to register the underlying network callback", exception)
             addLog(getString(R.string.vpn_network_monitor_failed))
             return null
         }
@@ -654,7 +659,7 @@ class DnsVpnService : VpnService() {
             transition = update(underlyingNetworkReducer) ?: return
             startupRouteConfirmed = registration.startupConfirmation.confirmsFirstRoute(transition.current)
             _underlyingNetworkConnectivityFlow.value = transition.current.connectivity
-            testHooks.recordD14NetworkSnapshot(transition.current, countChange = true)
+            testHooks.recordVpnTunnelNetworkSnapshot(transition.current, countChange = true)
             networkRecoveryTracker.observe(transition, System.nanoTime())
             val currentGeneration: Long
             dnsStateFenced = synchronized(dnsStateLock) {
@@ -755,7 +760,7 @@ class DnsVpnService : VpnService() {
                         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                         manager.notify(VPN_NOTIFICATION_ID, createNotification(VpnLifecycleState.RUNNING))
                     }.onFailure { exception ->
-                        Log.w(TAG, "Unable to refresh notification after network change", exception)
+                        logWarning(TAG, "Unable to refresh notification after network change", exception)
                     }
                 }
                 if (dnsStateFenced) {
@@ -904,7 +909,7 @@ class DnsVpnService : VpnService() {
                             } catch (exception: CancellationException) {
                                 throw exception
                             } catch (exception: Exception) {
-                                Log.e(TAG, "Failed to apply queued DNS update", exception)
+                                logError(TAG, "Failed to apply queued DNS update", exception)
                             }
                             stopSelfIfIdle(command.startId)
                         }
@@ -932,7 +937,7 @@ class DnsVpnService : VpnService() {
                                     else -> manager.allNetworks.firstOrNull { it.networkHandle == candidateId }
                                 }
                                 if (network != null) {
-                                    networkAddressConflict(manager, network, selectedId, command.d14Ipv4Overlap) {
+                                    networkAddressConflict(manager, network, selectedId, command.vpnTunnelIpv4Overlap) {
                                         manager.physicalDefaultForAddressCheck()?.networkHandle
                                     }?.let { stopForAddressConflict(it) }
                                 }
@@ -1045,7 +1050,7 @@ class DnsVpnService : VpnService() {
 
     private fun failVpnStartBeforeQueue(startId: Int, source: String, exception: Exception?) {
         val message = "VPN $source rejected before foreground promotion; authorization or FGS eligibility is unavailable"
-        if (exception == null) Log.e(TAG, message) else Log.e(TAG, message, exception)
+        logError(TAG, message, exception)
         addLog(message)
         lifecycleRequests.nextRequest()
         updateLifecycleState(VpnLifecycleState.FAILED)
@@ -1178,7 +1183,7 @@ class DnsVpnService : VpnService() {
                 }
                 val testUpstream = testHooks.upstreamOverride(this@DnsVpnService)
                 val candidate = if (testUpstream != null) DnsServer(
-                    name = "D14 loopback DNS",
+                    name = "VPN tunnel loopback DNS",
                     primaryIp = testUpstream.first,
                     secondaryIp = testUpstream.first,
                     allowPlaintextFallback = true
@@ -1206,8 +1211,8 @@ class DnsVpnService : VpnService() {
                     break
                 }
             }
-            if (BuildConfig.D14_DEVICE_TEST) {
-                addLog("D14 validation ignores saved app bypass rules and is limited to the test packages.")
+            if (BuildConfig.VPN_TUNNEL_DEVICE_TEST) {
+                addLog("VPN tunnel validation ignores saved app bypass rules and is limited to the test packages.")
             } else {
                 addLog("Loaded " + bypassedList.size + " apps to exempt/bypass DNS VPN")
             }
@@ -1229,7 +1234,7 @@ class DnsVpnService : VpnService() {
             val appliedBypassedAppPackageNames = if (testHooks.isolatePackages) {
                 builder.addAllowedApplication(packageName)
                 runCatching { builder.addAllowedApplication("$packageName.test") }
-                    .onFailure { Log.w(TAG, "Could not include the instrumentation package in the test VPN") }
+                    .onFailure { logWarning(TAG, "Could not include the instrumentation package in the test VPN") }
                 addLog("Device validation VPN is limited to $packageName")
                 emptySet()
             } else {
@@ -1268,7 +1273,7 @@ class DnsVpnService : VpnService() {
             ) ?: return
 
             establishedFd = descriptor
-            testHooks.recordD14TunnelChange()
+            testHooks.recordVpnTunnelChange()
             // Include rules saved while the VPN interface was being established.
             reloadDomainPolicy(requestGeneration)
             if (!isCurrentStartRequest(requestGeneration)) {
@@ -1282,9 +1287,9 @@ class DnsVpnService : VpnService() {
             val activeJob = SupervisorJob(serviceJob)
             activeJob.invokeOnCompletion {
                 runCatching { inputOwner.stop() }
-                    .onFailure { Log.e(TAG, "Error releasing tunnel input", it) }
+                    .onFailure { logError(TAG, "Error releasing tunnel input", it) }
                 runCatching { descriptor.close() }
-                    .onFailure { Log.e(TAG, "Error closing completed tunnel descriptor", it) }
+                    .onFailure { logError(TAG, "Error closing completed tunnel descriptor", it) }
             }
             val activeTunnelScope = CoroutineScope(activeJob + Dispatchers.IO)
             vpnInterface = descriptor
@@ -1334,13 +1339,13 @@ class DnsVpnService : VpnService() {
             cancelTunnelSession()
         } else {
             runCatching { descriptor.close() }
-                .onFailure { Log.w(TAG, "Could not close the startup tunnel descriptor") }
+                .onFailure { logWarning(TAG, "Could not close the startup tunnel descriptor") }
         }
     }
 
     private fun stopForegroundAfterStartupFailure() {
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            .onFailure { Log.w(TAG, "Could not remove the VPN startup notification") }
+            .onFailure { logWarning(TAG, "Could not remove the VPN startup notification") }
     }
 
     private fun abandonSupersededStartup() {
@@ -1370,7 +1375,7 @@ class DnsVpnService : VpnService() {
                             onFailure = {
                                 // Wake the reader; TunnelEnded owns lifecycle cleanup and the PFD.
                                 runCatching { inputOwner.stop() }
-                                    .onFailure { Log.e(TAG, "Error waking failed tunnel input", it) }
+                                    .onFailure { logError(TAG, "Error waking failed tunnel input", it) }
                             }
                         ).also { active ->
                             tcpRuntime = active
@@ -1390,7 +1395,7 @@ class DnsVpnService : VpnService() {
             },
             onEnded = { failure ->
                 runCatching { inputOwner.stop() }
-                    .onFailure { Log.e(TAG, "Error releasing ended tunnel input", it) }
+                    .onFailure { logError(TAG, "Error releasing ended tunnel input", it) }
                 enqueueLifecycleCommand(
                     LifecycleCommand.TunnelEnded(generation, descriptor, failure)
                 )
@@ -1509,7 +1514,7 @@ class DnsVpnService : VpnService() {
                     throw exception
                 }
             } catch (exception: Exception) {
-                Log.e(TAG, "Failed in DNS query coroutine", exception)
+                logError(TAG, "Failed in DNS query coroutine", exception)
                 if (lease.isLeader) queryAdmission.completeLeader(lease, null)
                 sendServFailResponse(dnsPacket, responseWriter)
                 DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.FAILED)
@@ -1570,7 +1575,7 @@ class DnsVpnService : VpnService() {
         val cachedResponse = try {
             DnsAnswerCache.lookup(queryKey, dnsPacket.query.transactionId)
         } catch (exception: Exception) {
-            Log.e(TAG, "Failed to read DNS cache", exception)
+            logError(TAG, "Failed to read DNS cache", exception)
             sendServFailResponse(dnsPacket, responseWriter)
             DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.FAILED)
             return null
@@ -1598,7 +1603,7 @@ class DnsVpnService : VpnService() {
         val decision = try {
             policyDecision(domain, dnsState.policyAssembly)
         } catch (exception: Exception) {
-            Log.e(TAG, "Failed to evaluate DNS block policy", exception)
+            logError(TAG, "Failed to evaluate DNS block policy", exception)
             sendServFailResponse(dnsPacket, responseWriter)
             DnsLogRuntime.completeDnsRequest(request, DnsClientTerminalOutcome.FAILED)
             return null
@@ -1716,7 +1721,7 @@ class DnsVpnService : VpnService() {
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                Log.e(TAG, "DNS resolution leader failed", exception)
+                logError(TAG, "DNS resolution leader failed", exception)
                 null
             }.also { queryAdmission.completeLeader(lease, it) }
         } else {
@@ -1757,8 +1762,8 @@ class DnsVpnService : VpnService() {
         listOfNotNull(server.primaryIp, server.secondaryIp).map { address ->
             val literal = IpAddressLiteral.parse(address) ?: return emptyList()
             val ip = literal.toInetAddress()
-            // Only D04's loopback fixture listens on 15353. Its Wi-Fi recovery tests use real DNS.
-            val targetPort = if (BuildConfig.BUILD_TYPE == "d04DeviceTest" && !ip.isLoopbackAddress) 53 else port
+            // Only VPN network recovery's loopback fixture listens on 15353. Its Wi-Fi recovery tests use real DNS.
+            val targetPort = if (BuildConfig.BUILD_TYPE == "vpnNetworkRecoveryTest" && !ip.isLoopbackAddress) 53 else port
             DnsUdpUpstreamEndpoint(ip, targetPort)
         }
 
@@ -1901,17 +1906,17 @@ class DnsVpnService : VpnService() {
         val sessionJob = tunnelParentJob
         val inputOwner = tunnelInputOwner
         vpnInterface = null
-        if (descriptor != null) testHooks.recordD14TunnelChange()
+        if (descriptor != null) testHooks.recordVpnTunnelChange()
         tunnelParentJob = null
         tunnelScope = null
         tunnelInputOwner = null
         sessionJob?.cancel()
         // Channel close signals a pending read on API 26; raw PFD close does not.
         runCatching { inputOwner?.stop() }
-            .onFailure { Log.e(TAG, "Error waking tunnel input during shutdown", it) }
+            .onFailure { logError(TAG, "Error waking tunnel input during shutdown", it) }
         if (sessionJob == null) {
             runCatching { descriptor?.close() }
-                .onFailure { Log.e(TAG, "Error closing inactive tunnel descriptor", it) }
+                .onFailure { logError(TAG, "Error closing inactive tunnel descriptor", it) }
         }
         return sessionJob
     }
@@ -1952,13 +1957,13 @@ class DnsVpnService : VpnService() {
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
-            Log.e(TAG, "Exception joining tunnel session during shutdown", exception)
+            logError(TAG, "Exception joining tunnel session during shutdown", exception)
         }
 
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (exception: Exception) {
-            Log.e(TAG, "Error stopping foreground service", exception)
+            logError(TAG, "Error stopping foreground service", exception)
         }
 
         updateLifecycleState(finalState)

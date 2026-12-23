@@ -117,7 +117,7 @@ jobs:
           $verification = @{ Scope = 'Core'; ReuseGradleDaemon = $true }
           # Balance Full builds across the existing runners. Selected keeps its exact list.
           $withCore = @()
-          if ($env:VERIFY_SCOPE -eq 'Full') { $withCore = @('d03', 'd04') }
+          if ($env:VERIFY_SCOPE -eq 'Full') { $withCore = @('ipv6-pass-through', 'vpn-network-recovery') }
           if ($env:VERIFY_PARTITION -eq 'isolated') {
             $verification.Scope = 'Isolated'
             $verification.Variants = @($env:VERIFY_VARIANTS -split ',' | Where-Object { $_ -notin $withCore })
@@ -250,11 +250,11 @@ jobs:
           - suite: vpn
             cache: isolated
             commands: |
-              ./gradlew --daemon --console=plain -PandroidTestBuildType=d15test :app:connectedD15testAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnFailedStartRecoveryInstrumentedTest
-              ./gradlew --daemon --console=plain -PandroidTestBuildType=d14DeviceTest :app:installD14DeviceTest
-              adb shell cmd appops set --user current io.github.xiangwang2000.dnsshield.d14test ACTIVATE_VPN allow
-              adb shell pm grant io.github.xiangwang2000.dnsshield.d14test android.permission.POST_NOTIFICATIONS
-              ./gradlew --daemon --console=plain -PandroidTestBuildType=d14DeviceTest :app:connectedD14DeviceTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnTunnelRegressionInstrumentedTest#committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent
+              ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnLifecycleTest :app:connectedVpnLifecycleTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnFailedStartRecoveryInstrumentedTest
+              ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnTunnelTest :app:installVpnTunnelTest
+              adb shell cmd appops set --user current io.github.xiangwang2000.dnsshield.vpntunneltest ACTIVATE_VPN allow
+              adb shell pm grant io.github.xiangwang2000.dnsshield.vpntunneltest android.permission.POST_NOTIFICATIONS
+              ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnTunnelTest :app:connectedVpnTunnelTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnTunnelRegressionInstrumentedTest#committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent
           - suite: release
             cache: device
             commands: bash tools/verify-release-logcat.sh
@@ -262,7 +262,7 @@ jobs:
     timeout-minutes: 45
     env:
       # Consent-free coverage that must pass on a freshly booted emulator.
-      # The VPN suite grants D14 consent only after D15 tests the unapproved state.
+      # The VPN suite grants VPN tunnel consent only after VPN lifecycle tests the unapproved state.
       DEVICE_TEST_CLASSES: >-
         io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsBackupInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest,io.github.xiangwang2000.dnsshield.data.UserDomainRuleSaveInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionBlocklistAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionPublicSuffixMainAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.service.Ipv6ResolverSettingsInstrumentedTest,io.github.xiangwang2000.dnsshield.service.NativeDnsTcpRuntimeInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.InstalledAppsLoadingInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.VpnStartAuthorizationInstrumentedTest,io.github.xiangwang2000.dnsshield.update.GitHubAppUpdatesInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AndroidUpdateArchiveInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.LocalBlocklistControllerInstrumentedTest,io.github.xiangwang2000.dnsshield.ui.LocalBlocklistManagerInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AppUpdateViewModelInstrumentedTest
     steps:
@@ -370,14 +370,14 @@ jobs:
             !${{ env.GRADLE_USER_HOME }}/caches/**/*.lock
             !${{ env.GRADLE_USER_HOME }}/caches/**/gc.properties
 
-      - name: Verify D14 reload report
+      - name: Verify VPN tunnel reload report
         if: matrix.suite == 'vpn' && steps.scope.outputs.docs_only != 'true'
         run: |
           python - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
 
-          report_dir = Path("app/build/outputs/androidTest-results/connected/d14DeviceTest")
+          report_dir = Path("app/build/outputs/androidTest-results/connected/vpnTunnelTest")
           class_name = "io.github.xiangwang2000.dnsshield.service.VpnTunnelRegressionInstrumentedTest"
           method = "committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent"
           matches = []

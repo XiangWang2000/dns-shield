@@ -31,9 +31,9 @@ val releaseSigningReady = listOf(
 val releaseRequested = gradle.startParameter.taskNames.any {
   it.contains("release", ignoreCase = true)
 }
-val d15InstrumentationRequested = gradle.startParameter.taskNames.any {
-  it.contains("D15testAndroidTest", ignoreCase = true) ||
-    it.contains("connectedD15test", ignoreCase = true)
+val vpnLifecycleInstrumentationRequested = gradle.startParameter.taskNames.any {
+  it.contains("VpnLifecycleTestAndroidTest", ignoreCase = true) ||
+    it.contains("connectedVpnLifecycleTest", ignoreCase = true)
 }
 
 if (releaseRequested && !releaseSigningReady) {
@@ -43,12 +43,12 @@ if (releaseRequested && !releaseSigningReady) {
   )
 }
 
-val d08InstrumentationRequested = gradle.startParameter.taskNames.any {
-  it.contains("D08test", ignoreCase = true)
+val upstreamDnsInstrumentationRequested = gradle.startParameter.taskNames.any {
+  it.contains("UpstreamDnsTest", ignoreCase = true)
 }
 val instrumentationBuildType = when {
-  d08InstrumentationRequested -> "d08test"
-  d15InstrumentationRequested -> "d15test"
+  upstreamDnsInstrumentationRequested -> "upstreamDnsTest"
+  vpnLifecycleInstrumentationRequested -> "vpnLifecycleTest"
   else -> providers.gradleProperty("androidTestBuildType").getOrElse("debug")
 }
 val releaseInstrumentation = instrumentationBuildType == "release"
@@ -79,7 +79,7 @@ android {
     } else {
       "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildConfigField("boolean", "D14_DEVICE_TEST", "false")
+    buildConfigField("boolean", "VPN_TUNNEL_DEVICE_TEST", "false")
     buildConfigField("int", "DNS_UPSTREAM_PORT", "53")
   }
 
@@ -129,33 +129,33 @@ android {
         signingConfig = signingConfigs.getByName("debugConfig")
       }
     }
-    create("d03test") {
+    create("ipv6PassThroughTest") {
       initWith(getByName("debug"))
-      applicationIdSuffix = ".d03test"
+      applicationIdSuffix = ".ipv6passthroughtest"
       matchingFallbacks += listOf("debug")
     }
-    create("d14DeviceTest") {
+    create("vpnTunnelTest") {
       initWith(getByName("debug"))
-      applicationIdSuffix = ".d14test"
-      versionNameSuffix = "-d14test"
-      buildConfigField("boolean", "D14_DEVICE_TEST", "true")
+      applicationIdSuffix = ".vpntunneltest"
+      versionNameSuffix = "-vpn-tunnel-test"
+      buildConfigField("boolean", "VPN_TUNNEL_DEVICE_TEST", "true")
       matchingFallbacks += listOf("debug")
     }
-    create("d15test") {
+    create("vpnLifecycleTest") {
       initWith(getByName("debug"))
-      applicationIdSuffix = ".d15test"
+      applicationIdSuffix = ".vpnlifecycletest"
       matchingFallbacks += listOf("debug")
     }
-    create("d04DeviceTest") {
+    create("vpnNetworkRecoveryTest") {
       initWith(getByName("debug"))
-      applicationIdSuffix = ".d04test"
-      versionNameSuffix = "-d04test"
+      applicationIdSuffix = ".vpnnetworkrecoverytest"
+      versionNameSuffix = "-vpn-network-recovery-test"
       buildConfigField("int", "DNS_UPSTREAM_PORT", "15353")
       matchingFallbacks += listOf("debug")
     }
-    create("d08test") {
+    create("upstreamDnsTest") {
       initWith(getByName("debug"))
-      applicationIdSuffix = ".d08test"
+      applicationIdSuffix = ".upstreamdnstest"
       buildConfigField("int", "DNS_UPSTREAM_PORT", "15353")
       matchingFallbacks += listOf("debug")
     }
@@ -170,11 +170,11 @@ android {
   }
   sourceSets {
     val deviceTestSuites = mapOf(
-      "d03test" to "ipv6-pass-through",
-      "d04DeviceTest" to "vpn-network-recovery",
-      "d08test" to "upstream-dns",
-      "d14DeviceTest" to "vpn-tunnel",
-      "d15test" to "vpn-lifecycle",
+      "ipv6PassThroughTest" to "ipv6-pass-through",
+      "vpnNetworkRecoveryTest" to "vpn-network-recovery",
+      "upstreamDnsTest" to "upstream-dns",
+      "vpnTunnelTest" to "vpn-tunnel",
+      "vpnLifecycleTest" to "vpn-lifecycle",
     )
     val instrumentationSuites = deviceTestSuites.mapKeys { (buildType, _) ->
       "androidTest" + buildType.replaceFirstChar(Char::uppercaseChar)

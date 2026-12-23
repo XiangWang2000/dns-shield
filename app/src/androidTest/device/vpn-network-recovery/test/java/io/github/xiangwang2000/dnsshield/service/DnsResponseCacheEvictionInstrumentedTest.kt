@@ -15,7 +15,7 @@ class DnsResponseCacheEvictionInstrumentedTest {
     @Test
     fun actualServiceCacheWeightsLargeTcpQueriesAndKeepsSmallEntryLimit() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue(context.packageName.endsWith(".d04test"))
+        assertTrue(context.packageName.endsWith(".vpnnetworkrecoverytest"))
         assertEquals(VpnLifecycleState.STOPPED, DnsVpnService.lifecycleStateFlow.value)
         val cache = DnsAnswerCache
         val assembly = DomainPolicyAssembly(DomainMatcher { false }, CompiledBlocklistStatus.NotConfigured)

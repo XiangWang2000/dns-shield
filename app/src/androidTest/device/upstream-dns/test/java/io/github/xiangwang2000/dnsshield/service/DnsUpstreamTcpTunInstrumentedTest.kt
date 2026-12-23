@@ -39,9 +39,9 @@ class DnsUpstreamTcpTunInstrumentedTest {
     @Test
     fun udpTruncationRetriesUpstreamTcpAndCachesFullAnswer() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue(context.packageName.endsWith(".d08test"))
+        assertTrue(context.packageName.endsWith(".upstreamdnstest"))
         assertEquals(15353, BuildConfig.DNS_UPSTREAM_PORT)
-        assertNull("Approve VPN consent for .d08test before this run", VpnService.prepare(context))
+        assertNull("Approve VPN consent for .upstreamdnstest before this run", VpnService.prepare(context))
 
         val dao = AppDatabase.getDatabase(context).dnsDao()
         val previous = dao.getActiveDnsServer()

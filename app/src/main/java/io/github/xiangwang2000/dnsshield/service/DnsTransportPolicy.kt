@@ -40,19 +40,21 @@ internal inline fun finishPlaintextDnsResponse(
 }
 
 internal object DnsTransportPolicy {
+    fun eligibleEndpoints(endpoints: List<DnsDohEndpoint>): List<DnsDohEndpoint> =
+        endpoints.asSequence()
+            .filter { it.canResolveHost }
+            .distinctBy { it.url to it.bootstrapAddresses }
+            .toList()
+
     suspend fun resolve(
         allowPlaintextFallback: Boolean,
         endpoints: List<DnsDohEndpoint>,
         deadline: DnsRequestDeadline,
         nowNanos: () -> Long = System::nanoTime,
         dohQuery: suspend (DnsDohEndpoint, Long) -> ByteArray?,
-        plaintextQuery: suspend () -> DnsResolutionOutcome?
+        plaintextQuery: suspend () -> DnsResolutionOutcome?,
+        candidates: List<DnsDohEndpoint> = eligibleEndpoints(endpoints)
     ): DnsResolutionOutcome {
-        val candidates = endpoints.asSequence()
-            .filter { it.canResolveHost }
-            .distinctBy { it.url to it.bootstrapAddresses }
-            .toList()
-
         for ((index, endpoint) in candidates.withIndex()) {
             val remainingMillis = deadline.remainingMillis(nowNanos())
             if (remainingMillis <= 0L) break

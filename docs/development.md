@@ -44,7 +44,7 @@ verify.ps1 會檢查 PowerShell 腳本語法、Python 工具、production blockl
 | [VpnDomainPolicyLoader.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnDomainPolicyLoader.kt) | 讀取一致的 Room 規則快照，驗證規則並組裝封鎖政策。由 VPN 服務依序發布。 |
 | [DnsUpstreamResolver.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsUpstreamResolver.kt) | 單筆 DNS 查詢的 DoH、UDP／TCP 備援與系統 DNS 分派。使用服務擷取的解析器與網路狀態。 |
 | [DnsLogRuntime.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsLogRuntime.kt) | DNS 日誌、決策事件和診斷快照的保留與發布。資料隨 App 程序存續，可跨 VPN 服務重啟。 |
-| [DnsVpnServiceTestHooks.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnServiceTestHooks.kt) | 隔離建置的測試設定與觀測入口。D07 的即時規則重載由 D14 裝置測試覆蓋。 |
+| [DnsVpnServiceTestHooks.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnServiceTestHooks.kt) | 隔離建置的測試設定與觀測入口。D07 的即時規則重載由 VPN tunnel 裝置測試覆蓋。 |
 | [app/src/main/cpp/](../app/src/main/cpp) 與 NativeDnsTcpRuntime、SocksDnsServer | 用於轉送用戶端 TCP/53 DNS 的 JNI／Hev 與 SOCKS 橋接。 |
 | [app/src/main/assets/](../app/src/main/assets) | 隨 APK 發布並由工具驗證的 production 資產。 |
 | [tools/](../tools)、[app/src/test/](../app/src/test)、[app/src/androidTest/](../app/src/androidTest) | 離線資產工具、CI、JVM 與裝置測試。 |
@@ -53,7 +53,7 @@ DNS Shield 是 DNS 層工具：VPN 只攔截送往本機虛擬 IPv4／IPv6 DNS �
 
 ## 驗證範圍與 CI
 
-[verify.ps1](../verify.ps1) 統一管理檢查項目。只有 Selected 與 Isolated 需要且接受 `-Variants`，可用 d03、d04、d08、d14、d15。從 PowerShell 直接呼叫可傳陣列，透過 `powershell -File` 則使用半形逗號分隔。
+[verify.ps1](../verify.ps1) 統一管理檢查項目。只有 Selected 與 Isolated 需要且接受 `-Variants`，可用 `ipv6-pass-through`、`vpn-network-recovery`、`upstream-dns`、`vpn-tunnel`、`vpn-lifecycle`。從 PowerShell 直接呼叫可傳陣列，透過 `powershell -File` 則使用半形逗號分隔。
 
 | Scope | 執行內容 |
 | --- | --- |
@@ -69,13 +69,13 @@ DNS Shield 是 DNS 層工具：VPN 只攔截送往本機虛擬 IPv4／IPv6 DNS �
 .\gradlew.bat verifyTools
 .\gradlew.bat verifyTools :app:testDebugUnitTest
 powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Core
-powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Selected -Variants d04,d14
-powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Isolated -Variants d15
+powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Selected -Variants vpn-network-recovery,vpn-tunnel
+powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Isolated -Variants vpn-lifecycle
 ~~~
 
 [Android 建置設定](../app/build.gradle.kts) 每次只選擇一個 instrumentation build type。Full 先建置 Debug，再分五次建置各隔離變體。Gradle 的 verifyTools 只呼叫 Tools 範圍，避免在 Gradle 任務內重啟同一專案的 Gradle。完整驗證和正式發版仍使用 verify.ps1。
 
-CI 依[變更分類](../tools/ci.py)分派同一個 verify.ps1，Full 時，Core 組負責 Debug、lint、JVM 測試和 D03、D04，Isolated 組負責 D08、D14、D15。Selected 時，Core 組只跑基本檢查，Isolated 組建置受影響的變體。兩組都保留共用前置檢查，可獨立執行。一般建置已包含分派測試，只有純文件變更才在 Linux Core 單獨跑分派測試。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。更動 `DnsVpnServiceTestHooks.kt` 時，也會建置使用該介面的 D08 與 D14。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 另在 API 24 和 API 34 模擬器上執行指定的裝置測試。CI 會執行文件檢查：
+CI 依[變更分類](../tools/ci.py)分派同一個 verify.ps1，Full 時，Core 組負責 Debug、lint、JVM 測試和 IPv6 pass-through、VPN network recovery，Isolated 組負責 Upstream DNS、VPN tunnel、VPN lifecycle。Selected 時，Core 組只跑基本檢查，Isolated 組建置受影響的變體。兩組都保留共用前置檢查，可獨立執行。一般建置已包含分派測試，只有純文件變更才在 Linux Core 單獨跑分派測試。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。更動 `DnsVpnServiceTestHooks.kt` 時，也會建置使用該介面的 Upstream DNS 與 VPN tunnel。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 另在 API 24 和 API 34 模擬器上執行指定的裝置測試。CI 會執行文件檢查：
 
 ~~~powershell
 python tools/ci.py verify-docs
@@ -85,17 +85,17 @@ python tools/ci.py verify-docs
 
 API 24 的清單定義在 `API24_TEST_CLASSES`，涵蓋目前最低支援版本上的 DAO 與資料庫遷移。API 34 的 `DEVICE_TEST_CLASSES` 涵蓋 DAO／migration、使用者網域規則、本機封鎖清單匯入與管理、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取。CI 會核對 Debug 裝置測試清單所列的類別有唯一的宣告。
 
-API 34 將 Debug、VPN 和 Release 分到三台模擬器並行執行，分別上傳報告。VPN 組共用 Gradle daemon，先執行 D15 的未同意啟動案例，再授權 D14 並測試本機封鎖清單熱更新。任一組失敗都會讓彙總檢查 `Windows verification` 失敗，其他組仍會跑完。
+API 34 將 Debug、VPN 和 Release 分到三台模擬器並行執行，分別上傳報告。VPN 組共用 Gradle daemon，先執行 VPN lifecycle 的未同意啟動案例，再授權 VPN tunnel 並測試本機封鎖清單熱更新。任一組失敗都會讓彙總檢查 `Windows verification` 失敗，其他組仍會跑完。
 
 Debug 和 VPN 分別讀取 Core 與 Isolated 的 Gradle 快取，只有 Release 組會寫入 API 34 的裝置快取。缺少對應快取時，這些工作會嘗試使用相同作業系統、架構與 Gradle wrapper 的其他快取。手動執行時勾選 `cold_cache` 可停用 JDK 和 Gradle 快取還原。
 
-手動執行 D04 的 `VpnLifecycleInstrumentedTest` 請用 [test-vpn-network-recovery.ps1](../tools/test-vpn-network-recovery.ps1)。D14 的隧道測試請用 [test-vpn-tunnel.ps1](../tools/test-vpn-tunnel.ps1)。兩者共用 [VPN 測試套件管理](../tools/vpn-device.ps1)，安裝前會先比對 App 和測試 APK 的識別碼及變體。D04 會重新安裝隔離套件以重設 VPN 授權，D14 使用覆蓋安裝保留既有授權。腳本和測試輔助檔依用途命名，建置變體、測試套件 ID 及歷史量測紀錄保留原編號。
+手動執行 VPN network recovery 的 `VpnLifecycleInstrumentedTest` 請用 [test-vpn-network-recovery.ps1](../tools/test-vpn-network-recovery.ps1)。VPN tunnel 的隧道測試請用 [test-vpn-tunnel.ps1](../tools/test-vpn-tunnel.ps1)。兩者共用 [VPN 測試套件管理](../tools/vpn-device.ps1)，安裝前會先比對 App 和測試 APK 的識別碼及變體。VPN network recovery 會重新安裝隔離套件以重設 VPN 授權，VPN tunnel 使用覆蓋安裝保留既有授權。腳本、測試輔助檔、建置變體與測試套件 ID 皆依用途命名；封存文件保留當時的工作編號。
 
 [Release Logcat 檢查](../tools/verify-release-logcat.sh) 會在 API 34 專用模擬器安裝以臨時金鑰簽署的縮減版 Release APK。CI 只建置一次這份 APK，並用同一份檔案驗證封裝資產、Logcat 隱私和簽章。測試確認本機 DoH 上游接到連線、DNS 查詢回傳 `SERVFAIL`，並檢查 App UID 的 Logcat 是否留下測試網域、解析器主機名、端點路徑或未安裝的排除 App 套件名稱。僅變更文件時，CI 會略過裝置測試。
 
 裝置測試類別以驗證的行為命名，使用 `InstrumentedTest` 結尾，裝置基準測試使用 `InstrumentedBenchmarkTest` 結尾。
 
-共用裝置測試位於 `app/src/androidTest/java/`。隔離測試集中在 `app/src/androidTest/device/`，依用途分為 `ipv6-pass-through`、`vpn-network-recovery`、`upstream-dns`、`vpn-tunnel` 和 `vpn-lifecycle`。各目錄的 `test/` 存放測試程式及資產。有額外 manifest 或輔助程式的變體會放在 `app/`。CI 依這些目錄選擇對應的隔離建置。`vpn-tunnel` 使用 `d14DeviceTest` 建置變體。
+共用裝置測試位於 `app/src/androidTest/java/`。隔離測試集中在 `app/src/androidTest/device/`，依用途分為 `ipv6-pass-through`、`vpn-network-recovery`、`upstream-dns`、`vpn-tunnel` 和 `vpn-lifecycle`。各目錄的 `test/` 存放測試程式及資產。有額外 manifest 或輔助程式的變體會放在 `app/`。CI 依這些目錄選擇對應的隔離建置。`vpn-tunnel` 使用 `vpnTunnelTest` 建置變體。
 
 `VpnTunnelRegressionInstrumentedTest` 涵蓋網域規則及本機清單即時重載、暫停到期後恢復封鎖且維持同一條 VPN 隧道、查詢過載及停止時清空待處理查詢、停止後收到延遲的規則重載命令時正常結束服務、失敗後還原測試設定，以及 VPN 啟動後發生 IPv4 衝突時停止防護。IPv4 案例在隔離測試包模擬位址重疊，使用模擬器實際的預設底層網路資訊判定。其中實際經過 TUN 的案例需要系統 VPN 同意。連接多台裝置時，請在兩個指令都加上 `-Serial` 指定裝置。
 

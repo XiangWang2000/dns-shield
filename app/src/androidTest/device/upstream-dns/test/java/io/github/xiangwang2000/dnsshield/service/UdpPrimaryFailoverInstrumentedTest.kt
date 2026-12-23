@@ -31,7 +31,7 @@ class UdpPrimaryFailoverInstrumentedTest {
     @Test
     fun silentPrimaryAndResponsiveBackup() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue(context.packageName.endsWith(".d08test"))
+        assertTrue(context.packageName.endsWith(".upstreamdnstest"))
         assertNull("Approve the isolated VPN before execution", VpnService.prepare(context))
         val arguments = InstrumentationRegistry.getArguments()
         val expectAdaptive = arguments.getString("expect_adaptive") != "false"
@@ -39,7 +39,7 @@ class UdpPrimaryFailoverInstrumentedTest {
         val dao = AppDatabase.getDatabase(context).dnsDao()
         val previous = dao.getActiveDnsServer()
         val suffix = "udp-${SystemClock.elapsedRealtimeNanos().toString(36)}.example.test"
-        val resolverName = "D08 UDP A/B $suffix"
+        val resolverName = "Upstream DNS UDP A/B $suffix"
         val resolver = DnsServer(
             name = resolverName,
             primaryIp = "127.0.0.2",

@@ -23,7 +23,7 @@
 ### Verification
 
 - [升級驗證（#120）](https://github.com/XiangWang2000/dns-shield/pull/120)：在 Android 7.0 和 15 模擬器上，以相同簽章的正式 APK 從 v1.9.1 原地升級，確認設定保留與 VPN 啟停。DNS 封鎖、放行和本機封鎖清單則另在 Android 15 驗證。
-- [D14 效能量測](docs/benchmarks.md#d14-端到端延遲的固定基準)：開發期間以 Android 15 模擬器搭配本機 UDP 上游，六輪測試的快取未命中延遲 P50 中位數從固定基準的 2.79 ms 降至 1.61 ms。部分尾端延遲和 CPU 指標未同步改善，不能據此推算實網速度或手機耗電。
+- [VPN tunnel 效能量測](docs/benchmarks.md#vpn-tunnel-端到端延遲的固定基準)：開發期間以 Android 15 模擬器搭配本機 UDP 上游，六輪測試的快取未命中延遲 P50 中位數從固定基準的 2.79 ms 降至 1.61 ms。部分尾端延遲和 CPU 指標未同步改善，不能據此推算實網速度或手機耗電。
 
 ## 1.9.1
 
@@ -197,7 +197,7 @@
 - 單次 UDP 主備查詢恢復共用接收緩衝；並行查詢仍各自持有緩衝，保留取消、期限與回應驗證。
 - 切網等待改由狀態通知喚醒，移除 25 ms 輪詢並保留原查詢期限；背景受抑制成功日誌不再建立訊息 closure。
 
-- 純 Markdown 文件變更改用文件與連結檢查；程式變更保留完整 CI，並加入 D08／D15 隔離 App 與測試 APK 編譯。
+- 純 Markdown 文件變更改用文件與連結檢查；程式變更保留完整 CI，並加入 Upstream DNS／VPN lifecycle 隔離 App 與測試 APK 編譯。
 - production blocklist 與 Public Suffix resolver 在同一個 VPN Service lifecycle 內只載入一次；已驗證排序狀態會供後續 policy reload 重用。
 - 網路、解析器與規則變更時失效舊 DNS 狀態，防止舊回應寫入新快取或跨狀態送出；DoH client 可重用，並在設定／底層網路變更時重建。
 - 限制進行中的不同查詢與合併等候數，超額回覆 SERVFAIL；回應快取採估算容量預算。

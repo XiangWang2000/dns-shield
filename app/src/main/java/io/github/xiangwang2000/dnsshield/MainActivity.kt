@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
             try {
                 io.github.xiangwang2000.dnsshield.viewmodel.AppIconCache.clear()
             } catch (e: Exception) {
-                android.util.Log.w("MainActivity", "Failed to clear AppIconCache", e)
+                logWarning("MainActivity", "Failed to clear AppIconCache", e)
             }
         }
     }
@@ -181,7 +181,7 @@ fun DnsShieldDashboard(
                 viewModel.startVpn(context)
             }
         } catch (e: Exception) {
-            android.util.Log.e("MainActivity", "Failed to prepare/launch VPN service", e)
+            logError("MainActivity", "Failed to prepare/launch VPN service", e)
             Toast.makeText(
                 context,
                 localizedResources.getString(R.string.dashboard_vpn_start_failed, e.localizedMessage.orEmpty()),
@@ -771,7 +771,7 @@ private fun NotificationPermissionNotice() {
                         )
                     }
                     runCatching { context.startActivity(intent) }
-                        .onFailure { android.util.Log.w("MainActivity", "Could not open notification settings") }
+                        .onFailure { logWarning("MainActivity", "Could not open notification settings") }
                 },
                 modifier = Modifier.heightIn(min = 48.dp).testTag("open_notification_settings")
             ) {

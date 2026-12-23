@@ -71,7 +71,7 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
         val store = ViewModelStore()
         val owner = object : ViewModelStoreOwner { override val viewModelStore = store }
         var viewModel: DnsVpnViewModel? = null
-        assertTrue(context.packageName.endsWith(".d04test"))
+        assertTrue(context.packageName.endsWith(".vpnnetworkrecoverytest"))
         assertNull(VpnService.prepare(context))
         assertTrue("Wi-Fi must be validated before this test", wifi.awaitInitialMatchingNetwork())
         assertTrue("The underlying-network observer must receive its initial callback", underlays.awaitInitialMatchingNetwork())
@@ -168,7 +168,7 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val automation = instrumentation.uiAutomation
-        assertTrue(context.packageName.endsWith(".d04test"))
+        assertTrue(context.packageName.endsWith(".vpnnetworkrecoverytest"))
         assertNull(VpnService.prepare(context))
         assertTrue("Wi-Fi must be validated before this test", wifi.awaitInitialMatchingNetwork())
         assertTrue("The underlying-network observer must receive its initial callback", underlays.awaitInitialMatchingNetwork())
@@ -225,7 +225,7 @@ class WifiAndAirplaneRecoveryInstrumentedTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val automation = instrumentation.uiAutomation
-        assertTrue(context.packageName.endsWith(".d04test"))
+        assertTrue(context.packageName.endsWith(".vpnnetworkrecoverytest"))
         assertNull(VpnService.prepare(context))
         assertTrue("Wi-Fi must be validated before this test", wifi.awaitInitialMatchingNetwork())
         val originalWifiEnabled = runShell(automation, "settings get global wifi_on").trim() == "1"

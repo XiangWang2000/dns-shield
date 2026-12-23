@@ -702,7 +702,7 @@ class DnsMessageValidatorTest {
 
         assertEquals(12, response.size)
         assertEquals(0xBEEF, readUnsignedShort(response, 0))
-        assertEquals(0x8000 or (requestFlags and 0x7800) or (requestFlags and 0x0100) or 1, responseFlags)
+        assertEquals(0x8000 or (requestFlags and 0x7800) or (requestFlags and 0x0110) or 1, responseFlags)
         assertEquals(0, readUnsignedShort(response, 4))
         assertEquals(0, readUnsignedShort(response, 6))
         assertEquals(0, readUnsignedShort(response, 8))
@@ -721,6 +721,25 @@ class DnsMessageValidatorTest {
                 RejectionReason.RESPONSE_PACKET
             )
         )
+    }
+
+    @Test
+    fun parseErrorResponseCopiesTheCheckingDisabledBit() {
+        fun parseErrorFlags(requestFlags: Int): Int {
+            val request = DnsTestMessages.query(transactionId = 0x1234).also {
+                it[2] = (requestFlags ushr 8).toByte()
+                it[3] = requestFlags.toByte()
+                it[5] = 2
+            }
+            val reason = assertIs<DnsQueryParseResult.Rejected>(DnsMessageValidator.parseQuery(request)).reason
+            val response = assertNotNull(DnsMessageValidator.buildParseErrorResponse(request, reason))
+            return readUnsignedShort(response, 2)
+        }
+
+        assertEquals(0x8001 or 0x0100 or 0x0010, parseErrorFlags(0x0100 or 0x0010))
+        assertEquals(0x8001 or 0x0100, parseErrorFlags(0x0100))
+        // AD and other header flags must not be echoed back in a parse error.
+        assertEquals(0x8001 or 0x0100 or 0x0010, parseErrorFlags(0x0120 or 0x0010 or 0x0001))
     }
 
     @Test

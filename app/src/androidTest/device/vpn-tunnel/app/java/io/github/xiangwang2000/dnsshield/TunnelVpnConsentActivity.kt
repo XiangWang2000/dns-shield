@@ -4,7 +4,7 @@ import android.app.Activity
 import android.net.VpnService
 import android.os.Bundle
 
-/** Starts the system VPN consent flow and returns its result to the D14 test process. */
+/** Starts the system VPN consent flow and returns its result to the VPN tunnel test process. */
 class TunnelVpnConsentActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

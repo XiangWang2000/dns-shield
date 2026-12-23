@@ -27,7 +27,7 @@ class Ipv6VpnPassThroughInstrumentedTest {
 
     private fun runOffOnOff(includeIpv6: Boolean) = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue(context.packageName.endsWith(".d03test"))
+        assertTrue(context.packageName.endsWith(".ipv6passthroughtest"))
         assertNull("Approve isolated test VPN before execution", VpnService.prepare(context))
         fun command(action: String) = ContextCompat.startForegroundService(context,
             Intent(context, DnsVpnService::class.java).setAction(action))
@@ -52,7 +52,7 @@ class Ipv6VpnPassThroughInstrumentedTest {
             }
             probe("vpn-on", includeIpv6)
             query(DnsVpnAddresses.IPV4_DNS, 28)
-            println("D03 virtual IPv4 DNS AAAA response: PASS")
+            println("IPv6 pass-through virtual IPv4 DNS AAAA response: PASS")
         } finally {
             try { stopped() } finally { DnsVpnService.setUiForeground(false) }
         }
@@ -70,7 +70,7 @@ class Ipv6VpnPassThroughInstrumentedTest {
             }
             query(address, 28)
         }
-        println("D03 $phase ${if (includeIpv6) "IPv4/IPv6" else "IPv4-only"} TCP connect and UDP DNS AAAA: PASS")
+        println("IPv6 pass-through $phase ${if (includeIpv6) "IPv4/IPv6" else "IPv4-only"} TCP connect and UDP DNS AAAA: PASS")
     }
 
     private fun query(address: String, type: Int) = retry {
