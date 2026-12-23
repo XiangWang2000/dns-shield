@@ -833,6 +833,23 @@ internal object DnsDohResponseValidator {
         contentLength: Long,
         stream: InputStream,
         query: ParsedDnsQuery
+    ): ByteArray? = readBoundedBody(contentType, contentLength, stream)
+        ?.takeIf { DnsMessageValidator.isValidResponse(it, query) }
+
+    fun readValidatedResponse(
+        contentType: String?,
+        contentLength: Long,
+        stream: InputStream,
+        query: ParsedDnsQuery
+    ): ValidatedDnsResponse? {
+        val body = readBoundedBody(contentType, contentLength, stream) ?: return null
+        return DnsMessageValidator.validateResponseForCache(body, query)
+    }
+
+    private fun readBoundedBody(
+        contentType: String?,
+        contentLength: Long,
+        stream: InputStream
     ): ByteArray? {
         if (contentType?.substringBefore(';')?.trim()?.equals(DNS_MEDIA_TYPE, ignoreCase = true) != true) {
             return null
@@ -860,7 +877,7 @@ internal object DnsDohResponseValidator {
             output.write(buffer, 0, bytesRead)
         }
 
-        return output.toByteArray().takeIf { DnsMessageValidator.isValidResponse(it, query) }
+        return output.toByteArray()
     }
 }
 

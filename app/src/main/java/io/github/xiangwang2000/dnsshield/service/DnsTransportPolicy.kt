@@ -13,7 +13,8 @@ internal enum class DnsTransport {
 internal data class DnsResolutionOutcome(
     val response: ByteArray?,
     val transport: DnsTransport,
-    val endpointUrl: String? = null
+    val endpointUrl: String? = null,
+    val validatedResponse: ValidatedDnsResponse? = null
 )
 
 /** A valid-shaped SIG(0) reply covers the exact query sent on the wire. */
@@ -51,7 +52,7 @@ internal object DnsTransportPolicy {
         endpoints: List<DnsDohEndpoint>,
         deadline: DnsRequestDeadline,
         nowNanos: () -> Long = System::nanoTime,
-        dohQuery: suspend (DnsDohEndpoint, Long) -> ByteArray?,
+        dohQuery: suspend (DnsDohEndpoint, Long) -> ValidatedDnsResponse?,
         plaintextQuery: suspend () -> DnsResolutionOutcome?,
         candidates: List<DnsDohEndpoint> = eligibleEndpoints(endpoints)
     ): DnsResolutionOutcome {
@@ -62,15 +63,20 @@ internal object DnsTransportPolicy {
             val attemptTimeoutMillis = remainingMillis / stagesRemaining
             if (attemptTimeoutMillis <= 0L) continue
 
-            val response = try {
+            val validated = try {
                 dohQuery(endpoint, attemptTimeoutMillis)
             } catch (exception: CancellationException) {
                 throw exception
             } catch (_: Exception) {
                 null
             }
-            if (response != null) {
-                return DnsResolutionOutcome(response, DnsTransport.ENCRYPTED_HTTPS, endpoint.url)
+            if (validated != null) {
+                return DnsResolutionOutcome(
+                    response = validated.wire,
+                    transport = DnsTransport.ENCRYPTED_HTTPS,
+                    endpointUrl = endpoint.url,
+                    validatedResponse = validated
+                )
             }
         }
 

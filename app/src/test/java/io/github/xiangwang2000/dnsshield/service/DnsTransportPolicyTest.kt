@@ -57,7 +57,11 @@ class DnsTransportPolicyTest {
             deadline = newDeadline(),
             dohQuery = { endpoint, _ ->
                 attempted += endpoint.url
-                if (endpoint.hostname == "secondary.example") expected else null
+                if (endpoint.hostname == "secondary.example") {
+                    ValidatedDnsResponse(expected, questionType = 1, responseCode = 0, cacheRecords = null)
+                } else {
+                    null
+                }
             },
             plaintextQuery = {
                 udpAttempts++
@@ -91,7 +95,7 @@ class DnsTransportPolicyTest {
             deadline = newDeadline(),
             dohQuery = { _, _ ->
                 encryptedAttempts++
-                byteArrayOf(1)
+                ValidatedDnsResponse(byteArrayOf(1), questionType = 1, responseCode = 0, cacheRecords = null)
             },
             plaintextQuery = {
                 udpAttempts++
@@ -192,7 +196,7 @@ class DnsTransportPolicyTest {
                         awaitCancellation()
                     }
                     backupAttempts++
-                    byteArrayOf(1)
+                    ValidatedDnsResponse(byteArrayOf(1), questionType = 1, responseCode = 0, cacheRecords = null)
                 },
                 plaintextQuery = {
                     fallbackAttempts++

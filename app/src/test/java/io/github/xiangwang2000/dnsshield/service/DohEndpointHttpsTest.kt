@@ -62,7 +62,7 @@ class DohEndpointHttpsTest {
                         endpoints = listOf(primaryEndpoint, secondaryEndpoint),
                         deadline = deadline,
                         dohQuery = { endpoint, attemptTimeoutMillis ->
-                            base.forDohEndpoint(endpoint).lookupDoh(
+                            base.forDohEndpoint(endpoint).lookupValidatedDoh(
                                 endpointUrl = endpoint.url,
                                 query = query,
                                 deadline = deadline,

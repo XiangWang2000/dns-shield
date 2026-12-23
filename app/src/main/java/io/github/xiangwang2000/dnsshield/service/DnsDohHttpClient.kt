@@ -27,7 +27,23 @@ internal suspend fun OkHttpClient.lookupDoh(
     attemptTimeoutMillis: Long? = null,
     onCallQueued: () -> Unit = {},
     logFailure: (String) -> Unit
-): ByteArray? {
+): ByteArray? = lookupValidatedDoh(
+    endpointUrl = endpointUrl,
+    query = query,
+    deadline = deadline,
+    attemptTimeoutMillis = attemptTimeoutMillis,
+    onCallQueued = onCallQueued,
+    logFailure = logFailure
+)?.wire
+
+internal suspend fun OkHttpClient.lookupValidatedDoh(
+    endpointUrl: String,
+    query: ParsedDnsQuery,
+    deadline: DnsRequestDeadline,
+    attemptTimeoutMillis: Long? = null,
+    onCallQueued: () -> Unit = {},
+    logFailure: (String) -> Unit
+): ValidatedDnsResponse? {
     val remainingMillis = deadline.remainingMillis()
     if (remainingMillis <= 0L) return null
     val callTimeoutMillis = attemptTimeoutMillis?.let { minOf(remainingMillis, it) } ?: remainingMillis
@@ -59,13 +75,13 @@ internal suspend fun OkHttpClient.lookupDoh(
                     if (continuation.isActive) {
                         if (response.isSuccessful && response.request.url.isHttps) {
                             val body = response.body
-                            val bytes = DnsDohResponseValidator.readValidatedBody(
+                            val validated = DnsDohResponseValidator.readValidatedResponse(
                                 contentType = response.header("Content-Type"),
                                 contentLength = body.contentLength(),
                                 stream = body.byteStream(),
                                 query = query
                             )
-                            continuation.resume(bytes)
+                            continuation.resume(validated)
                         } else {
                             logFailure("DoH HTTP ${response.code}")
                             continuation.resume(null)

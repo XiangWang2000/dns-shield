@@ -87,7 +87,7 @@ internal class DnsUpstreamResolver(
                     !dohFailureBackoff.tryAcquire(endpoint, backoffGeneration)) {
                     null
                 } else {
-                    val response = try {
+                    val validated = try {
                         performDohLookup(endpoint, endpoints, query, deadline, attemptTimeoutMillis, request)
                     } catch (exception: CancellationException) {
                         dohFailureBackoff.cancelAttempt(endpoint, backoffGeneration)
@@ -98,12 +98,12 @@ internal class DnsUpstreamResolver(
                         )
                         null
                     }
-                    if (response == null) {
+                    if (validated == null) {
                         dohFailureBackoff.recordFailure(endpoint, backoffGeneration)
                     } else {
                         dohFailureBackoff.recordSuccess(endpoint, backoffGeneration)
                     }
-                    response
+                    validated
                 }
             },
             plaintextQuery = plaintext@{
@@ -291,10 +291,10 @@ internal class DnsUpstreamResolver(
         deadline: DnsRequestDeadline,
         attemptTimeoutMillis: Long,
         metricsRequest: DnsDiagnosticMetrics.Request
-    ): ByteArray? {
+    ): ValidatedDnsResponse? {
         if (deadline.remainingMillis() <= 0L) return null
         return getDohClient(resolverEndpoints, endpoint)
-            .lookupDoh(
+            .lookupValidatedDoh(
                 endpointUrl = endpoint.url,
                 query = query,
                 deadline = deadline,
