@@ -70,7 +70,7 @@ internal class VpnDnsSession(
     fun invalidateSession() {
         synchronized(dnsStateLock) { tunnelGeneration++ }
         upstreamResolver.clearIdleSockets()
-        dohClients.reset()
+        dohClients.reset(VpnRuntimeState::closeDohPoolAsync)
     }
 
     fun detach() = synchronized(dnsStateLock) { VpnRuntimeState.detach(service) }

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.4
+
+### Fixed
+
+- 修正停止 VPN 服務時，關閉閒置的 DoH 連線可能導致應用程式崩潰的問題。
+- 修正本機關閉 UDP 連線時，部分查詢可能被誤判為上游 DNS 伺服器逾時的問題。
+
+### Changed
+
+- 改善大型 DNS 回應的快取處理。重複查詢時，符合條件的回應可直接依 UDP 大小限制截短，減少重複解析。
+- 合併同一網域的重複紀錄時，減少背景處理與記憶體配置。
+
 ## 1.9.3
 
 ### Fixed
@@ -231,10 +243,10 @@
 
 ### Validation and known limits
 
-- 完整驗證與 Android 10 實機、API 26／35 模擬器的代表性回歸已通過，詳見 [共同驗收](docs/archive/r09-common-validation.md)、[傳輸上限](docs/archive/r08-transport-size-validation.md) 及 [API 26 STOP](docs/archive/api26-tun-stop-validation.md)。
-- Android 15 實機完成三輪 Wi-Fi／LTE 雙向切換、舊回應防護、strict 切換前後防護與行動網路雙棧驗證，詳見 [R10 驗收](docs/archive/r10-cellular-handoff-validation.md)。
+- 完整驗證與 Android 10 實機、API 26／35 模擬器的代表性回歸已通過，詳見 [共同驗收](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r09-common-validation.md)、[傳輸上限](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r08-transport-size-validation.md) 及 [API 26 STOP](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/api26-tun-stop-validation.md)。
+- Android 15 實機完成三輪 Wi-Fi／LTE 雙向切換、舊回應防護、strict 切換前後防護與行動網路雙棧驗證，詳見 [R10 驗收](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r10-cellular-handoff-validation.md)。
 - IPv6-only／NAT64、真正 captive portal、完整 API／廠牌矩陣及真正低記憶體回收、長時間耗電仍未完成，追蹤於 [#73](https://github.com/XiangWang2000/dns-shield/issues/73)。已測 ASUS Android 10 的背景恢復需電池豁免，DNS-only lockdown 不宣稱支援。
-- 正式簽章 APK、API35 模擬器與 Android 10／15 實機原地升級及代表性功能驗收已完成。Android 15 三輪 Wi-Fi／行動數據雙向切換與 UI 啟停通過，範圍及限制詳見 [候選優化與實機驗收](docs/archive/release-1.3.0-optimization-validation.md)；首次審查及容量 SERVFAIL 原始證據見 [發版前審查](docs/archive/release-1.3.0-preflight.md)。
+- 正式簽章 APK、API35 模擬器與 Android 10／15 實機原地升級及代表性功能驗收已完成。Android 15 三輪 Wi-Fi／行動數據雙向切換與 UI 啟停通過，範圍及限制詳見 [候選優化與實機驗收](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/release-1.3.0-optimization-validation.md)；首次審查及容量 SERVFAIL 原始證據見 [發版前審查](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/release-1.3.0-preflight.md)。
 
 ## 1.2.2 - 2026-08-21
 

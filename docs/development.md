@@ -107,7 +107,7 @@ API 34 將 Debug、VPN 和 Release 分到三台模擬器並行執行，分別上
 
 Debug 和 VPN 分別讀取 Core 與 Isolated 的 Gradle 快取，只有 Release 組會寫入 API 34 的裝置快取。缺少對應快取時，這些工作會嘗試使用相同作業系統、架構與 Gradle wrapper 的其他快取。手動執行時勾選 `cold_cache` 可停用 JDK 和 Gradle 快取還原。
 
-手動執行 VPN network recovery 的 `VpnLifecycleInstrumentedTest` 請用 [test-vpn-network-recovery.ps1](../tools/test-vpn-network-recovery.ps1)。VPN tunnel 的隧道測試請用 [test-vpn-tunnel.ps1](../tools/test-vpn-tunnel.ps1)。兩者共用 [VPN 測試套件管理](../tools/vpn-device.ps1)，安裝前會先比對 App 和測試 APK 的識別碼及變體。VPN network recovery 會重新安裝隔離套件以重設 VPN 授權，VPN tunnel 使用覆蓋安裝保留既有授權。腳本、測試輔助檔、建置變體與測試套件 ID 皆依用途命名；封存文件保留當時的工作編號。
+手動執行 VPN network recovery 的 `VpnLifecycleInstrumentedTest` 請用 [test-vpn-network-recovery.ps1](../tools/test-vpn-network-recovery.ps1)。VPN tunnel 的隧道測試請用 [test-vpn-tunnel.ps1](../tools/test-vpn-tunnel.ps1)。兩者共用 [VPN 測試套件管理](../tools/vpn-device.ps1)，安裝前會先比對 App 和測試 APK 的識別碼及變體。VPN network recovery 會重新安裝隔離套件以重設 VPN 授權，VPN tunnel 使用覆蓋安裝保留既有授權。腳本、測試輔助檔、建置變體與測試套件 ID 皆依用途命名；[歷史報告](README.md#歷史驗證)保留當時的工作編號。
 
 [Release Logcat 檢查](../tools/verify-release-logcat.sh) 會在 API 34 專用模擬器安裝以臨時金鑰簽署的縮減版 Release APK。CI 只建置一次這份 APK，並用同一份檔案驗證封裝資產、Logcat 隱私和簽章。測試確認本機 DoH 上游接到連線、DNS 查詢回傳 `SERVFAIL`，並檢查 App UID 的 Logcat 是否留下測試網域、解析器主機名、端點路徑或未安裝的排除 App 套件名稱。僅變更文件時，CI 會略過裝置測試。
 
@@ -159,7 +159,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/install-active-blockli
 
 Installer 會在安裝前驗證候選資產；不要手動覆寫 app/src/main/assets/active.bin。App 執行時不下載 blocklist；更新只隨已驗證的 APK 發布。格式與 runtime fallback 見 [blocklist-format.md](blocklist-format.md)。
 
-Public Suffix source、格式、production gate、APK staging gate 和目前 runtime 接線見 [public-suffix.md](public-suffix.md)。歷史驗收只作該次測試證據：[共同驗收](archive/r09-common-validation.md)、[行動網路切換](archive/r10-cellular-handoff-validation.md)、[R17–R19 背景工作](archive/r17-r19-background-work-validation.md)。這些報告不是當前驗收狀態。
+Public Suffix source、格式、production gate、APK staging gate 和目前 runtime 接線見 [public-suffix.md](public-suffix.md)。歷史驗收只作該次測試證據：[共同驗收](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r09-common-validation.md)、[行動網路切換](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r10-cellular-handoff-validation.md)、[R17–R19 背景工作](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r17-r19-background-work-validation.md)。這些報告不是當前驗收狀態。
 
 ## 正式簽章與發版
 

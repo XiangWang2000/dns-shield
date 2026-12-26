@@ -175,6 +175,7 @@ internal class VpnNetworkMonitor(
                 val currentState = underlyingNetworkReducer.snapshot()
                 if (!dnsStateFenced && currentState != state) return@launch
                 if (dnsStateFenced) {
+                    // serviceScope runs on IO. Retire the old pool before releasing the route fence.
                     dns.dohClients.reset()
                 }
 

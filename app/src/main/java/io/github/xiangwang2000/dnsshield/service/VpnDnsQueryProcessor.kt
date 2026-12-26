@@ -231,7 +231,7 @@ internal class VpnDnsQueryProcessor(
     ): DomainPolicyDecision? {
         val domain = dnsPacket.query.question.domainName ?: "Unknown"
         val cachedResponse = try {
-            answerCache.lookup(queryKey, dnsPacket.query.transactionId)
+            answerCache.lookup(queryKey, dnsPacket)
         } catch (exception: Exception) {
             logError(DnsVpnService.TAG, "Failed to read DNS cache", exception)
             sendServFailResponse(dnsPacket, responseWriter)

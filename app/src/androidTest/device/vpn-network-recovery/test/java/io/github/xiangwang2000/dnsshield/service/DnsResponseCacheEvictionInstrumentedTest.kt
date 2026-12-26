@@ -68,6 +68,16 @@ class DnsResponseCacheEvictionInstrumentedTest {
         assertNotNull(cache.get(key(63)))
         assertTrue(cache.size() <= cache.maxSize())
 
+        // UDP delivery must not replace the full cached TCP response, even for the same key.
+        val ipv4 = ParsedIpv4UdpDnsQuery(ByteArray(4), ByteArray(4), 53, query, parsed)
+        val ipv6 = ParsedIpv6UdpDnsQuery(ByteArray(16), ByteArray(16), 53, query, parsed)
+        for (client in listOf(ipv4, ipv6)) {
+            val truncated = checkNotNull(cache.lookup(key(63), client))
+            assertEquals(parsed.questionEndOffset, truncated.size)
+            assertTrue(DnsMessageValidator.isTruncatedResponse(truncated, parsed))
+        }
+        assertEquals(65_535, cache.lookup(key(63), ParsedTcpDnsQuery(query, parsed))?.size)
+
         cache.evictAll()
         val largeQuery = queryWithPadding(32 * 1024)
         val parsedLargeQuery = (DnsMessageValidator.parseQuery(

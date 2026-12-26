@@ -54,10 +54,14 @@ internal class DnsAnswerCache : LruCache<DnsQueryKey, DnsResponseCacheEntry>(DNS
     override fun sizeOf(key: DnsQueryKey, value: DnsResponseCacheEntry): Int =
         value.estimatedCacheWeightBytes(key.byteCount)
 
-    fun lookup(key: DnsQueryKey, transactionId: Int): ByteArray? {
+    fun lookup(key: DnsQueryKey, packet: DnsClientQuery): ByteArray? {
         if (key.byteCount < 2) return null
         val record = get(key) ?: return null
-        val response = record.responseAtCurrentTime(transactionId)
+        val response = when (packet) {
+            is ParsedIpv4UdpDnsQuery -> record.responseForUdp(packet.query, DnsResponsePacketBuilder.IPV4_HEADER_BYTES)
+            is ParsedIpv6UdpDnsQuery -> record.responseForUdp(packet.query, DnsIpv6ResponsePacketBuilder.IPV6_HEADER_BYTES)
+            else -> record.responseAtCurrentTime(packet.query.transactionId)
+        }
         if (response == null) {
             // LruCache already synchronizes map access; only guard against deleting a fresh entry.
             synchronized(this) {

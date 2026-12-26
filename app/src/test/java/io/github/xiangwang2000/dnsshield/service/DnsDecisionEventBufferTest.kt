@@ -219,6 +219,29 @@ class DnsDecisionEventBufferTest {
     }
 
     @Test
+    fun backgroundRepeatsOnlyReplaceChangedEventsWhenPublished() {
+        val f = Fixture()
+        try {
+            f.buffer.record("other.example", DnsDecisionReason.USER_RULE)
+            f.buffer.record("busy.example", DnsDecisionReason.PROTECTION_LIST)
+            f.buffer.setForeground(true)
+            val original = f.snapshots.single()
+            f.buffer.setForeground(false)
+            repeat(1000) { f.buffer.record("busy.example", DnsDecisionReason.PROTECTION_LIST) }
+            f.buffer.record("BUSY.EXAMPLE.", DnsDecisionReason.USER_RULE, DnsDecision.ALLOW)
+            assertEquals(0, f.scheduled)
+            f.buffer.setForeground(true)
+            val current = f.snapshots.last()
+            assertEquals(1L, original.first().recordCount)
+            assertEquals(DnsDecision.BLOCK, original.first().decision)
+            assertEquals(1002L, current.first().recordCount)
+            assertEquals(DnsDecision.ALLOW, current.first().decision)
+            assertEquals(original.first().id, current.first().id)
+            assertTrue(original.last() === current.last())
+        } finally { f.close() }
+    }
+
+    @Test
     fun concurrentRecordClearAndVisibilityChangesStayBoundedAndOrdered() {
         val f = Fixture()
         val pool = Executors.newFixedThreadPool(6)

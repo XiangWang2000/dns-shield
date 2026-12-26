@@ -42,4 +42,4 @@ Upstream DNS 的本機上游測試在 API 24／25 會先確認預設網路是 VP
 
 這些案例不代表已完成所有 Android／廠牌、行動數據交接、真實 captive portal、IPv6-only／NAT64 或長時間耗電驗證。畫面注入狀態的測試，也不等同於實際特殊網路測試。
 
-歷次環境、量測、失敗原因與當時待驗項目保存在[網路恢復歷史紀錄](archive/network-change-recovery.md)；整體驗收證據由[文件索引](README.md)連入。
+歷次環境、量測、失敗原因與當時待驗項目保存在[網路恢復歷史紀錄](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/network-change-recovery.md)；整體驗收證據由[文件索引](README.md)連入。

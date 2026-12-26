@@ -5,7 +5,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +18,9 @@ internal data class DnsUdpUpstreamEndpoint(
 
 internal object DnsUdpUpstreamClient {
     private const val DEFAULT_ATTEMPT_TIMEOUT_MILLIS = 3_000L
+    // Some Android poll calls outlive socket.close(). Bound the wait for a cancelled
+    // receive without shortening the logical attempt or resending its datagram.
+    private const val MAX_RECEIVE_WAIT_MILLIS = 1_000
     private const val DNS_MESSAGE_BUFFER_BYTES = DnsMessageValidator.MAX_UDP_RESPONSE_BYTES + 1
 
     suspend fun query(
@@ -46,7 +49,8 @@ internal object DnsUdpUpstreamClient {
 
         return suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { socket.close() }
-            ioDispatcher.dispatch(continuation.context, Runnable {
+            val exchange = Runnable {
+                if (!continuation.isActive) return@Runnable
                 val result = runCatching {
                     queryUntilDeadline(
                         socket,
@@ -63,7 +67,14 @@ internal object DnsUdpUpstreamClient {
                     )
                 }
                 if (continuation.isActive) continuation.resumeWith(result)
-            })
+            }
+            // The tunnel dispatches onto IO before calling us. Like withContext(IO), this
+            // assumes callers never enter an IO context undispatched from a non-IO thread.
+            if (ioDispatcher === Dispatchers.IO && continuation.context[ContinuationInterceptor] === ioDispatcher) {
+                exchange.run()
+            } else {
+                ioDispatcher.dispatch(continuation.context, exchange)
+            }
         }
     }
 
@@ -279,20 +290,17 @@ internal object DnsUdpUpstreamClient {
         }
         while (true) {
             val remainingNanos = deadlineNanos - System.nanoTime()
-            if (remainingNanos <= 0L) {
-                onTimeout()
-                return null
-            }
+            if (remainingNanos <= 0L) break
             val remainingMillis = ((remainingNanos + 999_999L) / 1_000_000L)
                 .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
-            socket.soTimeout = remainingMillis
+            socket.soTimeout = minOf(remainingMillis, MAX_RECEIVE_WAIT_MILLIS)
 
             val responsePacket = DatagramPacket(buffer, buffer.size)
             try {
                 socket.receive(responsePacket)
             } catch (_: SocketTimeoutException) {
-                onTimeout()
-                return null
+                if (remainingMillis > MAX_RECEIVE_WAIT_MILLIS && !socket.isClosed) continue
+                break
             }
 
             val response = responsePacket.data.copyOfRange(
@@ -321,6 +329,9 @@ internal object DnsUdpUpstreamClient {
                 return accepted
             }
         }
+        // Teardown can race either a receive timeout or the deadline check after a rejected reply.
+        if (!socket.isClosed) onTimeout()
+        return null
     }
 
     private fun isSuccessfulDnsResponseCode(responseCode: Int): Boolean = responseCode == 0 || responseCode == 3

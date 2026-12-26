@@ -16,40 +16,22 @@
 
 ## 歷史驗證
 
-[archive/](archive/) 保存當時的環境、數據、失敗原因與未完成項目。它不是目前版本已通過驗收的宣告；現行指令以開發與 benchmark 指南為準，封存檔名與內文保留當時的工作編號。未納入某次實測的特殊網路、平台矩陣或長時間耗電，不能從短測試或建置結果推定完成。
+[歷史報告原文](https://github.com/XiangWang2000/dns-shield/tree/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive)固定連到 v1.9.3 保存的版本。每份報告只涵蓋當時的程式、裝置與測試條件。現行指令請查上方的開發指南及效能量測文件。
 
-<details>
-<summary>查看全部歷史紀錄</summary>
+| 主題 | 歷史報告 |
+| --- | --- |
+| VPN 生命週期 | [隧道停止](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/api26-tun-stop-validation.md) · [故障復原](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d04-fault-validation.md) · [通道回歸](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d14-device-validation.md) · [Always-on 與程序重建](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d15-device-acceptance.md) |
+| 網路與相容性 | [雙棧](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d03-dualstack-validation.md) · [網路復原](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/network-change-recovery.md) · [行動網路切換](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r10-cellular-handoff-validation.md) · [入口登入與重開機](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/issue-73-controlled-validation.md) |
+| DNS 傳輸 | [上游測試隔離](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d08-device-acceptance.md) · [TCP 與大型回覆](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d10-device-acceptance.md) · [TCP 取消](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r01-tcp-session-validation.md) · [DoH](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r03-r06-doh-validation.md) · [傳輸上限](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r08-transport-size-validation.md) |
+| 規則與解析器 | [使用者規則](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r02-user-rule-validation.md) · [指令順序](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r04-resolver-command-validation.md) · [解析器修正](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r11-r14-resolver-validation.md) · [政策同步](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r15-r16-policy-convergence-validation.md) |
+| 效能 | [Android 基準](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/android-benchmarks.md) · [DNS 回應解析](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/issue98-r20-response-parse-evaluation.md) · [負載測試](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d05-admission-android-load.md) · [背景工作](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r17-r19-background-work-validation.md) · [CI 快取](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/ci-cache-validation.md) |
+| 測試與診斷 | [診斷](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d06-device-acceptance.md) · [執行環境](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d11-runtime-validation.md) · [共同驗收](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r09-common-validation.md) · [已退役的 D07](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d07-device-acceptance.md) · [已退役的 D12](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d12-device-acceptance.md) |
+| 舊版發行 | [1.2 驗證](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/release-1.2-validation.md) · [1.3.0 最佳化](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/release-1.3.0-optimization-validation.md) · [1.3.0 發版前審查](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/release-1.3.0-preflight.md) |
 
-- [Android benchmark 歷史紀錄](archive/android-benchmarks.md)
-- [API26 TUN STOP validation](archive/api26-tun-stop-validation.md)
-- [CI 快取與 JVM 重用驗證（2026-10-14）](archive/ci-cache-validation.md)
-- [IPv6 dual-stack acceptance](archive/d03-dualstack-validation.md)
-- [VPN network recovery lifecycle fault validation](archive/d04-fault-validation.md)
-- [D05 admission load check](archive/d05-admission-android-load.md)
-- [D06 diagnostics acceptance](archive/d06-device-acceptance.md)
-- [D07 isolated device acceptance（已退役）](archive/d07-device-acceptance.md)
-- [Upstream DNS isolated migration acceptance](archive/d08-device-acceptance.md)
-- [D10 upstream TCP and large-answer acceptance](archive/d10-device-acceptance.md)
-- [D11 runtime implementation and validation — 2026-09-27](archive/d11-runtime-validation.md)
-- [D12 isolated device acceptance（已退役）](archive/d12-device-acceptance.md)
-- [VPN tunnel device validation](archive/d14-device-validation.md)
-- [VPN lifecycle Always-on／系統恢復驗證紀錄](archive/d15-device-acceptance.md)
-- [Issue #73 入口登入與重開機驗收（2026-11-12）](archive/issue-73-controlled-validation.md)
-- [Issue #98 / R20: DNS response parse evaluation](archive/issue98-r20-response-parse-evaluation.md)
-- [網路變更復原的能力邊界](archive/network-change-recovery.md)
-- [R01 TCP session cancellation validation (#64)](archive/r01-tcp-session-validation.md)
-- [R02 user-rule assembly validation (#65)](archive/r02-user-rule-validation.md)
-- [R03 / R06 local DoH validation](archive/r03-r06-doh-validation.md)
-- [R04 resolver command ordering validation](archive/r04-resolver-command-validation.md)
-- [R08 Transport Size Validation](archive/r08-transport-size-validation.md)
-- [R09 Common Integration and Validation](archive/r09-common-validation.md)
-- [R10 Wi-Fi／行動數據實機驗收（2026-10-06–07）](archive/r10-cellular-handoff-validation.md)
-- [R11–R14 解析器修正驗證](archive/r11-r14-resolver-validation.md)
-- [R15／R16：解析器政策收斂與非阻塞提交驗證](archive/r15-r16-policy-convergence-validation.md)
-- [R17–R19 background work validation](archive/r17-r19-background-work-validation.md)
-- [1.2 系列候選版與驗證紀錄](archive/release-1.2-validation.md)
-- [1.3.0 候選優化與實機驗收（2026-10-12）](archive/release-1.3.0-optimization-validation.md)
-- [1.3.0 發版前獨立審查（2026-10-09）](archive/release-1.3.0-preflight.md)
+解讀舊數據時請留意三項限制。
 
-</details>
+- 入口登入與重開機分別在 API 35、26 模擬器驗證。當時的 ASUS 實機只確認能連到測試服務，沒有完成入口登入。
+- 行動網路切換有 Android 15 實機紀錄，涵蓋指定的 Wi-Fi 和 LTE 環境。其他廠牌、電信商及網路環境仍需個別驗證。
+- JVM 元件量測無法推算手機續航。實機待機耗電仍需同機、同條件的長時間對照。
+
+本機 Git 有 v1.9.3 標籤時，可用 `git ls-tree --name-only v1.9.3:docs/archive` 列出檔名。例如，用 `git show v1.9.3:docs/archive/android-benchmarks.md` 讀取 Android 量測紀錄。報告中提到的本機擷取檔未納入版本控制。

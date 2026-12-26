@@ -1,6 +1,6 @@
 # Benchmarks
 
-本頁提供目前可重跑的 host/JVM 與 Android benchmark 步驟。所有命令都從 repository 根目錄執行。歷史數字留在 [archive 合併紀錄](archive/android-benchmarks.md)；每次結果應和當次輸入、裝置及環境一起閱讀。
+本頁提供目前可重跑的 host/JVM 與 Android benchmark 步驟。所有命令都從 repository 根目錄執行。歷史數據見 [Android 基準紀錄](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/android-benchmarks.md)；每次結果應和當次輸入、裝置及環境一起閱讀。
 
 ## 共通準備
 
@@ -51,11 +51,33 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/benchmark_dns_hotpath.
 - `legacy` 保留舊測試的重複驗證、從原始回應建立快取，以及每次傳送前都呼叫 `truncateResponseForClient` 的行為。
 - `validated_metadata` 使用正式程式的 `readValidatedResponse`，沿用驗證時取得的快取資訊，僅在回應超過 UDP 上限時才進行截斷處理。
 
-測試另涵蓋快取命中及五個用戶端共用同一筆上游回應。計時前會逐位元組比對兩條路徑的結果，核對各用戶端的交易 ID，並檢查 IPv4／IPv6 大型回應的大小及 TC 旗標。
+測試另涵蓋快取命中及五個用戶端共用同一筆上游回應。快取命中的名稱包含路徑和實際送達方式，區分符合 UDP 上限（`fits_udp`）、快取預切（`cached_prefix`）及完整驗證後截斷（`validate_and_truncate`）。後者分別量測大型 CNAME 鏈、含 SOA 的負向回應及未壓縮的 owner 名稱。計時前會逐位元組比對兩條路徑的結果，核對各用戶端的交易 ID，並檢查 IPv4／IPv6 大型回應的大小及 TC 旗標。
 
-`structural_*` 欄位依各情境的函式呼叫推算。時間與記憶體配置量來自主機 JVM，未涵蓋 OkHttp、網路或 TUN，無法據此推算 Android 實機耗電或完整查詢延遲。
+`structural_*` 欄位依各情境的函式呼叫推算。截斷位置在完整驗證時記下，`structural_udp_truncated_deliveries_per_batch` 計算送出前需要截斷的次數。能直接從快取產生前綴時，這個次數為零。時間與記憶體配置量來自主機 JVM，未涵蓋 OkHttp、網路或 TUN，無法據此推算 Android 實機耗電或完整查詢延遲。
 
 時間戳的數字以單次格式化計算。`timestamp_speedup` 的對照組每次都會新建 `SimpleDateFormat`；要評估快取實作之間的差異，請在同一環境配對量測改動前後版本，不要直接使用這個倍率。
+
+## Android 背景決策事件與 UDP 快取命中
+
+[裝置基準](../app/src/androidTest/java/io/github/xiangwang2000/dnsshield/service/DnsBackgroundCostInstrumentedBenchmarkTest.kt) 使用[背景成本腳本](../tools/benchmark-dns-background-android.ps1)和共用 Android runner。請在專用測試裝置上執行，並替換裝置序號。
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\benchmark-dns-background-android.ps1 -Serial emulator-5584
+~~~
+
+預設報告為 `build/dns-background-cost.android-benchmark.json`，可用 `-BenchmarkReport` 指定其他路徑。腳本會安裝測試 APK、執行測試並核對結果。每個情境取 5 輪中位數。比較不同版本時請在同一裝置交錯執行，使用相同輸入及暖機設定。
+
+背景事件測試重複寫入同一網域及輪替 64 個網域，暖機 30 輪，再核對前景快照的筆數與累計次數。快取測試暖機 10 輪，核對送出的完整位元組、交易 ID、記錄數及 TC 旗標。`cache_hit_udp_delivery` 依情境分列，`delivery_path` 表示實際走過的路徑。
+
+| delivery_path | 測試情境 | 送達處理 |
+| --- | --- | --- |
+| `fits_udp` | 1 筆 AAAA | 完整回覆符合 UDP 上限。 |
+| `cached_prefix` | 60 或 570 筆 AAAA，owner 指向問題名稱 | 快取直接產生截斷回覆。 |
+| `validate_and_truncate` | 60 筆答案，分別含 CNAME、另附 SOA 或第一筆 owner 以完整名稱編碼 | 讀取完整快取內容，重新驗證所有記錄後截斷。 |
+
+在同一裝置上可用 60 筆 AAAA 作為三種完整驗證情境的對照。各情境的記錄型別、編碼及回應大小不同，請分別解讀。小型回應即使含 CNAME 或 SOA，只要符合 UDP 上限便不需截斷。
+
+`median_thread_cpu_ns_per_operation` 是量測執行緒的 CPU 時間。`median_allocated_bytes_per_operation` 取自整個程序的 ART 計數器，整數為零可能受計數解析度影響。快取計時從已建立的項目讀取資料，包含 UDP 回覆準備，未包含查找鍵、TUN 寫入或上游網路。請另外量測端到端延遲與實機耗電。
 
 ## Android：Public Suffix resolver
 
@@ -215,4 +237,4 @@ Public Suffix Android runner 測量 androidTest-only generated asset。要確認
 
 Microbenchmark 不代表 8–10 小時耗電 A/B，不能據此宣稱電池影響。長時間耗電驗收需另做同裝置 A/B。
 
-舊版同裝置數字與當時條件見 archive 的 [production blocklist](archive/android-benchmarks.md#production-blocklist)、[Public Suffix](archive/android-benchmarks.md#public-suffix) 與 [runtime domain policy](archive/android-benchmarks.md#runtime-domain-policy)。這些報告保留歷史上下文，不是目前 runner 的通用門檻。
+舊版同裝置數字與當時條件見 [production blocklist](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/android-benchmarks.md#production-blocklist)、[Public Suffix](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/android-benchmarks.md#public-suffix) 與 [runtime domain policy](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/android-benchmarks.md#runtime-domain-policy)。這些報告保留歷史上下文，不是目前 runner 的通用門檻。

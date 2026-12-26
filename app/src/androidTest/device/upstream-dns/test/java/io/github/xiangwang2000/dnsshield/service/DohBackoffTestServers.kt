@@ -33,11 +33,13 @@ internal class LocalTlsDohServer(
     bindAddress: String,
     requestedPort: Int,
     private val answer: ((ByteArray) -> ByteArray)?,
-    private val holdFirstResponse: Boolean = false
+    private val holdFirstResponse: Boolean = false,
+    private val waitForClientClose: Boolean = false
 ) : Closeable {
     val requestCount = AtomicInteger()
     val firstRequest = CountDownLatch(1)
     val firstResponseHeld = CountDownLatch(1)
+    val clientClosed = CountDownLatch(1)
     val failure = AtomicReference<Throwable?>()
     private val releaseFirst = CountDownLatch(if (holdFirstResponse) 1 else 0)
     private val running = AtomicBoolean(true)
@@ -127,10 +129,14 @@ internal class LocalTlsDohServer(
                 val header = "HTTP/1.1 $status $statusText\r\n" +
                     "Content-Length: ${responseBody?.size ?: 0}\r\n" +
                     "Content-Type: application/dns-message\r\n" +
-                    "Connection: close\r\n\r\n"
+                    if (waitForClientClose) "\r\n" else "Connection: close\r\n\r\n"
                 it.outputStream.write(header.toByteArray(Charsets.US_ASCII))
                 if (responseBody != null) it.outputStream.write(responseBody)
                 it.outputStream.flush()
+                if (waitForClientClose) {
+                    check(it.inputStream.read() == -1) { "Expected TLS close after the response" }
+                    clientClosed.countDown()
+                }
             }
         } catch (exception: Exception) {
             if (running.get()) failure.compareAndSet(null, exception)

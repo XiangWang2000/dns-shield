@@ -3,7 +3,6 @@ package io.github.xiangwang2000.dnsshield.service
 import io.github.xiangwang2000.dnsshield.service.DnsWireReader.HEADER_BYTES
 import io.github.xiangwang2000.dnsshield.service.DnsWireReader.ParsedRecord
 import io.github.xiangwang2000.dnsshield.service.DnsWireReader.parseQuestion
-import io.github.xiangwang2000.dnsshield.service.DnsWireReader.parseRecord
 import io.github.xiangwang2000.dnsshield.service.DnsWireReader.readUnsignedInt
 import io.github.xiangwang2000.dnsshield.service.DnsWireReader.skipRecords
 import java.security.SecureRandom
@@ -197,52 +196,57 @@ internal object DnsMessageValidator {
         query: ParsedDnsQuery,
         maximumBytes: Int
     ): ByteArray? {
-        val validation = validateResponse(response, query)
-        if (!validation.isValid || maximumBytes < HEADER_BYTES) return null
-        if (response.size <= maximumBytes) return response
-        if (validation.hasSig0) return null
+        if (maximumBytes < HEADER_BYTES) return null
+        if (response.size <= maximumBytes) return response.takeIf { isValidResponse(it, query) }
 
-        val parsedQuestion = parseQuestion(response, HEADER_BYTES) ?: return null
-        if (parsedQuestion.nextOffset > maximumBytes) return null
-
-        val sectionCounts = intArrayOf(
-            readUnsignedShort(response, 6),
-            readUnsignedShort(response, 8),
-            readUnsignedShort(response, 10)
-        )
-        val retainedCounts = IntArray(sectionCounts.size)
-        var offset = parsedQuestion.nextOffset
-        var truncated = false
-        for (section in sectionCounts.indices) {
-            for (index in 0 until sectionCounts[section]) {
-                val record = parseRecord(response, offset) ?: return null
-                if (record.nextOffset > maximumBytes) {
-                    truncated = true
-                    break
-                }
-                offset = record.nextOffset
-                retainedCounts[section]++
-            }
-            if (truncated) break
-        }
-        if (!truncated) return response
-
-        return response.copyOf(offset).also { truncatedResponse ->
-            writeUnsignedShort(truncatedResponse, 2, readUnsignedShort(response, 2) or 0x0200)
-            retainedCounts.forEachIndexed { index, count ->
-                writeUnsignedShort(truncatedResponse, 6 + index * 2, count)
+        // Keep validating the suffix even after finding the first record that will not fit.
+        var cut: UdpCut? = null
+        val validation = validateResponseWithRecords(response, query) { record, offset, section, index ->
+            if (cut == null && record.nextOffset > maximumBytes) {
+                cut = UdpCut(maximumBytes, offset, section, index)
             }
         }
+        if (!validation.isValid || validation.hasSig0) return null
+        return cut?.takeIf { it.length <= maximumBytes }?.copyPrefix(response)
     }
 
     fun isCacheableResponse(response: ByteArray, query: ParsedDnsQuery): Boolean {
         return DnsResponseCacheEntry.create(response, query) { 0L } != null
     }
 
+    // The first omitted record determines the prefix length and the retained section counts.
+    internal class UdpCut(
+        val limit: Int,
+        val length: Int,
+        private val section: Int,
+        private val retained: Int
+    ) {
+        fun copyPrefix(wire: ByteArray): ByteArray = wire.copyOf(length).also { copy ->
+            writeUnsignedShort(copy, 2, readUnsignedShort(copy, 2) or 0x0200)
+            writeUnsignedShort(copy, 6 + section * 2, retained)
+            for (later in section + 1..2) writeUnsignedShort(copy, 6 + later * 2, 0)
+        }
+    }
+
     /** Validate the entire reply before exposing any metadata collected along the way. */
     internal fun validateResponseForCache(response: ByteArray, query: ParsedDnsQuery): ValidatedDnsResponse? {
         val records = ArrayList<DnsCacheRecordMetadata>()
-        val validation = validateResponseWithRecords(response, query) { record, _, section, _ ->
+        val limit6 = maxClientUdpResponseBytes(query, ipHeaderBytes = DnsIpv6ResponsePacketBuilder.IPV6_HEADER_BYTES)
+        val limit4 = maxClientUdpResponseBytes(query)
+        // Cache cuts only when compression cannot reference a rewritten TTL. Other layouts
+        // go back through full validation at delivery, including any records past the cut.
+        var simple = response.size > limit6
+        var cut4: UdpCut? = null
+        var cut6: UdpCut? = null
+        val validation = validateResponseWithRecords(response, query) { record, offset, section, index ->
+            if (simple) {
+                simple = (record.type == 1 || record.type == 28 || record.type == 16 || record.type == 41) &&
+                    (response[offset] == 0.toByte() || readUnsignedShort(response, offset) == 0xc00c)
+                if (cut6 == null && record.nextOffset > limit6) cut6 = UdpCut(limit6, offset, section, index)
+                if (cut4 == null && record.nextOffset > limit4) {
+                    cut4 = if (limit4 == limit6) cut6 else UdpCut(limit4, offset, section, index)
+                }
+            }
             // OPT contributes to the validated RCODE but its flags are not an expiring TTL.
             if (record.type == 41) return@validateResponseWithRecords
             // parseRecord already checked SOA layout and the RRSIG header.
@@ -260,7 +264,9 @@ internal object DnsMessageValidator {
             wire = response,
             questionType = query.question.type,
             responseCode = validation.responseCode,
-            cacheRecords = records.takeUnless { query.hasSig0 || validation.hasSig0 }
+            cacheRecords = records.takeUnless { query.hasSig0 || validation.hasSig0 },
+            ipv4Cut = if (simple) cut4 else null,
+            ipv6Cut = if (simple) cut6 else null
         )
     }
 

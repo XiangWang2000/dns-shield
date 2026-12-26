@@ -6,9 +6,96 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DnsResponseTruncationTest {
+    @Test
+    fun truncationStillRejectsOversizedQuestionsAndMalformedRecordsBeyondTheCut() {
+        val wire = DnsTestMessages.query()
+        val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(wire)).query
+        val good = DnsTestMessages.responseWithARecords(wire, 40)
+        val exact = query.questionEndOffset + 16
+        val firstOnly = assertNotNull(DnsMessageValidator.truncateResponseForClient(good, query, exact))
+        assertEquals(exact, firstOnly.size)
+        assertEquals(1, readUnsignedShort(firstOnly, 6))
+        assertNull(DnsMessageValidator.truncateResponseForClient(good, query, query.questionEndOffset - 1))
+        assertNull(DnsMessageValidator.truncateResponseForClient(good.copyOf(good.size - 1), query, exact))
+        assertNull(DnsMessageValidator.truncateResponseForClient(good + byteArrayOf(0), query, exact))
+    }
+
+    @Test
+    fun cachedUdpPrefixesMatchNormalDeliveryAcrossSectionsWithoutChangingTcpOrExpiry() {
+        val wire = DnsTestMessages.query(edns = true, udpPayloadSize = 4096)
+        val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(wire)).query
+        val responses = listOf(
+            DnsTestMessages.responseWithARecords(wire, 100),
+            DnsTestMessages.responseWithARecords(wire, 1, 100),
+            DnsTestMessages.responseWithARecords(wire, 1, 1, 100)
+        )
+        for (full in responses) {
+            var now = 0L
+            val entry = assertNotNull(DnsResponseCacheEntry.create(full, query) { now })
+            val lengths = mutableSetOf<Int>()
+            for (header in listOf(20, 40, 20)) {
+                now += 1_123L
+                val client = assertIs<DnsQueryParseResult.Valid>(
+                    DnsMessageValidator.parseQuery(wire.clone().also { it[1] = now.toByte() })
+                ).query
+                val limit = DnsMessageValidator.maxClientUdpResponseBytes(client, ipHeaderBytes = header)
+                val tcp = assertNotNull(entry.responseAtCurrentTime(client.transactionId))
+                assertEquals(full.size, tcp.size)
+                val expected = assertNotNull(DnsMessageValidator.truncateResponseForClient(tcp, client, limit))
+                val udp = assertNotNull(entry.responseForUdp(client, header))
+                assertContentEquals(expected, udp)
+                assertTrue(DnsMessageValidator.isTruncatedResponse(udp, client))
+                lengths += udp.size
+                udp.fill(0)
+                assertContentEquals(tcp, entry.responseAtCurrentTime(client.transactionId))
+            }
+            assertEquals(2, lengths.size)
+            now = 60_000L
+            assertNull(entry.responseAtCurrentTime(query.transactionId, 1452))
+        }
+    }
+
+    @Test
+    fun cachedUdpCutsHonorExactBoundariesOptAndUnrecognizedLayouts() {
+        val original = DnsTestMessages.query(edns = true)
+        val exactLimit = DnsTestMessages.queryQuestionEnd(original) + 30 * 16 + 11
+        val wire = DnsTestMessages.query(edns = true, udpPayloadSize = exactLimit)
+        val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(wire)).query
+        val a = DnsTestResourceRecord(1, 90, byteArrayOf(192.toByte(), 0, 2, 1))
+        val opt = DnsTestResourceRecord(41, 0x8000, byteArrayOf(), clazz = 1232, ownerName = "")
+        val full = DnsTestMessages.responseWithRecords(
+            wire, answers = List(30) { a }, additionals = listOf(opt, a.copy(ttl = 3))
+        )
+        var now = 0L
+        val entry = assertNotNull(DnsResponseCacheEntry.create(full, query) { now })
+        now = 1_500L
+        val tcp = assertNotNull(entry.responseAtCurrentTime())
+        val udp = assertNotNull(entry.responseAtCurrentTime(query.transactionId, exactLimit))
+        assertEquals(exactLimit, udp.size)
+        assertContentEquals(DnsMessageValidator.truncateResponseForClient(tcp, query, exactLimit), udp)
+        assertEquals(1, readUnsignedShort(udp, 10))
+        assertEquals(0x8000, readUnsignedShort(udp, udp.size - 4))
+        assertContentEquals(tcp, entry.responseAtCurrentTime(query.transactionId, 512))
+        now = 3_000L
+        assertNull(entry.responseAtCurrentTime(query.transactionId, exactLimit))
+
+        // A nontrivial owner even beyond the cut requires normal validation at delivery.
+        val other = DnsTestMessages.responseWithRecords(
+            wire, answers = List(31) { a } + a.copy(ownerName = "other.example")
+        )
+        val fallback = assertNotNull(DnsResponseCacheEntry.create(other, query) { 0L })
+        val cached = assertNotNull(fallback.responseAtCurrentTime(query.transactionId, exactLimit))
+        assertContentEquals(other, cached)
+        assertContentEquals(
+            DnsMessageValidator.truncateResponseForClient(other, query, exactLimit),
+            dnsUdpPayloadForClient(cached, query, 20)
+        )
+    }
+
     @Test
     fun acceptsMaximumCompleteResponsesCachesThemAndTruncatesForUdp() {
         val queryBytes = DnsTestMessages.query(type = 16, edns = true, udpPayloadSize = 65_535)
@@ -24,6 +111,9 @@ class DnsResponseTruncationTest {
         assertEquals(1_472, udpLimit)
         val truncated = assertNotNull(DnsMessageValidator.truncateResponseForClient(response, query, udpLimit))
         assertTrue(truncated.size <= udpLimit)
+        val entry = assertNotNull(DnsResponseCacheEntry.create(response, query) { 0L })
+        assertContentEquals(truncated, entry.responseAtCurrentTime(query.transactionId, udpLimit))
+        assertContentEquals(response, entry.responseAtCurrentTime())
         assertTrue(DnsMessageValidator.isTruncatedResponse(truncated, query))
         assertTrue(DnsMessageValidator.isValidResponse(truncated, query))
         assertEquals(0, readUnsignedShort(truncated, 6))

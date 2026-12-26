@@ -3,7 +3,9 @@ package io.github.xiangwang2000.dnsshield.service
 /** Immutable cache payload with TTLs recalculated on each hit from a monotonic clock. */
 internal class DnsResponseCacheEntry private constructor(
     private val responseData: ByteArray,
-    private val ttlFields: List<TtlField>,
+    private val ttlFields: Array<TtlField>,
+    private val ipv4Cut: DnsMessageValidator.UdpCut?,
+    private val ipv6Cut: DnsMessageValidator.UdpCut?,
     private val insertedAtMillis: Long,
     private val lifetimeMillis: Long,
     private val monotonicClock: () -> Long
@@ -17,18 +19,39 @@ internal class DnsResponseCacheEntry private constructor(
                 CACHE_ENTRY_OVERHEAD_BYTES + ttlFields.size * TTL_FIELD_WEIGHT_BYTES
         )
 
-    fun responseAtCurrentTime(transactionId: Int = readUnsignedShort(responseData, 0)): ByteArray? {
+    fun responseForUdp(query: ParsedDnsQuery, ipHeaderBytes: Int): ByteArray? {
+        // Most cache entries fit either transport. Only precomputed cuts need the UDP limit.
+        val limit = if (ipv4Cut == null && ipv6Cut == null) {
+            Int.MAX_VALUE
+        } else {
+            DnsMessageValidator.maxClientUdpResponseBytes(query, ipHeaderBytes = ipHeaderBytes)
+        }
+        return responseAtCurrentTime(query.transactionId, limit)
+    }
+
+    fun responseAtCurrentTime(
+        transactionId: Int = readUnsignedShort(responseData, 0),
+        udpPayloadLimit: Int = Int.MAX_VALUE
+    ): ByteArray? {
         val elapsedMillis = (monotonicClock() - insertedAtMillis).coerceAtLeast(0L)
         if (elapsedMillis >= lifetimeMillis) return null
 
-        return responseData.copyOf().also { response ->
+        // A TCP client always gets the full answer. A changed UDP limit falls back to
+        // normal delivery, which independently enforces the current client's limit.
+        val cut = when {
+            ipv6Cut != null && udpPayloadLimit == ipv6Cut.limit -> ipv6Cut
+            ipv4Cut != null && udpPayloadLimit == ipv4Cut.limit -> ipv4Cut
+            else -> null
+        }
+        return (cut?.copyPrefix(responseData) ?: responseData.copyOf()).also { response ->
             // Only the per-client copy gets a new ID. Signed messages are never cached.
             response[0] = (transactionId ushr 8).toByte()
             response[1] = transactionId.toByte()
-            ttlFields.forEach { field ->
-                // Round remaining lifetime down so downstream caches cannot extend expiry.
-                val remainingSeconds = (field.initialTtlSeconds * 1_000L - elapsedMillis) / 1_000L
-                writeUnsignedInt(response, field.offset, remainingSeconds)
+            // TTLs start at whole seconds. Round age up once so remaining lifetimes round down.
+            val ageSeconds = (elapsedMillis + 999L) / 1_000L
+            for (field in ttlFields) {
+                if (field.offset >= response.size) break
+                writeUnsignedInt(response, field.offset, field.initialTtlSeconds - ageSeconds)
             }
         }
     }
@@ -79,7 +102,8 @@ internal class DnsResponseCacheEntry private constructor(
             val negativeSoaOffsets = negativeSoas.associate { record ->
                 record.ttlOffset to minOf(record.ttlSeconds, checkNotNull(record.soaMinimumSeconds))
             }
-            val ttlFields = ordinaryRecords.map { record ->
+            val ttlFields = Array(ordinaryRecords.size) { index ->
+                val record = ordinaryRecords[index]
                 val initialTtl = negativeSoaOffsets[record.ttlOffset] ?: record.ttlSeconds
                 if (initialTtl <= 0L) return null
                 TtlField(record.ttlOffset, initialTtl)
@@ -93,6 +117,8 @@ internal class DnsResponseCacheEntry private constructor(
             return DnsResponseCacheEntry(
                 responseData = storedResponse,
                 ttlFields = ttlFields,
+                ipv4Cut = validated.ipv4Cut,
+                ipv6Cut = validated.ipv6Cut,
                 insertedAtMillis = monotonicClock(),
                 lifetimeMillis = lifetimeSeconds * 1_000L,
                 monotonicClock = monotonicClock
