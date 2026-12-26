@@ -186,3 +186,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/release.ps1 -BaselineA
 `BaselineApk` 必須指向可信任的既有正式 APK，建議使用目前最新公開版本。腳本會先驗證基準 APK 簽章與中繼資料，再執行 Full verify.ps1、建置 Release APK，並要求新版的 applicationId 相同、versionCode 較高且簽章憑證相同。相容性檢查前會清除上次產生的 SHA-256 sidecar。寫入新版 sidecar 前，還會透過 [APK 資產檢查](../tools/verify_release_apk_assets.py) 對照 APK 內的 `active.bin` 與 `public_suffix.bin` 和各自的 production manifest。CI 另用短期測試金鑰建置並驗證 Release APK，該金鑰只用於建置檢查，不能用來發布或升級正式安裝。
 
 根目錄的 `.codex-attachments/`、`.codex-remote-attachments/` 和 `state.md` 存放本機附件與工作進度，已加入 `.gitignore`。
+
+### 發行說明與變更紀錄
+
+每次發版都要同步更新 GitHub Release 和 [CHANGELOG.md](../CHANGELOG.md)，詳略可參考 [v1.9.4 發行說明](https://github.com/XiangWang2000/dns-shield/releases/tag/v1.9.4) 與 [同版變更紀錄](../CHANGELOG.md#194)。依實際變更選擇段落，避免為了湊項目而重複描述同一項修正。
+
+- **GitHub Release** 先摘要這次更新對使用者最重要的影響，再按使用情境說明何時會遇到問題、更新後有何差異。交代最低支援版本、可從哪一版升級、是否需要調整設定，以及一般使用者應下載的附件。
+- **CHANGELOG.md** 說明觸發條件、修正方式和影響範圍。若有快取、備援或相容性調整，列出何時適用、例外如何處理，以及維持不變的行為。
+- **驗證與限制** 摘要與改動直接相關的回歸測試，區分模擬器、實機和正式 APK 的驗證結果。引用效能數字時說明比較基準、環境和量測範圍，避免將元件測試推論為整機續航或網路速度。
+- **發布前後核對** 發布前對照版本差異與測試紀錄。發布後讀回公開頁面，核對版號、說明和附件。若只補充已發布版本的文字，保留原本的標籤和附件。
