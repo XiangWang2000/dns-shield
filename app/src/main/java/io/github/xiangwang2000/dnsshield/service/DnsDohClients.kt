@@ -1,36 +1,46 @@
 package io.github.xiangwang2000.dnsshield.service
 
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 
 /** Owns the shared DoH client generation and endpoint-specific DNS identities. */
 internal class DnsDohClients {
-    private var baseClient: OkHttpClient? = null
-    private val endpointClients = DohEndpointClientCache()
+    @Volatile private var generation: DohEndpointClientCache? = null
 
     @Synchronized
-    fun base(): OkHttpClient = baseClient ?: createBaseClient().also { baseClient = it }
+    private fun current(): DohEndpointClientCache =
+        generation ?: DohEndpointClientCache(createBaseClient()).also { generation = it }
 
-    /** Replaces the base for tests and retires idle connections from the old generation. */
-    @Synchronized
+    fun base(): OkHttpClient = current().base
+
+    /** Replace the base for tests, closing the retired pool synchronously. */
     fun replace(client: OkHttpClient?) {
-        val retired = baseClient
-        if (retired === client) return
-        endpointClients.clear()
-        retired?.connectionPool?.evictAll()
-        baseClient = client
+        swapBase(client)?.evictAll()
     }
 
-    /** Retires this network's pool and endpoint clients before a new network generation starts. */
-    @Synchronized
-    fun reset() = replace(null)
+    /** Detach synchronously. Session teardown can then close only the retired pool off main. */
+    fun reset(evict: (ConnectionPool) -> Unit = ConnectionPool::evictAll) {
+        swapBase(null)?.let(evict)
+    }
 
     @Synchronized
+    private fun swapBase(client: OkHttpClient?): ConnectionPool? {
+        val retired = generation?.base
+        if (retired === client) return null
+        generation = client?.let(::DohEndpointClientCache)
+        return retired?.connectionPool
+    }
+
+    // Never hold the session lock during configuration changes. TLS close can block on IO.
     fun clientFor(endpoints: List<DnsDohEndpoint>, endpoint: DnsDohEndpoint): OkHttpClient {
-        require(endpoint in endpoints)
-        return endpointClients.clientFor(base(), endpoints, endpoint)
+        val selected = current()
+        val client = selected.clientFor(endpoints, endpoint)
+        // A reset may have retired this pool while the worker was closing an idle socket.
+        if (generation !== selected) throw CancellationException("DoH generation retired")
+        return client
     }
 
     private fun createBaseClient(): OkHttpClient = OkHttpClient.Builder()

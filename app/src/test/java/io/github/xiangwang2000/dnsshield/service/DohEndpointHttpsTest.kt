@@ -2,18 +2,28 @@ package io.github.xiangwang2000.dnsshield.service
 
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.security.KeyStore
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.SocketFactory
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.async
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import okhttp3.EventListener
@@ -196,10 +206,10 @@ class DohEndpointHttpsTest {
                 val primary = endpoint("dns.example.test", first.port, "primary", "127.0.0.1")
                 val backup = endpoint("dns.example.test", second.port, "backup", "127.0.0.2")
                 val configuration = listOf(primary, backup)
-                val cache = DohEndpointClientCache()
+                val cache = DnsDohClients().apply { replace(base) }
                 try {
-                    val primaryClient = cache.clientFor(base, configuration, primary)
-                    val backupClient = cache.clientFor(base, configuration, backup)
+                    val primaryClient = cache.clientFor(configuration, primary)
+                    val backupClient = cache.clientFor(configuration, backup)
                     assertSame(base.connectionPool, primaryClient.connectionPool)
                     assertSame(primaryClient.connectionPool, backupClient.connectionPool)
                     assertSame(base.dispatcher, primaryClient.dispatcher)
@@ -212,17 +222,69 @@ class DohEndpointHttpsTest {
                     assertEquals(listOf("/backup"), second.paths.toList())
                     assertEquals(2, handshakes.get())
                     val edited = primary.copy(bootstrapAddresses = listOf("127.0.0.2"))
-                    val editedClient = cache.clientFor(base, listOf(edited, backup), edited)
+                    val editedClient = cache.clientFor(listOf(edited, backup), edited)
                     assertEquals(0, base.connectionPool.idleConnectionCount(), "Configuration changes must retire idle sockets")
                     lookup(editedClient, edited, "edited-bootstrap.example")
                     assertEquals(listOf("/backup", "/primary"), second.paths.toList())
                     assertEquals(3, handshakes.get(), "Bootstrap edits must retire DNS identity")
-                    lookup(cache.clientFor(nextNetworkBase, listOf(edited, backup), edited), edited, "new-network.example")
+                    cache.replace(nextNetworkBase)
+                    assertEquals(0, base.connectionPool.idleConnectionCount())
+                    lookup(cache.clientFor(listOf(edited, backup), edited), edited, "new-network.example")
                     assertEquals(4, handshakes.get(), "New network/TLS base must retire endpoint clients")
                 } finally {
                     closeClient(base)
                     closeClient(nextNetworkBase)
                 }
+            }
+        }
+    }
+
+    @Test
+    fun sessionDetachDoesNotWaitForAnEndpointTlsClose() = runBlocking {
+        val closing = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val sockets = object : SocketFactory() {
+            override fun createSocket() = object : Socket() {
+                override fun close() {
+                    closing.countDown()
+                    try {
+                        check(release.await(10, TimeUnit.SECONDS))
+                    } finally {
+                        super.close()
+                    }
+                }
+            }
+            override fun createSocket(host: String, port: Int) = Socket(host, port)
+            override fun createSocket(host: InetAddress, port: Int) = Socket(host, port)
+            override fun createSocket(host: String, port: Int, local: InetAddress, localPort: Int) =
+                Socket(host, port, local, localPort)
+            override fun createSocket(host: InetAddress, port: Int, local: InetAddress, localPort: Int) =
+                Socket(host, port, local, localPort)
+        }
+        LocalHttpsDns("127.0.0.1").use { server ->
+            val base = trustedClient().newBuilder().socketFactory(sockets).build()
+            val clients = DnsDohClients()
+            clients.replace(base)
+            try {
+                val ep = endpoint("dns.example.test", server.port, "dns-query", "127.0.0.1")
+                lookup(clients.clientFor(listOf(ep), ep), ep, "before-edit.example")
+                assertEquals(1, base.connectionPool.idleConnectionCount())
+                val edited = ep.copy(bootstrapAddresses = listOf("127.0.0.2"))
+                val editing = async(Dispatchers.IO) { clients.clientFor(listOf(edited), edited) }
+                check(closing.await(3, TimeUnit.SECONDS)) { "Endpoint change did not close the old socket" }
+                val detached = CompletableDeferred<okhttp3.ConnectionPool>()
+                val stopping = async(Dispatchers.IO) { clients.reset { detached.complete(it) } }
+                assertSame(base.connectionPool, withTimeout(2_000) { detached.await() })
+                val fresh = clients.clientFor(listOf(ep), ep)
+                assertNotSame(base.connectionPool, fresh.connectionPool)
+                release.countDown()
+                stopping.await()
+                assertFailsWith<CancellationException> { editing.await() }
+                assertSame(fresh, clients.clientFor(listOf(ep), ep))
+            } finally {
+                release.countDown()
+                clients.reset()
+                closeClient(base)
             }
         }
     }
@@ -276,6 +338,41 @@ class DohEndpointHttpsTest {
     }
 
     @Test
+    fun stoppingAndDestroyingSessionLeaveTlsCleanupToWorkerEvenAcrossRestart() = runBlocking {
+        LocalHttpsDns("127.0.0.1").use { server ->
+            val ep = endpoint("dns.example.test", server.port, "dns-query", "127.0.0.1")
+            val first = trustedClient()
+            val next = trustedClient()
+            val clients = DnsDohClients()
+            try {
+                clients.replace(first)
+                lookup(clients.clientFor(listOf(ep), ep), ep, "before-stop.example")
+                assertEquals(1, first.connectionPool.idleConnectionCount())
+
+                val retired = mutableListOf<okhttp3.ConnectionPool>()
+                clients.reset { retired.add(it) }
+                clients.reset { retired.add(it) }
+                assertSame(first.connectionPool, retired.single())
+                assertEquals(1, first.connectionPool.idleConnectionCount(), "No TLS close on the stopping thread")
+
+                clients.replace(next)
+                val restarted = clients.clientFor(listOf(ep), ep)
+                assertSame(next.connectionPool, restarted.connectionPool)
+                lookup(restarted, ep, "after-restart.example")
+                assertEquals(1, first.connectionPool.idleConnectionCount(), "No implicit eviction on client lookup")
+                retired.single().evictAll()
+                assertEquals(0, first.connectionPool.connectionCount())
+                assertEquals(1, next.connectionPool.idleConnectionCount())
+                assertSame(restarted, clients.clientFor(listOf(ep), ep))
+            } finally {
+                clients.reset()
+                closeClient(first)
+                closeClient(next)
+            }
+        }
+    }
+
+    @Test
     fun cancellationEndsOnlyTheCallAndCachedClientCanServeNextQuery() = runBlocking {
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
@@ -288,10 +385,10 @@ class DohEndpointHttpsTest {
         }).use { server ->
             val ep = endpoint("dns.example.test", server.port, "dns-query", "127.0.0.1")
             val base = trustedClient()
-            val cache = DohEndpointClientCache()
+            val cache = DohEndpointClientCache(base)
             try {
                 val job = async {
-                    lookup(cache.clientFor(base, listOf(ep), ep), ep, "cancelled.example")
+                    lookup(cache.clientFor(listOf(ep), ep), ep, "cancelled.example")
                 }
                 kotlin.test.assertTrue(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     entered.await(3, java.util.concurrent.TimeUnit.SECONDS)
@@ -300,7 +397,7 @@ class DohEndpointHttpsTest {
                 job.join()
                 kotlin.test.assertTrue(job.isCancelled)
                 release.countDown()
-                lookup(cache.clientFor(base, listOf(ep), ep), ep, "after-cancel.example")
+                lookup(cache.clientFor(listOf(ep), ep), ep, "after-cancel.example")
                 assertEquals(2, calls.get())
             } finally {
                 release.countDown()

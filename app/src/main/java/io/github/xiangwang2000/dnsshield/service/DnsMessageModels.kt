@@ -62,7 +62,9 @@ internal class ValidatedDnsResponse(
     val wire: ByteArray,
     val questionType: Int,
     val responseCode: Int,
-    val cacheRecords: List<DnsCacheRecordMetadata>?
+    val cacheRecords: List<DnsCacheRecordMetadata>?,
+    val ipv4Cut: DnsMessageValidator.UdpCut? = null,
+    val ipv6Cut: DnsMessageValidator.UdpCut? = null
 )
 
 @JvmInline

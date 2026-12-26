@@ -1,10 +1,13 @@
 package io.github.xiangwang2000.dnsshield.service
 
 import android.app.Application
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.net.VpnService
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
@@ -62,6 +65,72 @@ class DohFailureBackoffTunInstrumentedTest {
     @After
     fun restoreTrafficScope() {
         DnsVpnService.testHooks.setUpstreamDnsStartupBenchmarkIsolation(false)
+    }
+
+    @Test
+    fun stopClosesIdleDohConnection() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        ensureVpnConsent(context)
+        stopVpnIfRunning(context)
+        try {
+            startVpn(context)
+            awaitUpstreamLoopbackNetwork(context, SERVICE_TIMEOUT_MILLIS)
+            assertIdleDohClosedBy { stopVpnIfRunning(context) }
+        } finally {
+            stopVpnIfRunning(context)
+        }
+    }
+
+    @Test
+    fun serviceDestructionClosesIdleDohConnection() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        // Wait for the previous tunnel's system binding and service to go away. Only the
+        // test should own the next binding so unbinding exercises onDestroy directly.
+        stopVpnIfRunning(context)
+        withTimeout(SERVICE_TIMEOUT_MILLIS) {
+            while (VpnRuntimeState.activeDohClients != null) delay(25)
+        }
+        val connected = CompletableDeferred<Unit>()
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, service: IBinder) {
+                connected.complete(Unit)
+            }
+            override fun onServiceDisconnected(name: ComponentName) = Unit
+        }
+        val intent = Intent(context, DnsVpnService::class.java).setAction(VpnService.SERVICE_INTERFACE)
+        assertTrue(context.bindService(intent, connection, Context.BIND_AUTO_CREATE))
+        var bound = true
+        try {
+            withTimeout(SERVICE_TIMEOUT_MILLIS) { connected.await() }
+            assertIdleDohClosedBy {
+                context.unbindService(connection)
+                bound = false
+            }
+            assertNull(VpnRuntimeState.activeDohClients)
+        } finally {
+            if (bound) context.unbindService(connection)
+        }
+    }
+
+    private suspend fun assertIdleDohClosedBy(shutdown: suspend () -> Unit) {
+        LocalTlsDohServer(SECONDARY_IP, 0, ::buildDnsResponse, waitForClientClose = true).use { server ->
+            val base = pinnedUpstreamDnsHttpClient()
+            DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(base)
+            val endpoint = DnsDohEndpoint(dohUrl(server.port), TEST_HOSTNAME, listOf(SECONDARY_IP), true)
+            val clients = checkNotNull(VpnRuntimeState.activeDohClients)
+            val client = clients.clientFor(listOf(endpoint), endpoint)
+            val bytes = buildDnsQuery("shutdown.example.test", 0x715)
+            val query = (DnsMessageValidator.parseQuery(bytes) as DnsQueryParseResult.Valid).query
+            val response = client.lookupDoh(endpoint.url, query,
+                DnsRequestDeadline.fromReceivedAt(System.nanoTime())) { _ -> }
+            assertDnsResponseCode(checkNotNull(response), 0, 0x715)
+            assertEquals(1, base.connectionPool.idleConnectionCount())
+
+            shutdown()
+            assertTrue("TLS peer did not observe close", server.clientClosed.await(5, TimeUnit.SECONDS))
+            assertNull(server.failure.get())
+            assertEquals(0, base.connectionPool.connectionCount())
+        }
     }
 
     @Test

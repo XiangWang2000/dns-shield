@@ -2,40 +2,23 @@ package io.github.xiangwang2000.dnsshield.service
 
 import okhttp3.OkHttpClient
 
-/**
- * Keep endpoint DNS identity stable for pooling. Only the current resolver configuration is retained.
- * Configuration or base-client changes evict idle sockets from the retired generation. Existing
- * in-flight calls keep their original client and remain subject to the service's stale fence.
- */
-internal class DohEndpointClientCache {
-    private var baseClient: OkHttpClient? = null
+/** Only clients in this generation share the pool and the configuration lock. */
+internal class DohEndpointClientCache(val base: OkHttpClient) {
     private var configuration: List<DnsDohEndpoint> = emptyList()
     private var clients: Map<DnsDohEndpoint, OkHttpClient> = emptyMap()
 
     @Synchronized
-    fun clientFor(
-        base: OkHttpClient,
-        endpoints: List<DnsDohEndpoint>,
-        endpoint: DnsDohEndpoint
-    ): OkHttpClient {
+    fun clientFor(endpoints: List<DnsDohEndpoint>, endpoint: DnsDohEndpoint): OkHttpClient {
         require(endpoint in endpoints)
-        if (baseClient !== base || configuration != endpoints) {
-            baseClient?.connectionPool?.evictAll()
+        if (configuration != endpoints) {
+            // This IO worker must evict before publishing new clients. Deferred eviction
+            // on this same pool could close connections opened for the new configuration.
+            if (configuration.isNotEmpty()) base.connectionPool.evictAll()
             val nextConfiguration = endpoints.toList()
             val nextClients = nextConfiguration.associateWith { base.forDohEndpoint(it) }
-            baseClient = base
             configuration = nextConfiguration
             clients = nextClients
         }
         return clients.getValue(endpoint)
-    }
-
-    @Synchronized
-    fun clear() {
-        val retiredBase = baseClient
-        baseClient = null
-        configuration = emptyList()
-        clients = emptyMap()
-        retiredBase?.connectionPool?.evictAll()
     }
 }

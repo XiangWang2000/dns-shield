@@ -28,7 +28,6 @@ internal class FakeDnsUpstream : AutoCloseable {
     private val socket = DatagramSocket(null).apply {
         reuseAddress = true
         bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
-        soTimeout = 500
     }
     val port: Int = socket.localPort
     val totalRequests = AtomicInteger()
@@ -82,8 +81,6 @@ internal class FakeDnsUpstream : AutoCloseable {
                 val response = buildAnswer(query)
                 socket.send(DatagramPacket(response, response.size, packet.address, packet.port))
                 answeredDomains.add(domain)
-            } catch (_: SocketTimeoutException) {
-                continue
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 return
@@ -96,9 +93,11 @@ internal class FakeDnsUpstream : AutoCloseable {
 
     override fun close() {
         running.set(false)
+        // close() wakes a blocked receive without polling or throwing timeouts while idle.
         socket.close()
         thread.interrupt()
         thread.join(1_000L)
+        check(!thread.isAlive) { "Fake DNS upstream did not stop" }
     }
 
     private fun buildAnswer(query: ByteArray): ByteArray {

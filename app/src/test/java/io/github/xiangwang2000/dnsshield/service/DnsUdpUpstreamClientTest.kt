@@ -7,6 +7,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.io.DataInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -21,6 +22,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -244,6 +246,139 @@ class DnsUdpUpstreamClientTest {
             client.close()
             server.close()
             fakeUpstream.join(2000)
+        }
+    }
+
+    @Test
+    fun exchangesOnTheCurrentIoWorkerButOffloadsOtherCallers() = runBlocking {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val wire = DnsTestMessages.query()
+        val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(wire)).query
+        val answer = DnsTestMessages.response(wire)
+
+        suspend fun exchange(expectSameThread: Boolean) {
+            val caller = Thread.currentThread()
+            DatagramSocket(0, loopback).use { server ->
+                DatagramSocket(0, loopback).use { client ->
+                    val response = DnsUdpUpstreamClient.query(
+                        socket = client,
+                        query = query,
+                        server = loopback,
+                        port = server.localPort,
+                        deadline = DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis = 2_000),
+                        transactionIdSource = { query.transactionId },
+                        onAttempt = {
+                            assertEquals(expectSameThread, Thread.currentThread() === caller)
+                            server.send(DatagramPacket(answer, answer.size, loopback, client.localPort))
+                        }
+                    )
+                    assertContentEquals(answer, response)
+                }
+            }
+        }
+
+        exchange(expectSameThread = false)
+        withContext(Dispatchers.IO) {
+            // Start on this IO worker. Posting back to its queue could still pass
+            // the thread identity check after the caller yields.
+            val result = async(start = CoroutineStart.UNDISPATCHED) { exchange(expectSameThread = true) }
+            assertTrue(result.isCompleted, "The IO worker queued another UDP exchange")
+            result.await()
+        }
+    }
+
+    @Test
+    fun receiveWindowExpiryKeepsWaitingForTheSameReplyWithoutAnotherSend() = runBlocking {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val wire = DnsTestMessages.query()
+        val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(wire)).query
+        val answer = DnsTestMessages.response(wire)
+        val sends = AtomicInteger()
+        val windows = AtomicInteger()
+        val timeouts = AtomicInteger()
+
+        DatagramSocket(0, loopback).use { server ->
+            val client = object : DatagramSocket(0, loopback) {
+                override fun receive(packet: DatagramPacket) {
+                    try {
+                        super.receive(packet)
+                    } catch (timeout: SocketTimeoutException) {
+                        // Answer just after the first real socket timeout, on the same port.
+                        windows.incrementAndGet()
+                        server.send(DatagramPacket(answer, answer.size, loopback, localPort))
+                        throw timeout
+                    }
+                }
+            }
+            client.use {
+                val response = DnsUdpUpstreamClient.query(
+                    socket = client,
+                    query = query,
+                    server = loopback,
+                    port = server.localPort,
+                    deadline = DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis = 3_000),
+                    transactionIdSource = { query.transactionId },
+                    onAttempt = { sends.incrementAndGet() },
+                    onTimeout = { timeouts.incrementAndGet() }
+                )
+                assertContentEquals(answer, response)
+                assertEquals(1, windows.get())
+                assertEquals(1, sends.get())
+                assertEquals(0, timeouts.get())
+            }
+        }
+    }
+
+    @Test
+    fun localSocketCloseDoesNotReportUpstreamTimeoutButRealTimeoutReportsOnce() = runBlocking {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val queryBytes = DnsTestMessages.query()
+        val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(queryBytes)).query
+
+        DatagramSocket(0, loopback).use { server ->
+            suspend fun timeoutCount(socket: DatagramSocket): Int {
+                val timeouts = AtomicInteger()
+                val response = DnsUdpUpstreamClient.query(
+                    socket = socket,
+                    query = query,
+                    server = loopback,
+                    port = server.localPort,
+                    deadline = DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis = 2_000),
+                    attemptTimeoutMillis = 250,
+                    transactionIdSource = { query.transactionId },
+                    onTimeout = { timeouts.incrementAndGet() }
+                )
+                assertNull(response)
+                return timeouts.get()
+            }
+
+            val closing = object : DatagramSocket(0, loopback) {
+                override fun receive(packet: DatagramPacket) {
+                    close()
+                    throw SocketTimeoutException("local close raced with receive timeout")
+                }
+            }
+            closing.use {
+                assertEquals(0, timeoutCount(it))
+                assertTrue(it.isClosed)
+            }
+            val latePacket = object : DatagramSocket(0, loopback) {
+                override fun receive(packet: DatagramPacket) {
+                    // Simulate teardown after receipt but before a malformed reply is rejected.
+                    val window = soTimeout
+                    packet.length = 1
+                    close()
+                    Thread.sleep(window.toLong() + 1)
+                }
+            }
+            latePacket.use {
+                assertEquals(0, timeoutCount(it))
+                assertTrue(it.isClosed)
+            }
+            DatagramSocket(0, loopback).use {
+                assertEquals(1, timeoutCount(it))
+                assertTrue(!it.isClosed)
+            }
         }
     }
 

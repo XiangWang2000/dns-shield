@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import okhttp3.ConnectionPool
 
 /** Only state used across service instances belongs here. Never retain the Service or a query. */
 internal object VpnRuntimeState {
@@ -63,7 +64,12 @@ internal object VpnRuntimeState {
         reportIpv4Overlap = { networkId -> checkNotNull(active?.get()).reportIpv4Overlap(networkId) }
     )
 
-    private val plaintextFenceCleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // TLS close may write to the socket. Cleanup must outlive the service's cancelled scope.
+    private val socketCleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun closeDohPoolAsync(pool: ConnectionPool) {
+        socketCleanupScope.launch { pool.evictAll() }
+    }
 
     fun requestPlaintextFallbackAllowed(
         resolverId: Int,
@@ -92,7 +98,7 @@ internal object VpnRuntimeState {
     }
 
     fun closePlaintextFallbackSocketsAsync(resolverId: Int, revision: Long) {
-        plaintextFenceCleanupScope.launch {
+        socketCleanupScope.launch {
             plaintextFallbackFence.closeSocketsIfStillStrict(resolverId, revision)
         }
     }
