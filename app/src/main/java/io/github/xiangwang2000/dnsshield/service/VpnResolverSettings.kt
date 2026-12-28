@@ -53,7 +53,7 @@ internal class VpnResolverSettings(
                 VpnRuntimeState.transport.value = DnsTransportStatus.IDLE
                 val label = resolverDisplayName(candidate)
                 VpnRuntimeState.activeDns.value = label
-                addLog("Database loaded. Upstream DNS: $label")
+                addLog(context.getString(R.string.vpn_resolver_loaded, label))
                 true
             } == true
             if (applied) return bypassedApps

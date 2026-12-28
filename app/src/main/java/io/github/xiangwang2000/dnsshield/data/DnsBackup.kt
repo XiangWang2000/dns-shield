@@ -12,6 +12,7 @@ enum class DnsBackupFailure {
     UNSUPPORTED_FORMAT,
     UNSUPPORTED_VERSION,
     INVALID_CONTENT,
+    PUBLIC_SUFFIX_UNAVAILABLE,
     TOO_MANY_ITEMS
 }
 
@@ -22,6 +23,7 @@ class DnsBackupException(val failure: DnsBackupFailure) : IllegalArgumentExcepti
         DnsBackupFailure.UNSUPPORTED_FORMAT -> "Backup file format is not supported."
         DnsBackupFailure.UNSUPPORTED_VERSION -> "Backup file version is not supported."
         DnsBackupFailure.INVALID_CONTENT -> "Backup file contains invalid settings."
+        DnsBackupFailure.PUBLIC_SUFFIX_UNAVAILABLE -> "Public Suffix data is unavailable to validate domain rules."
         DnsBackupFailure.TOO_MANY_ITEMS -> "Backup file contains too many settings."
     }
 )
@@ -66,9 +68,7 @@ class DnsBackupRepository(
     private val registrableDomainResolver: () -> RegistrableDomainResolver? = { null }
 ) {
     suspend fun export(): ByteArray = withContext(Dispatchers.IO) {
-        val snapshot = dao.getDnsBackupSnapshot()
-        val payload = DnsBackupCodec.payloadFromSnapshot(snapshot, registrableDomainResolver)
-        val bytes = DnsBackupCodec.encode(payload)
+        val bytes = DnsBackupCodec.encode(dao.getDnsBackupSnapshot())
         if (bytes.size > MAX_BACKUP_BYTES) throw DnsBackupException(DnsBackupFailure.FILE_TOO_LARGE)
         bytes
     }

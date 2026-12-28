@@ -123,13 +123,14 @@ internal fun AddDnsDialog(
                     primaryDohUrl, { primaryDohUrl = it; saveError = null },
                     stringResource(R.string.dashboard_primary_doh_label),
                     stringResource(R.string.dashboard_primary_doh_placeholder),
-                    primaryDohError?.let { stringResource(it) }, isSaving, "dialog_dns_doh_input", KeyboardType.Uri
+                    primaryDohError?.takeUnless { it.isBootstrapError() }?.let { stringResource(it) }, isSaving, "dialog_dns_doh_input", KeyboardType.Uri
                 )
                 DnsFormField(
                     primaryBootstrapIps, { primaryBootstrapIps = it; saveError = null },
                     stringResource(R.string.dashboard_primary_bootstrap_label),
                     stringResource(R.string.dashboard_primary_bootstrap_placeholder),
-                    null, isSaving, "dialog_dns_bootstrap_input"
+                    primaryDohError?.takeIf { it.isBootstrapError() }?.let { stringResource(it) },
+                    isSaving, "dialog_dns_bootstrap_input"
                 )
                 Text(stringResource(R.string.dashboard_bootstrap_help),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -137,13 +138,14 @@ internal fun AddDnsDialog(
                     secondaryDohUrl, { secondaryDohUrl = it; saveError = null },
                     stringResource(R.string.dashboard_backup_doh_label),
                     stringResource(R.string.dashboard_backup_doh_placeholder),
-                    secondaryDohError?.let { stringResource(it) }, isSaving, "dialog_dns_secondary_doh_input", KeyboardType.Uri
+                    secondaryDohError?.takeUnless { it.isBootstrapError() }?.let { stringResource(it) }, isSaving, "dialog_dns_secondary_doh_input", KeyboardType.Uri
                 )
                 DnsFormField(
                     secondaryBootstrapIps, { secondaryBootstrapIps = it; saveError = null },
                     stringResource(R.string.dashboard_backup_bootstrap_label),
                     stringResource(R.string.dashboard_backup_bootstrap_placeholder),
-                    null, isSaving, "dialog_dns_secondary_bootstrap_input"
+                    secondaryDohError?.takeIf { it.isBootstrapError() }?.let { stringResource(it) },
+                    isSaving, "dialog_dns_secondary_bootstrap_input"
                 )
             }
         },
@@ -207,6 +209,9 @@ internal fun AddDnsDialog(
         }
     )
 }
+
+private fun Int.isBootstrapError(): Boolean =
+    this == R.string.resolver_bootstrap_ip_invalid || this == R.string.resolver_doh_hostname_requires_bootstrap
 
 @Composable
 private fun DnsFormField(

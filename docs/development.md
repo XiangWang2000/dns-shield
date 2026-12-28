@@ -1,12 +1,10 @@
 # 技術與開發指南
 
-本頁記錄目前可用的開發、驗證、資產維護與正式簽章流程。產品功能與使用者說明見 [README](../README.md)；完整資料處理方式見 [PRIVACY.md](../PRIVACY.md)。
-
-所有命令都從 repository 根目錄執行。
+本頁說明開發、驗證、資產維護與發版流程。產品使用方式見 [README](../README.md)，資料處理方式見 [PRIVACY.md](../PRIVACY.md)。以下命令皆由 repository 根目錄執行。
 
 ## 開發環境與建置
 
-使用 JDK 21；Windows 優先採用 Android Studio 內附 JBR。專案另需 Android SDK Platform 37、NDK 27.2.12479018、Python 3 與 Git。Gradle Wrapper 和 Android／Python 依賴版本由 repository 固定。
+使用 JDK 21；Windows 優先採用 Android Studio 內附 JBR。專案另需 Android SDK Platform 37.1、NDK 27.2.12479018、Python 3 與 Git。Gradle Wrapper 和 Android／Python 依賴版本由 repository 固定。
 
 新 checkout 請初始化遞迴子模組：
 
@@ -62,7 +60,7 @@ verify.ps1 會檢查 PowerShell 腳本語法、Python 工具、production blockl
 | [VpnDomainPolicyLoader.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/VpnDomainPolicyLoader.kt) | 讀取一致的 Room 規則快照，驗證規則並組裝封鎖政策。由 VPN 服務依序發布。 |
 | [DnsUpstreamResolver.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsUpstreamResolver.kt) | 單筆 DNS 查詢的 DoH、UDP／TCP 備援與系統 DNS 分派。使用服務擷取的解析器與網路狀態。 |
 | [DnsLogRuntime.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsLogRuntime.kt) | DNS 日誌、決策事件和診斷快照的保留與發布。資料隨 App 程序存續，可跨 VPN 服務重啟。 |
-| [DnsVpnServiceTestHooks.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnServiceTestHooks.kt) | 隔離建置的測試設定與觀測入口。D07 的即時規則重載由 VPN tunnel 裝置測試覆蓋。 |
+| `DnsVpnServiceTestHooks.kt` | VPN tunnel 與 Upstream DNS 隔離建置的測試設定與觀測入口，來源位置見下方建置說明。 |
 | [app/src/main/cpp/](../app/src/main/cpp)、[SocksDnsServer.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/SocksDnsServer.kt)、[SocksDnsHandshake.kt](../app/src/main/java/io/github/xiangwang2000/dnsshield/service/SocksDnsHandshake.kt) | NativeDnsTcpRuntime 透過 JNI／Hev 橋接 TCP DNS。伺服器管理連線與逾時，握手程序驗證帳密與虛擬 DNS 目的位址。 |
 | [app/src/main/assets/](../app/src/main/assets) | 隨 APK 發布並由工具驗證的 production 資產。 |
 | [tools/](../tools)、[app/src/test/](../app/src/test)、[app/src/androidTest/](../app/src/androidTest) | 離線資產工具、CI、JVM 與裝置測試。 |
@@ -91,23 +89,31 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Selected
 powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Isolated -Variants vpn-lifecycle
 ~~~
 
-[Android 建置設定](../app/build.gradle.kts) 每次只選擇一個 instrumentation build type。Full 先建置 Debug，再分五次建置各隔離變體。Gradle 的 verifyTools 只呼叫 Tools 範圍，避免在 Gradle 任務內重啟同一專案的 Gradle。完整驗證和正式發版仍使用 verify.ps1。
+[Android 建置設定](../app/build.gradle.kts) 每次只選擇一個 instrumentation build type，預設為 `debug`。直接執行隔離或 Release 裝置測試時須指定 `-PandroidTestBuildType=變體名稱`，例如 `-PandroidTestBuildType=vpnTunnelTest`。Gradle 不從任務名稱推測變體。Full 先建置 Debug，再分五次建置各隔離變體。Gradle 的 verifyTools 只呼叫 Tools 範圍，避免在 Gradle 任務內重啟同一專案的 Gradle。完整驗證和正式發版仍使用 verify.ps1。
 
-CI 依[變更分類](../tools/ci.py)分派同一個 verify.ps1，Full 時，Core 組負責 Debug、lint、JVM 測試和 IPv6 pass-through、VPN network recovery，Isolated 組負責 Upstream DNS、VPN tunnel、VPN lifecycle。Selected 時，Core 組只跑基本檢查，Isolated 組建置受影響的變體。兩組都保留共用前置檢查，可獨立執行。一般建置已包含分派測試，只有純文件變更才在 Linux Core 單獨跑分派測試。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。更動 `DnsVpnServiceTestHooks.kt` 時，也會建置使用該介面的 Upstream DNS 與 VPN tunnel。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 另在 API 24 和 API 34 模擬器上執行指定的裝置測試。CI 會執行文件檢查：
+CI 依[變更分類](../tools/ci.py)分派同一個 verify.ps1。修改 `app/src/main/` 會跑 Full，涵蓋五種隔離建置。僅修改 `app/src/test/` 時可跑 Core。
+
+Full 時，Core 組負責 Debug、lint、JVM 測試和 IPv6 pass-through、VPN network recovery，Isolated 組負責 Upstream DNS、VPN tunnel、VPN lifecycle。Selected 時，Core 組只跑基本檢查，Isolated 組建置受影響的變體。兩組都保留共用前置檢查，可獨立執行。一般建置已包含分派測試，只有純文件變更才在 Linux Core 單獨跑分派測試。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。測試控制項的實作只編入 Upstream DNS 和 VPN tunnel，放在 `app/src/androidTest/device/shared/app/kotlin/`。其餘變體使用 `app/src/standard/kotlin/` 的空實作。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 另在 API 24 和 API 34 模擬器上執行指定的裝置測試。CI 會執行文件檢查：
 
 ~~~powershell
 python tools/ci.py verify-docs
 ~~~
 
-文件變更可先跑文件檢查；程式、依賴、build 設定或 packaged data 變更則依 repository 要求執行完整 verify.ps1。遇到失敗時，先定位並修正第一個失敗步驟，再選足以驗證修正的範圍；只有完整入口仍是本次必需檢查，或仍有未解風險時，才重跑 Full。保留 Gradle、Python 與 JVM 原始錯誤；舊報告的測試數字不能代替本次結果。
+文件修改可執行文件檢查。程式、依賴、build 設定或 packaged data 修改需執行完整 verify.ps1；發版前也使用完整驗證。
 
-API 24 的清單定義在 `API24_TEST_CLASSES`，涵蓋目前最低支援版本上的 DAO 與資料庫遷移。API 34 的 `DEVICE_TEST_CLASSES` 涵蓋 DAO／migration、使用者網域規則、本機封鎖清單匯入與管理、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取。CI 會核對 Debug 裝置測試清單所列的類別有唯一的宣告。
+API 24 的清單定義在 `API24_TEST_CLASSES`，涵蓋目前最低支援版本上的 DAO、資料庫遷移與國際化網域轉換。API 34 的 `DEVICE_TEST_CLASSES` 涵蓋防護頁操作、國際化網域轉換、DAO 與資料庫遷移、使用者網域規則、本機封鎖清單匯入與管理、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取。CI 會核對 Debug 裝置測試清單所列的類別有唯一的宣告。
 
-API 34 將 Debug、VPN 和 Release 分到三台模擬器並行執行，分別上傳報告。VPN 組共用 Gradle daemon，先執行 VPN lifecycle 的未同意啟動案例，再授權 VPN tunnel 並測試本機封鎖清單熱更新。任一組失敗都會讓彙總檢查 `Windows verification` 失敗，其他組仍會跑完。
+Debug、VPN 和 Release 各用一台 API 34 模擬器。Debug 使用 AOSP 映像和 540 × 1200、210 dpi 的畫面，保留 Pixel 6 的邏輯尺寸，避免 Google 桌面程式無回應的對話框擋住介面測試。VPN 組先測試未同意授權時的啟動流程，再執行隧道回歸測試。背景診斷案例會核對 Android 15 的行為，因此 Upstream DNS 和 VPN 網路復原另用一台 API 35 AOSP 模擬器。四組並行執行，各自上傳報告。範圍包含 DoH 失敗與退避、UDP 備援、TCP 轉送、快取清除及重複啟停。任一組失敗都會讓彙總檢查 `Windows verification` 失敗，其他組仍會跑完。
 
-Debug 和 VPN 分別讀取 Core 與 Isolated 的 Gradle 快取，只有 Release 組會寫入 API 34 的裝置快取。缺少對應快取時，這些工作會嘗試使用相同作業系統、架構與 Gradle wrapper 的其他快取。手動執行時勾選 `cold_cache` 可停用 JDK 和 Gradle 快取還原。
+Debug 讀取 Core 快取，VPN 和 Upstream 讀取 Isolated 快取，只有 Release 組會寫入 API 34 的裝置快取。缺少對應快取時，這些工作會嘗試使用相同作業系統、架構與 Gradle wrapper 的其他快取。手動執行時勾選 `cold_cache` 可停用 JDK 和 Gradle 快取還原。
 
-手動執行 VPN network recovery 的 `VpnLifecycleInstrumentedTest` 請用 [test-vpn-network-recovery.ps1](../tools/test-vpn-network-recovery.ps1)。VPN tunnel 的隧道測試請用 [test-vpn-tunnel.ps1](../tools/test-vpn-tunnel.ps1)。兩者共用 [VPN 測試套件管理](../tools/vpn-device.ps1)，安裝前會先比對 App 和測試 APK 的識別碼及變體。VPN network recovery 會重新安裝隔離套件以重設 VPN 授權，VPN tunnel 使用覆蓋安裝保留既有授權。腳本、測試輔助檔、建置變體與測試套件 ID 皆依用途命名；[歷史報告](README.md#歷史驗證)保留當時的工作編號。
+完成 Full 建置後，可在專用的 API 35 模擬器重跑這三組回歸測試。將序號換成 `adb devices` 列出的目標。腳本會安裝隔離 APK，授予這些測試套件 VPN 與通知權限，核對通過數量，並將原始結果存到 `app/build/outputs/androidTest-results/connected/`。
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions.ps1 -Serial emulator-5584 -IncludeTunnel
+~~~
+
+手動執行 VPN network recovery 的 `VpnLifecycleInstrumentedTest` 請用 [test-vpn-network-recovery.ps1](../tools/test-vpn-network-recovery.ps1)。VPN tunnel 的隧道測試請用 [test-vpn-tunnel.ps1](../tools/test-vpn-tunnel.ps1)。兩者共用 [VPN 測試套件管理](../tools/vpn-device.ps1)，安裝前會先比對 App 和測試 APK 的識別碼及變體。VPN network recovery 會重新安裝隔離套件以重設 VPN 授權，VPN tunnel 使用覆蓋安裝保留既有授權。測試套件與建置變體依用途命名。歷次結果見[歷史報告](README.md#歷史驗證)。
 
 [Release Logcat 檢查](../tools/verify-release-logcat.sh) 會在 API 34 專用模擬器安裝以臨時金鑰簽署的縮減版 Release APK。CI 只建置一次這份 APK，並用同一份檔案驗證封裝資產、Logcat 隱私和簽章。測試確認本機 DoH 上游接到連線、DNS 查詢回傳 `SERVFAIL`，並檢查 App UID 的 Logcat 是否留下測試網域、解析器主機名、端點路徑或未安裝的排除 App 套件名稱。僅變更文件時，CI 會略過裝置測試。
 
@@ -163,11 +169,13 @@ Public Suffix source、格式、production gate、APK staging gate 和目前 run
 
 ## 正式簽章與發版
 
-App 內更新讀取 GitHub 公開的最新正式 Release。正式標籤使用 vX.Y.Z 並對應 APK 的 versionName，附件名稱使用 app-release.apk。App 會依 GitHub 提供的 SHA-256 摘要核對檔案，並在交給 Android 前檢查升級版號、套件名稱及簽章。
+App 內更新只檢查 GitHub 發行清單的前 100 筆，略過草稿與預覽版，依主版號、次版號、修訂版號比較，從高於已安裝版本且含指定 APK 的正式版中選出最高版本。正式標籤使用 vX.Y.Z 並對應 APK 的 versionName，附件名稱使用 app-release.apk。App 會依 GitHub 提供的 SHA-256 摘要核對檔案，並在交給 Android 前檢查升級版號、套件名稱及簽章。
 
 新版本需在 app/build.gradle.kts 更新 versionName 並遞增 versionCode，沿用原有 applicationId 與簽章金鑰。腳本不會自動調整版本或發布 GitHub Release；發版時需一併提供 APK、SHA-256 sidecar 與 `blocklist-source.zip`。來源壓縮檔需包含兩份固定的原始清單、合併後的網域文字、重建工具、manifest 及授權告知。
 
 Release 建置已啟用 R8 程式碼縮減與資源縮減（`isMinifyEnabled`、`isShrinkResources`）。新增 JNI、反射，或只由 AndroidManifest／資源名稱參照的類別時，需同步確認 `proguard-rules.pro` 與依賴的 consumer rules；本次建置的對應檔在 `app/build/outputs/mapping/release/mapping.txt`，屬本機產物，不進版本控制。
+
+若改動了 VPN 啟停、上游傳輸或快取，建議先以候選版進行兩到三天的日常使用觀察，涵蓋網路切換、待機與恢復。記錄測試裝置、版本、異常及尚未覆蓋的情境。緊急修補可視風險縮短觀察期。發版腳本加上 `-DeviceSerial emulator-5584` 即可在完整建置檢查後執行上述三組回歸測試。未指定序號時腳本會警告，建置通過不代表裝置回歸通過。
 
 首次建立上傳金鑰時執行：
 

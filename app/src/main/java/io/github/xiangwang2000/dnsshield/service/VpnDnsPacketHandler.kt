@@ -93,7 +93,7 @@ internal class VpnDnsPacketHandler(private val queries: QueryHandler) {
 
     suspend fun handleTcpQuery(payload: ByteArray, send: (ByteArray) -> Unit) {
         val receivedAtNanos = System.nanoTime()
-        val parsed = DnsMessageValidator.parseQuery(payload, DnsTcpFrameCodec.MAX_DNS_MESSAGE_BYTES)
+        val parsed = DnsMessageValidator.parseOwnedTcpQuery(payload)
         if (parsed is DnsQueryParseResult.Rejected) {
             val request = DnsLogRuntime.beginDnsRequest(receivedAtNanos)
             try {

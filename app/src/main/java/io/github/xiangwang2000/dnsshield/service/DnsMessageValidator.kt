@@ -23,6 +23,10 @@ internal object DnsMessageValidator {
     internal fun parseOwnedUdpQuery(payload: ByteArray): DnsQueryParseResult =
         parseQuery(payload, MAX_UDP_QUERY_BYTES, copyWire = false)
 
+    /** Takes ownership of the dedicated payload returned by the DNS/TCP frame reader. */
+    internal fun parseOwnedTcpQuery(payload: ByteArray): DnsQueryParseResult =
+        parseQuery(payload, DnsTcpFrameCodec.MAX_DNS_MESSAGE_BYTES, copyWire = false)
+
     private fun parseQuery(message: ByteArray, maxMessageBytes: Int, copyWire: Boolean): DnsQueryParseResult {
         if (message.size < HEADER_BYTES) return DnsQueryParseResult.Rejected(RejectionReason.TOO_SHORT)
         if (message.size > maxMessageBytes) return DnsQueryParseResult.Rejected(RejectionReason.TOO_LARGE)
@@ -208,10 +212,6 @@ internal object DnsMessageValidator {
         }
         if (!validation.isValid || validation.hasSig0) return null
         return cut?.takeIf { it.length <= maximumBytes }?.copyPrefix(response)
-    }
-
-    fun isCacheableResponse(response: ByteArray, query: ParsedDnsQuery): Boolean {
-        return DnsResponseCacheEntry.create(response, query) { 0L } != null
     }
 
     // The first omitted record determines the prefix length and the retained section counts.

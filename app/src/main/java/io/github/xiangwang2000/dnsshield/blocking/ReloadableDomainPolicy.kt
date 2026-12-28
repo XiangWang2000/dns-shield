@@ -3,12 +3,8 @@ package io.github.xiangwang2000.dnsshield.blocking
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Publishes complete domain-policy assemblies atomically to concurrent DNS readers.
- *
- * Readers always observe either the previous assembly or the replacement assembly. Installers are
- * serialized, and [beforePublish] runs while the previous assembly is still visible so runtime
- * callers can increment their policy generation and clear dependent caches before exposing a new
- * matcher.
+ * Publishes complete assemblies atomically. Installers run one at a time so they can
+ * advance the generation and clear caches while readers still see the previous matcher.
  */
 class ReloadableDomainPolicy(
     initialAssembly: DomainPolicyAssembly = DomainPolicyAssembler.assemble()

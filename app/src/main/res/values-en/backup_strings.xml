@@ -22,4 +22,5 @@
     <string name="backup_too_large">Backups are limited to 4 MiB and 10,000 items.</string>
     <string name="backup_unsupported">This backup format or version is unsupported. Choose a backup exported from DNS Shield.</string>
     <string name="backup_invalid">The backup contains invalid settings. Choose another backup.</string>
+    <string name="backup_public_suffix_unavailable">The public suffix list is unavailable. Rules that include subdomains cannot be verified. Try again later.</string>
 </resources>

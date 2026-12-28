@@ -4,7 +4,7 @@
     <string name="update_available_accessibility">App update available</string>
     <string name="update_current_version">Current version v%1$s</string>
     <string name="update_automatic">Check for updates automatically</string>
-    <string name="update_automatic_summary">Checks at most once a day when you open the app.</string>
+    <string name="update_automatic_summary">Checks at most once a day when you open or return to the app.</string>
     <string name="update_available_version">New version v%1$s · %2$s</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_permission">Allow DNS Shield to install apps in Android settings.</string>

@@ -1,6 +1,7 @@
 package io.github.xiangwang2000.dnsshield.service
 
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.lang.management.ManagementFactory
 import java.lang.management.ThreadMXBean
 import java.util.Locale
@@ -600,12 +601,30 @@ class DnsResponseParseBenchmarkTest {
 }
 
 private fun readLegacyValidatedBody(response: ByteArray, query: ParsedDnsQuery): ByteArray? =
-    DnsDohResponseValidator.readValidatedBody(
-        contentType = "application/dns-message",
-        contentLength = response.size.toLong(),
-        stream = ByteArrayInputStream(response),
-        query = query
-    )
+    ByteArrayInputStream(response).use { stream ->
+        if (response.size > DnsMessageValidator.MAX_DNS_RESPONSE_BYTES) return null
+        val output = ByteArrayOutputStream(minOf(DnsMessageValidator.MAX_DNS_RESPONSE_BYTES, 1024))
+        val buffer = ByteArray(1024)
+        var totalBytes = 0
+        while (true) {
+            val remaining = DnsMessageValidator.MAX_DNS_RESPONSE_BYTES + 1 - totalBytes
+            if (remaining <= 0) return null
+            val bytesRead = stream.read(buffer, 0, minOf(buffer.size, remaining))
+            if (bytesRead < 0) break
+            if (bytesRead == 0) {
+                val nextByte = stream.read()
+                if (nextByte < 0) break
+                totalBytes++
+                if (totalBytes > DnsMessageValidator.MAX_DNS_RESPONSE_BYTES) return null
+                output.write(nextByte)
+                continue
+            }
+            totalBytes += bytesRead
+            if (totalBytes > DnsMessageValidator.MAX_DNS_RESPONSE_BYTES) return null
+            output.write(buffer, 0, bytesRead)
+        }
+        output.toByteArray().takeIf { DnsMessageValidator.isValidResponse(it, query) }
+    }
 
 private fun readValidatedResponse(response: ByteArray, query: ParsedDnsQuery): ValidatedDnsResponse? =
     DnsDohResponseValidator.readValidatedResponse(

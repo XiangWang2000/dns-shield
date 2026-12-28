@@ -1,10 +1,8 @@
 package io.github.xiangwang2000.dnsshield.blocking
 
 /**
- * Cache key that binds one normalized domain to the exact policy assembly used to decide it.
- *
- * Assembly identity is intentional. Two structurally equal assemblies still represent separate
- * publications, so a decision calculated by an old reader cannot be reused after policy reload.
+ * Compare assemblies by identity. Even an identical reload must invalidate decisions
+ * made by readers that still hold the previous assembly.
  */
 internal class DomainPolicyCacheKey(
     val domain: String,

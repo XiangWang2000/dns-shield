@@ -44,11 +44,11 @@ class DnsDohHttpClientTest {
                 .body(body.get().toResponseBody("application/dns-message".toMediaType()))
                 .build()
         }.build().forDohEndpoint(DnsDohEndpoint("https://dns.example.test/dns-query", "dns.example.test", emptyList(), true))
-        suspend fun lookup() = client.lookupDoh(
+        suspend fun lookup() = client.lookupValidatedDoh(
             url,
             query,
             DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis = 1_000)
-        ) { message -> synchronized(logged) { logged += message } }
+        ) { message -> synchronized(logged) { logged += message } }?.wire
         try {
             assertNull(lookup())
             assertEquals(listOf("DoH HTTP 503"), logged.toList())

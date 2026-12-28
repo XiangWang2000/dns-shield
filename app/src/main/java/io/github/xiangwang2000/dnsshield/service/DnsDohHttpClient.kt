@@ -20,22 +20,6 @@ internal fun OkHttpClient.forDohEndpoint(endpoint: DnsDohEndpoint): OkHttpClient
         .dns(DohBootstrapDns.forEndpoint(endpoint))
         .build()
 
-internal suspend fun OkHttpClient.lookupDoh(
-    endpointUrl: String,
-    query: ParsedDnsQuery,
-    deadline: DnsRequestDeadline,
-    attemptTimeoutMillis: Long? = null,
-    onCallQueued: () -> Unit = {},
-    logFailure: (String) -> Unit
-): ByteArray? = lookupValidatedDoh(
-    endpointUrl = endpointUrl,
-    query = query,
-    deadline = deadline,
-    attemptTimeoutMillis = attemptTimeoutMillis,
-    onCallQueued = onCallQueued,
-    logFailure = logFailure
-)?.wire
-
 internal suspend fun OkHttpClient.lookupValidatedDoh(
     endpointUrl: String,
     query: ParsedDnsQuery,

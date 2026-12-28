@@ -96,14 +96,12 @@ internal class DnsResolverSettingsController(
         showResolverCommandMessage(message, commandId)
     }
 
-    // DNS Servers list
     val dnsServers = dnsDao.getDnsServersFlow().stateIn(
         scope = scope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
 
-    // Current active DNS server configuration in DB
     val activeDnsServer = dnsDao.getActiveDnsServerFlow().stateIn(
         scope = scope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -394,10 +392,10 @@ internal class DnsResolverSettingsController(
                 is ResolverCommandResult.Completed -> {
                     when (result.value) {
                         ResolverCommandApplyStatus.NOT_SAVED -> {
-                            addLog(application.getString(R.string.resolver_delete_last_log))
+                            addLog(application.getString(R.string.resolver_delete_refused))
                             publishResolverNotice(
                                 resolverNoticeCommand,
-                                application.getString(R.string.resolver_delete_last)
+                                application.getString(R.string.resolver_delete_refused)
                             )
                         }
                         ResolverCommandApplyStatus.SAVED_UNSYNCED -> {

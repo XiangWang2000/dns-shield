@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.logError
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService.Companion.ACTION_RELOAD_DOMAIN_POLICY
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService.Companion.ACTION_RESTART
@@ -42,7 +43,7 @@ internal class VpnLifecycleDispatcher(
     ) {
         val message = "Failed to persist explicit VPN $action intent; $consequence"
         logError(TAG, message, exception)
-        addLog(message)
+        addLog(service.getString(R.string.vpn_intent_write_failed))
     }
 
     fun enqueue(command: LifecycleCommand) {
@@ -89,7 +90,7 @@ internal class VpnLifecycleDispatcher(
                     val requestGeneration = lifecycleRequests.nextRequest()
                     if (!prepareVpnStart(startId, "explicit start")) return Service.START_NOT_STICKY
                     val intentWrite = userIntentStore.stageExplicitStart()
-                    addLog("Starting service command received")
+                    addLog(service.getString(R.string.vpn_command_start))
                     enqueue(
                         LifecycleCommand.Start(startId, requestGeneration, intentWrite)
                     )
@@ -99,14 +100,14 @@ internal class VpnLifecycleDispatcher(
                 synchronized(lifecycleDispatchLock) {
                     lifecycleRequests.nextRequest()
                     val intentWrite = userIntentStore.stageExplicitStop()
-                    addLog("Stopping service command received")
+                    addLog(service.getString(R.string.vpn_command_stop))
                     service.stopService(Intent(service, VpnRecoveryService::class.java))
                     enqueue(LifecycleCommand.Stop(startId, intentWrite))
                 }
             }
             ACTION_RESTART -> {
                 synchronized(lifecycleDispatchLock) {
-                    addLog("Restarting service command received")
+                    addLog(service.getString(R.string.vpn_command_restart))
                     val requestGeneration = lifecycleRequests.nextRequest()
                     if (userIntentStore.snapshot().shouldRecoverFromSystemStart(systemAlwaysOnEnabled())) {
                         if (!prepareVpnStart(startId, "restart")) return Service.START_NOT_STICKY
@@ -139,7 +140,7 @@ internal class VpnLifecycleDispatcher(
                 synchronized(lifecycleDispatchLock) {
                     val userIntent = userIntentStore.snapshot()
                     if (userIntent.shouldRecoverFromSystemStart(systemAlwaysOnEnabled())) {
-                        addLog("System recovery command received; restoring the requested VPN state")
+                        addLog(service.getString(R.string.vpn_command_recover))
                         val requestGeneration = lifecycleRequests.nextRequest()
                         if (!prepareVpnStart(startId, "system recovery")) return Service.START_NOT_STICKY
                         enqueue(LifecycleCommand.Start(startId, requestGeneration))
@@ -163,7 +164,7 @@ internal class VpnLifecycleDispatcher(
     }
 
     fun onRevoke() {
-        addLog("VPN connection revoked by system settings")
+        addLog(service.getString(R.string.vpn_command_revoked))
         synchronized(lifecycleDispatchLock) {
             lifecycleRequests.nextRequest()
             val intentWrite = userIntentStore.stageAuthorizationRevoke()

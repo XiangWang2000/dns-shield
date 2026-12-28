@@ -15,7 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * On-device characterization for the production runtime-policy path introduced by PR #24.
+ * On-device characterization of the production runtime-policy path.
  *
  * This benchmark uses the checked-in main APK Public Suffix asset and the same four-entry active.bin
  * fixture as ActiveBlocklistRuntimeInstrumentedTest. Measurements are observations only; no
@@ -54,10 +54,8 @@ class RuntimeDomainPolicyInstrumentedBenchmarkTest {
 
             val coldMeasurement = measureColdActivePolicy(filesDirectory, targetContext.assets)
 
-            // PR #25 took its heap baseline before the first PSL/asset/parser construction, so that
-            // number also includes one-time class/static initialization. After the cold measurement
-            // has completed and its retained objects have been released, take repeated steady-state
-            // measurements with the same code paths already initialized.
+            // The cold heap measurement includes one-time PSL, asset, parser, and class initialization.
+            // After releasing its retained objects, measure steady state with those paths initialized.
             benchmarkSink = null
             forceGc()
             val steadyHeapMeasurement = measureSteadyStateHeap(filesDirectory, targetContext.assets)
@@ -75,8 +73,8 @@ class RuntimeDomainPolicyInstrumentedBenchmarkTest {
                 cachedActiveAssemblyIterations = ASSEMBLY_ITERATIONS,
                 cachedActiveAssemblyMedianNanos = percentile(coldMeasurement.cachedAssemblySamples, 0.50),
                 cachedActiveAssemblyP95Nanos = percentile(coldMeasurement.cachedAssemblySamples, 0.95),
-                // Preserve the PR #25 field for report compatibility. It is intentionally the
-                // cold-inclusive delta and must not be treated as steady retained object size.
+                // Keep the report field for existing consumers. It includes cold initialization and
+                // does not represent steady-state retained object size.
                 approximateActivePolicyRetainedHeapBytes = coldMeasurement.coldInclusiveHeapDeltaBytes,
                 steadyHeapIterations = HEAP_ITERATIONS,
                 steadyExactPolicyRetainedHeapMedianBytes =

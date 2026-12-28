@@ -117,26 +117,9 @@ interface DnsDao {
 
     @Transaction
     suspend fun deleteDnsServerSafely(serverId: Int): Boolean {
-        val allServers = getDnsServersList()
-
-        // 避免刪掉最後一個 DNS
-        if (allServers.size <= 1) {
-            return false
-        }
-
+        // A stale dialog must never change the selected provider implicitly.
         val target = getDnsServerById(serverId) ?: return false
-
-        if (target.isActive) {
-            val fallback = allServers.firstOrNull { it.id != serverId }
-                ?: return false
-
-            // 先切換 active DNS，成功後才刪除舊的
-            val switched = setActiveDnsServer(fallback.id)
-            if (!switched) {
-                return false
-            }
-        }
-
+        if (!target.isCustom || target.isActive || getActiveDnsServer() == null) return false
         return deleteDnsServerById(serverId) > 0
     }
 

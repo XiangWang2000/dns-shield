@@ -28,13 +28,13 @@
 
 ## 其他 VPN、家長監護或受管理網路可能造成衝突
 
-Android 的每個使用者或工作設定檔同一時間只能啟用一個 VPN 服務。啟動另一個 VPN 可能會中斷 DNS Shield，啟動 DNS Shield 也可能中斷原本的 VPN。檢查是否有其他 VPN 或過濾 App 正在執行，一次測試一個獲准使用的 VPN。路由器或家庭過濾、Android「私人 DNS」，以及公司或學校管理的 DNS，也可能改變解析結果或擋住解析器連線。[Android VPN 說明](https://developer.android.com/develop/connectivity/vpn#vpn-service)
+同一個 Android 使用者或工作設定檔一次只能啟用一個 VPN。啟動另一個 VPN 可能會中斷原本的連線。請檢查是否有其他 VPN 或過濾 App 正在執行，並逐一測試獲准使用的 VPN。路由器或家庭過濾、Android「私人 DNS」，以及公司或學校管理的 DNS，也可能改變解析結果或擋住解析器連線。[Android VPN 說明](https://developer.android.com/develop/connectivity/vpn#vpn-service)
 
 在公司或學校管理的裝置，以及設有家長監護的裝置上，請先詢問管理員或監護人，再變更 VPN、DNS、過濾或裝置管理設定，並遵循該裝置適用的規則。
 
 ## 重新開機後防護沒有恢復
 
-可在 Android VPN 設定中替 DNS Shield 開啟「永久連線的 VPN」。到 Android「設定」搜尋「VPN」，開啟 DNS Shield 的設定，再開啟「永久連線的 VPN」。重開機後先解鎖手機，再確認防護狀態。若該設定由管理員控管或無法選用，請聯絡裝置管理員。裝置的電池管理也可能影響背景啟動。
+在 Android「設定」搜尋「VPN」，進入 DNS Shield 的設定並開啟「永久連線的 VPN」。重開機後先解鎖手機，再確認防護狀態。若該設定由管理員控管或無法選用，請聯絡裝置管理員。裝置的電池管理也可能影響背景啟動。
 
 請讓「封鎖未經 VPN 的連線」保持關閉。開啟這項設定後，VPN 無法使用時，網路流量可能會被封鎖。
 

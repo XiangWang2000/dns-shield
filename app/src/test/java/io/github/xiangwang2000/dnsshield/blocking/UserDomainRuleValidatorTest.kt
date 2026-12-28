@@ -17,14 +17,14 @@ class UserDomainRuleValidatorTest {
     @Test
     fun normalizesDomainBeforePublicSuffixValidation() {
         val result = UserDomainRuleValidator.validate(
-            domain = "  SHOP.BÜCHER.example. ",
+            domain = "  SHOP.example.com. ",
             action = DomainRuleAction.ALLOW,
             includeSubdomains = true,
             resolver = resolver
         )
 
         val valid = assertIs<UserDomainRuleValidation.Valid>(result)
-        assertEquals("shop.xn--bcher-kva.example", valid.rule.domain)
+        assertEquals("shop.example.com", valid.rule.domain)
     }
 
     @Test

@@ -12,9 +12,9 @@ class LocalBlocklistParserTest {
     @Test
     fun parsesTextAndSupportedHostsFormsWithCommentsAndNormalization() {
         val source = "\uFEFF" + """# comment
-BÜCHER.Example. # inline comment
+Books.Example. # inline comment
 0.0.0.0 Ads.Example TRACKER.Example
-127.0.0.1 bücher.example
+127.0.0.1 books.example
 ::1 localhost
 192.0.2.1 first.example second.example
 ||ad.example^
@@ -26,7 +26,7 @@ bad..example
         val preview = parse(source.toByteArray(UTF_8))
 
         assertEquals(
-            setOf("xn--bcher-kva.example", "ads.example", "tracker.example"),
+            setOf("books.example", "ads.example", "tracker.example"),
             preview.domains
         )
         assertEquals(1, preview.duplicates)
@@ -74,8 +74,8 @@ widgets.example#@$?#.tile
     }
 
     @Test
-    fun skipsIdnaNormalizedNumericIpAndCountsLongUnsupportedLineOnce() {
-        val normalizedNumericIp = "１２７.０.０.１"
+    fun skipsNumericIpAndCountsLongUnsupportedLineOnce() {
+        val normalizedNumericIp = "127.0.0.1"
         assertEquals("127.0.0.1", DomainNameNormalizer.normalize(normalizedNumericIp))
         val longUnsupportedLine = "192.0.2.1 " + "x ".repeat(1_000_000)
         val source = "$normalizedNumericIp\n$longUnsupportedLine\n"

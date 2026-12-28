@@ -64,12 +64,19 @@ internal class DnsUpstreamResolver(
     )
 
     fun clearIdleSockets() {
-        udpPool.reset()
-        tcpPool.reset()
+        retireIdleSockets().invoke()
+    }
+
+    fun retireIdleSockets(): () -> Unit {
+        val udpEntries = udpPool.retireIdle()
+        val tcpEntries = tcpPool.retireIdle()
+        return {
+            udpPool.closeRetired(udpEntries)
+            tcpPool.closeRetired(tcpEntries)
+        }
     }
 
     fun resetBackoff(resolverGeneration: Int, networkGeneration: Long) {
-        clearIdleSockets()
         dohFailureBackoff.resetForGeneration(DohFailureBackoff.Generation(resolverGeneration, networkGeneration))
     }
 

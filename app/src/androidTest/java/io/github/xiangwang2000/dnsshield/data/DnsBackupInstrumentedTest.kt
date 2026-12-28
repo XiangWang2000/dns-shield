@@ -137,6 +137,70 @@ class DnsBackupInstrumentedTest {
     }
 
     @Test
+    fun subdomainExportDoesNotLoadPslAndImportRequiresValidationBeforeWriting() = runBlocking {
+        val rule = UserDomainRuleEntity(domain = "api.example.com", action = "BLOCK", includeSubdomains = true)
+        dao.insertUserDomainRule(rule)
+        val bytes = DnsBackupRepository(dao) { error("Export must not load the PSL") }.export()
+        assertEquals("BLOCK", dao.getUserDomainRule(rule.domain, true)?.action)
+        assertEquals(1, dao.deleteUserDomainRule(rule.domain, true))
+
+        suspend fun expectRejected(reader: DnsBackupRepository, expected: DnsBackupFailure) {
+            val failure = try {
+                reader.previewImport(bytes)
+                null
+            } catch (exception: DnsBackupException) {
+                exception.failure
+            }
+            assertEquals(expected, failure)
+            assertNull(dao.getUserDomainRule(rule.domain, true))
+        }
+        expectRejected(DnsBackupRepository(dao) { null }, DnsBackupFailure.PUBLIC_SUFFIX_UNAVAILABLE)
+        expectRejected(DnsBackupRepository(dao) { error("unreadable PSL") }, DnsBackupFailure.PUBLIC_SUFFIX_UNAVAILABLE)
+        val forbidden = DnsBackupRepository(dao) { RegistrableDomainResolver { null } }
+        expectRejected(forbidden, DnsBackupFailure.INVALID_CONTENT)
+
+        val preview = repository.previewImport(bytes)
+        assertEquals(1, repository.applyImport(preview).counts.domainRules.added)
+        assertEquals("BLOCK", dao.getUserDomainRule(rule.domain, true)?.action)
+        assertNull(dao.getUserDomainRule(rule.domain, false))
+    }
+
+    @Test
+    fun exportStillRejectsMalformedStoredRules() {
+        for (rule in listOf(
+            UserDomainRuleEntity(domain = "bad..example", action = "BLOCK", includeSubdomains = true),
+            UserDomainRuleEntity(domain = "ok.example", action = "INVALID", includeSubdomains = true)
+        )) {
+            val failure = try {
+                DnsBackupCodec.encode(DnsBackupSnapshot(listOf(rule), emptyList(), emptyList()))
+                null
+            } catch (exception: DnsBackupException) {
+                exception.failure
+            }
+            assertEquals(DnsBackupFailure.INVALID_CONTENT, failure)
+        }
+    }
+
+    @Test
+    fun exactOnlyBackupDoesNotRequirePublicSuffixData() = runBlocking {
+        dao.insertUserDomainRule(
+            UserDomainRuleEntity(
+                domain = "exact.example",
+                action = "BLOCK",
+                includeSubdomains = false
+            )
+        )
+        val repositoryWithoutPublicSuffixData = DnsBackupRepository(dao) {
+            error("Exact-only rules do not need the Public Suffix List")
+        }
+
+        val bytes = repositoryWithoutPublicSuffixData.export()
+        val preview = repositoryWithoutPublicSuffixData.previewImport(bytes)
+
+        assertEquals(1, preview.counts.domainRules.duplicates)
+    }
+
+    @Test
     fun invalidItemRejectsTheWholeBackupBeforeAnyMutation() = runBlocking {
         val invalid = """
             {

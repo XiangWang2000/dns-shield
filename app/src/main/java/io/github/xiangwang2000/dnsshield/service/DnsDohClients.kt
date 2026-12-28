@@ -1,5 +1,6 @@
 package io.github.xiangwang2000.dnsshield.service
 
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import okhttp3.ConnectionPool
@@ -44,6 +45,7 @@ internal class DnsDohClients {
     }
 
     private fun createBaseClient(): OkHttpClient = OkHttpClient.Builder()
+        .proxy(Proxy.NO_PROXY)
         .dns(DohBootstrapDns)
         .dispatcher(
             Dispatcher().apply {

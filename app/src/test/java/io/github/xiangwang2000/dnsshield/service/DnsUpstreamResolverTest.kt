@@ -30,6 +30,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -47,7 +48,7 @@ class DnsUpstreamResolverTest {
         assertFalse(assertIsValidUdpQuery(originalQuery).hasSig0)
         assertEquals(
             ADVERTISED_UDP_BYTES,
-            readU16(originalQuery, DnsTestMessages.queryQuestionEnd(originalQuery) + 3)
+            readUnsignedShort(originalQuery, DnsTestMessages.queryQuestionEnd(originalQuery) + 3)
         )
         val run = runUdpScenario(originalQuery, signRetry = true)
 
@@ -55,7 +56,7 @@ class DnsUpstreamResolverTest {
         assertFalse(run.requests[0].contentEquals(originalQuery))
         assertEquals(
             DnsMessageValidator.MAX_UDP_RESPONSE_BYTES,
-            readU16(run.requests[0], DnsTestMessages.queryQuestionEnd(run.requests[0]) + 3)
+            readUnsignedShort(run.requests[0], DnsTestMessages.queryQuestionEnd(run.requests[0]) + 3)
         )
         assertContentEquals(originalQuery, run.requests[1])
         assertEquals(DnsTransport.PLAINTEXT_UDP, run.outcome.transport)
@@ -74,7 +75,7 @@ class DnsUpstreamResolverTest {
         assertFalse(assertIsValidTcpQuery(originalQuery).hasSig0)
         assertEquals(
             ADVERTISED_UDP_BYTES,
-            readU16(originalQuery, DnsTestMessages.queryQuestionEnd(originalQuery) + 3)
+            readUnsignedShort(originalQuery, DnsTestMessages.queryQuestionEnd(originalQuery) + 3)
         )
         val run = runTcpScenario(originalQuery, signRetry = true)
 
@@ -83,7 +84,7 @@ class DnsUpstreamResolverTest {
         assertFalse(run.requests[0].contentEquals(originalQuery))
         assertEquals(
             DnsMessageValidator.MAX_UDP_RESPONSE_BYTES,
-            readU16(run.requests[0], DnsTestMessages.queryQuestionEnd(run.requests[0]) + 3)
+            readUnsignedShort(run.requests[0], DnsTestMessages.queryQuestionEnd(run.requests[0]) + 3)
         )
         assertContentEquals(originalQuery, run.requests[1])
         assertEquals(DnsTransport.PLAINTEXT_TCP, run.outcome.transport)
@@ -200,7 +201,7 @@ class DnsUpstreamResolverTest {
                     }
                     if (index == 0) first = wire
                     if (index == 1) {
-                        assertFalse(readU16(first, 0) == readU16(wire, 0))
+                        assertFalse(readUnsignedShort(first, 0) == readUnsignedShort(wire, 0))
                         reply(unsignedAnswer(first).apply { this[lastIndex] = 99 })
                     }
                     reply(unsignedAnswer(wire))
@@ -270,7 +271,7 @@ class DnsUpstreamResolverTest {
         }
         assertEquals(transport, outcome.transport)
         val response = assertNotNull(outcome.response)
-        assertEquals(query.transactionId, readU16(response, 0))
+        assertEquals(query.transactionId, readUnsignedShort(response, 0))
         assertEquals(7, response.last().toInt())
     }
 
@@ -304,6 +305,30 @@ class DnsUpstreamResolverTest {
             pool.release(same, true)
         }
         assertTrue(first.socket.isClosed)
+    }
+
+    @Test
+    fun retiredSocketCleanupDoesNotCloseNewGenerationSockets() {
+        val endpoint = DnsUdpUpstreamEndpoint(InetAddress.getByName("127.0.0.1"), 53)
+        val (_, state) = newResolver(endpoint, mutableListOf(), mutableListOf())
+        val pool = DnsPlaintextSocketPool<Socket>({ it.isClosed }, { _, socket -> socket.close() })
+        val old = pool.acquire(state, endpoint, fresh = false) { Socket() }
+        old.nextId()
+        pool.release(old, reusable = true)
+
+        val retired = pool.retireIdle()
+        assertFalse(old.socket.isClosed, "Retiring entries must not close sockets on the caller thread")
+        val current = pool.acquire(state, endpoint, fresh = false) { Socket() }
+        assertNotSame(old.socket, current.socket)
+        current.nextId()
+        pool.release(current, reusable = true)
+
+        pool.closeRetired(retired)
+        assertTrue(old.socket.isClosed)
+        assertFalse(current.socket.isClosed, "Background cleanup must only close detached sockets")
+        val reused = pool.acquire(state, endpoint, fresh = false) { Socket() }
+        assertSame(current.socket, reused.socket)
+        pool.release(reused, reusable = false)
     }
 
     private fun runUdpScenario(originalQuery: ByteArray, signRetry: Boolean): ResolverRun {
@@ -571,16 +596,16 @@ class DnsUpstreamResolverTest {
     }
 
     private fun assertSig0TransactionValid(response: ByteArray, queryWire: ByteArray, keyPair: KeyPair) {
-        val answerAndAuthorityCount = readU16(response, 6) + readU16(response, 8)
+        val answerAndAuthorityCount = readUnsignedShort(response, 6) + readUnsignedShort(response, 8)
         var recordOffset = DnsTestMessages.queryQuestionEnd(response)
         repeat(answerAndAuthorityCount) {
             recordOffset = nextRecordOffset(response, recordOffset)
         }
 
         val keyFieldsOffset = skipWireName(response, recordOffset)
-        assertEquals(KEY_RR_TYPE, readU16(response, keyFieldsOffset))
+        assertEquals(KEY_RR_TYPE, readUnsignedShort(response, keyFieldsOffset))
         val keyDataOffset = keyFieldsOffset + DNS_RR_HEADER_BYTES
-        val keyDataLength = readU16(response, keyFieldsOffset + 8)
+        val keyDataLength = readUnsignedShort(response, keyFieldsOffset + 8)
         val keyRdata = response.copyOfRange(keyDataOffset, keyDataOffset + keyDataLength)
         assertEquals(3, keyRdata[2].toInt() and 0xFF)
         assertEquals(ED25519_DNSSEC_ALGORITHM, keyRdata[3].toInt() and 0xFF)
@@ -590,16 +615,16 @@ class DnsUpstreamResolverTest {
 
         val sigRecordOffset = recordOffset
         val sigFieldsOffset = skipWireName(response, sigRecordOffset)
-        assertEquals(SIG_RR_TYPE, readU16(response, sigFieldsOffset))
-        assertEquals(255, readU16(response, sigFieldsOffset + 2))
+        assertEquals(SIG_RR_TYPE, readUnsignedShort(response, sigFieldsOffset))
+        assertEquals(255, readUnsignedShort(response, sigFieldsOffset + 2))
         val sigDataOffset = sigFieldsOffset + DNS_RR_HEADER_BYTES
-        val sigDataLength = readU16(response, sigFieldsOffset + 8)
+        val sigDataLength = readUnsignedShort(response, sigFieldsOffset + 8)
         val signatureOffset = sigDataOffset + sigDataLength - ED25519_SIGNATURE_BYTES
         assertTrue(signatureOffset >= sigDataOffset)
         val signaturePrefix = response.copyOfRange(sigDataOffset, signatureOffset)
-        assertEquals(0, readU16(signaturePrefix, 0))
+        assertEquals(0, readUnsignedShort(signaturePrefix, 0))
         assertEquals(ED25519_DNSSEC_ALGORITHM, signaturePrefix[2].toInt() and 0xFF)
-        assertEquals(expectedKeyTag, readU16(signaturePrefix, 16))
+        assertEquals(expectedKeyTag, readUnsignedShort(signaturePrefix, 16))
         assertContentEquals(
             DnsTestMessages.encodedName(SIGNER_NAME),
             signaturePrefix.copyOfRange(SIG_FIXED_RDATA_BYTES, signaturePrefix.size)
@@ -608,7 +633,7 @@ class DnsUpstreamResolverTest {
 
         val signature = response.copyOfRange(signatureOffset, sigDataOffset + sigDataLength)
         val responseWithoutSig0 = response.copyOfRange(0, sigRecordOffset).also {
-            writeU16(it, 10, readU16(it, 10) - 1)
+            writeU16(it, 10, readUnsignedShort(it, 10) - 1)
         }
         val signedData = signaturePrefix + queryWire + responseWithoutSig0
         val verifier = Signature.getInstance("Ed25519").apply {
@@ -677,7 +702,7 @@ class DnsUpstreamResolverTest {
 
     private fun nextRecordOffset(message: ByteArray, recordOffset: Int): Int {
         val fieldsOffset = skipWireName(message, recordOffset)
-        val rdataLength = readU16(message, fieldsOffset + 8)
+        val rdataLength = readUnsignedShort(message, fieldsOffset + 8)
         return fieldsOffset + DNS_RR_HEADER_BYTES + rdataLength
     }
 
@@ -693,8 +718,6 @@ class DnsUpstreamResolverTest {
         }
     }
 
-    private fun readU16(bytes: ByteArray, offset: Int): Int =
-        ((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)
 
     private fun writeU16(bytes: ByteArray, offset: Int, value: Int) {
         bytes[offset] = (value ushr 8).toByte()

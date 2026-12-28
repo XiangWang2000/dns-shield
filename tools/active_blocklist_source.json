@@ -5,33 +5,33 @@
     "advanced_adguard_rules": "Ignored; no full AdGuard engine is executed.",
     "algorithm": "dns-shield-merged-adblock-hosts-v1",
     "base_exclusion": "Exclude a candidate that equals a base domain or has a base domain as any ancestor.",
-    "builtin_exclusion": "Exclude candidates matched by the pinned current BuiltInDomainMatcher semantics.",
+    "builtin_exclusion": "Exclude candidates covered by the pinned v1 built-in rule table.",
     "canonical_encoding": "ASCII",
     "canonical_line_endings": "LF",
     "canonical_serialization": "Sorted unique domains, one per line, trailing LF.",
     "counts": {
       "base_domains": 102241,
       "base_parsed_domains": 102241,
-      "excluded_by_base": 40682,
-      "excluded_by_builtin_matcher": 1714,
+      "excluded_by_base": 37953,
+      "excluded_by_builtin_matcher": 2418,
       "excluded_by_simple_exceptions": 0,
-      "extra_domains": 145314,
-      "ignored_noncomment_rule_lines": 876,
-      "merged_domains": 247555,
-      "merged_hashes": 247555,
-      "simple_block_domains": 187710,
-      "simple_block_rule_lines": 187710,
+      "extra_domains": 170678,
+      "ignored_noncomment_rule_lines": 886,
+      "merged_domains": 272919,
+      "merged_hashes": 272919,
+      "simple_block_domains": 211049,
+      "simple_block_rule_lines": 211049,
       "simple_exception_domains": 11,
       "simple_exception_rule_lines": 11
     },
     "exception_order": "Apply simple exceptions after base and built-in exclusions."
   },
   "schema_version": 2,
-  "source_date": "2026-11-05",
+  "source_date": "2026-12-28",
   "source_name": "1Hosts Lite + AdGuard DNS Filter",
-  "source_revision": "7a4588e87bcf7e86e0b8169d391b8422bd3c5d36+bef5669f914c1d2419e732feeefde79fcdca0eab",
-  "source_sha256": "a81b5e644508bb029548fdc7a0ae40938222cb287fd3ff25f7abc178ed941989",
-  "source_size": 5165979,
+  "source_revision": "7a4588e87bcf7e86e0b8169d391b8422bd3c5d36+9cd909f373d186e19ad40ee0928a7cf4044c16e3",
+  "source_sha256": "aafa734128694154fe09823efc6a5b1f1a49362b1f1001bf4f077426a04aa8f1",
+  "source_size": 5698561,
   "sources": [
     {
       "git_blob_sha1": "cb9cbb56e45fb4219e0a45de0f32e67cc16f6540",
@@ -46,16 +46,16 @@
       "source_url": "https://raw.githubusercontent.com/badmojr/1Hosts/7a4588e87bcf7e86e0b8169d391b8422bd3c5d36/Lite/domains.wildcards"
     },
     {
-      "git_blob_sha1": "f25eff73fdcab1e93a5657f7cfbe4ffb7384024f",
+      "git_blob_sha1": "222be67928ba7029ba044d1f5ac2bf79f9e05ada",
       "license": "GPL-3.0",
       "license_url": "https://github.com/AdguardTeam/AdGuardSDNSFilter/blob/7b09ea4210e3c480f5e8f2dc528d3b751317276e/LICENSE",
-      "source_date": "2026-11-05",
+      "source_date": "2026-12-28",
       "source_name": "AdguardTeam/AdGuardSDNSFilter",
       "source_path": "Filters/filter.txt",
-      "source_revision": "bef5669f914c1d2419e732feeefde79fcdca0eab",
-      "source_sha256": "2bfb2cb0e71439de8d0cbbd44cb91716561d6ef7592026ea5d26718b19400ee3",
-      "source_size": 4609962,
-      "source_url": "https://raw.githubusercontent.com/AdguardTeam/AdGuardSDNSFilter/bef5669f914c1d2419e732feeefde79fcdca0eab/Filters/filter.txt"
+      "source_revision": "9cd909f373d186e19ad40ee0928a7cf4044c16e3",
+      "source_sha256": "290a130d35c4137d78fa1dc66fbbee85530f58990d78267b25bad4cc8b9c626d",
+      "source_size": 5175662,
+      "source_url": "https://raw.githubusercontent.com/AdguardTeam/AdGuardSDNSFilter/9cd909f373d186e19ad40ee0928a7cf4044c16e3/Filters/filter.txt"
     }
   ]
 }

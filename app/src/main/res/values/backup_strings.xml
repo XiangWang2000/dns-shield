@@ -22,4 +22,5 @@
     <string name="backup_too_large">備份上限為 4 MiB 和 10,000 個項目。</string>
     <string name="backup_unsupported">這個備份格式或版本不受支援。請選擇 DNS Shield 匯出的備份檔。</string>
     <string name="backup_invalid">備份檔有無效的設定，請選擇其他備份。</string>
+    <string name="backup_public_suffix_unavailable">目前無法載入公用尾碼清單，無法驗證包含子網域的規則。請稍後再試。</string>
 </resources>

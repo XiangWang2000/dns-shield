@@ -195,7 +195,7 @@ def simple_adguard_rules(source: bytes) -> tuple[list[str], list[str], int]:
     return block_rules, exception_rules, ignored_rule_lines
 
 
-# The merge can omit an entry only when Android's BuiltInDomainMatcher covers it.
+# Pinned v1 exclusions. New runtime rules must not alter the reproducible source snapshot.
 BUILTIN_EXACT_BLOCKS = {
     "doubleclick.net",
     "admob.com",

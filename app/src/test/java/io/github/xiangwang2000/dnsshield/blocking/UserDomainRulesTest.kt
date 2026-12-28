@@ -7,10 +7,10 @@ import kotlin.test.assertNull
 
 class UserDomainRulesTest {
     @Test
-    fun normalizesIdnCaseAndOneTrailingDot() {
+    fun normalizesAsciiCaseAndOneTrailingDot() {
         assertEquals(
-            "xn--bcher-kva.example",
-            DomainNameNormalizer.normalize("  BÜCHER.Example.  ")
+            "example.com",
+            DomainNameNormalizer.normalize("  EXAMPLE.COM.  ")
         )
     }
 
@@ -49,7 +49,7 @@ class UserDomainRulesTest {
     }
 
     @Test
-    fun queryNamesRespectLabelBoundariesAndKeepTheIdnFallback() {
+    fun queryNamesRespectLabelBoundariesAndKeepAsciiPunycode() {
         val label = "a".repeat(63)
         val longest = "$label.$label.$label." + "b".repeat(61)
         for (name in listOf("a", "a-9.test", "_sip._tcp.example.com", "xn--bcher-kva.example", longest)) {
@@ -62,7 +62,7 @@ class UserDomainRulesTest {
             assertNull(DomainNameNormalizer.normalizeQuery(name), name)
         }
         assertEquals("_sip._tcp.example.com", DomainNameNormalizer.normalizeQuery(" _SIP._TCP.Example.COM. "))
-        assertEquals("xn--bcher-kva.example", DomainNameNormalizer.normalizeQuery("B\u00dcCHER\u3002Example."))
+        assertEquals("xn--bcher-kva.example", DomainNameNormalizer.normalizeQuery("xn--bcher-kva.example"))
         assertNull(DomainNameNormalizer.normalize("_sip._tcp.example.com"))
     }
 
@@ -138,11 +138,11 @@ class UserDomainRulesTest {
     @Test
     fun lastDuplicateDomainAndScopeWinsAfterNormalization() {
         val matcher = matcher(
-            UserDomainRule("BÜCHER.example.", DomainRuleAction.ALLOW, includeSubdomains = true),
-            UserDomainRule("xn--bcher-kva.example", DomainRuleAction.BLOCK, includeSubdomains = true)
+            UserDomainRule("Books.example.", DomainRuleAction.ALLOW, includeSubdomains = true),
+            UserDomainRule("BOOKS.EXAMPLE", DomainRuleAction.BLOCK, includeSubdomains = true)
         )
 
-        assertEquals(DomainRuleAction.BLOCK, matcher.decisionFor("child.bücher.example"))
+        assertEquals(DomainRuleAction.BLOCK, matcher.decisionFor("child.books.example"))
     }
 
     private fun matcher(vararg rules: UserDomainRule) = UserDomainRuleMatcher(rules.asIterable())

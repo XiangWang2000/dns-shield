@@ -71,7 +71,7 @@ internal object DnsTcpUpstreamClient {
         }
     }
 
-    /** Blocking variant retained for precise socket-level tests. */
+    /** Used directly by socket-level tests. */
     fun queryBlocking(
         socket: Socket,
         query: ParsedDnsQuery,

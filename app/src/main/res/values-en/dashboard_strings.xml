@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dashboard_vpn_permission_required">Allow the Android VPN connection request to turn on DNS protection.</string>
-    <string name="dashboard_vpn_start_failed">Could not start the VPN. Try again later. %1$s</string>
+    <string name="dashboard_vpn_start_failed">Could not start the VPN. Check VPN permissions in Android settings and try again.</string>
     <string name="dashboard_notification_permission_denied">Notifications are disabled. Protection will keep running, but the persistent notification will not appear.</string>
     <string name="dashboard_status_blocking_paused">Blocking paused</string>
     <string name="dashboard_status_protection_off">Protection is off</string>
@@ -26,7 +26,7 @@
     <string name="dashboard_description_online">Processing system DNS queries through the local VPN.</string>
     <string name="dashboard_description_starting">Setting up the local VPN connection.</string>
     <string name="dashboard_description_stopping">Please wait while the VPN connection closes.</string>
-    <string name="dashboard_description_error">Try again or check the activity log for details.</string>
+    <string name="dashboard_description_error">Check VPN permissions and whether another VPN is running. If protection still fails to start, check the activity log.</string>
     <string name="dashboard_description_stopped">Turn on protection to apply DNS settings and domain rules.</string>
     <string name="dashboard_pause_time_remaining">%1$s remaining</string>
     <string name="dashboard_pause_resume">Resume blocking now</string>
@@ -68,7 +68,7 @@
     <string name="dashboard_scope_details">DNS Shield handles only IPv4 and IPv6 UDP/TCP port 53 queries sent to the local VPN address. It cannot intercept apps that choose another DNS address, use their own DoH or DoT, or connect directly to an IP address. Other network traffic uses the original connection.</string>
     <string name="dashboard_scope_limitations">DoH uses HTTPS encryption. With unencrypted fallback enabled, queries can use UDP/53 or TCP/53. DNS Shield does not validate DNSSEC locally and cannot block only the ads on a domain.</string>
     <string name="dashboard_delete_dns_title">Delete DNS settings?</string>
-    <string name="dashboard_delete_dns_message">“%1$s” will be deleted. If it is the selected DNS, the system will switch to another configuration.</string>
+    <string name="dashboard_delete_dns_message">Delete “%1$s”?</string>
     <string name="dashboard_delete">Delete</string>
     <string name="dashboard_keep">Keep</string>
     <string name="dashboard_vpn_settings_not_found">Search for “VPN” in Android Settings.</string>
@@ -178,4 +178,6 @@
     <string name="dashboard_form_save_failed">Could not save DNS settings. Try again later.</string>
     <string name="dashboard_saving">Saving…</string>
     <string name="dashboard_cancel">Cancel</string>
+    <string name="dashboard_active_dns_title">Switch resolvers first</string>
+    <string name="dashboard_active_dns_message">“%1$s” is in use. Select another DNS resolver before deleting this one.</string>
 </resources>

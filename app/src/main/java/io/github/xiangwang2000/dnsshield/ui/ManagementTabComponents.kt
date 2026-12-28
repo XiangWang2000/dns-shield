@@ -90,11 +90,12 @@ internal fun LogModeChoice(
 }
 
 internal fun getLogColor(log: String): Color {
+    // Only the leading status marker is trusted. Domain and app names may contain arbitrary words.
+    val message = log.substringAfter("] ", log)
     return when {
-        log.contains("🛡️") || log.contains("攔截") || log.contains("[Blocked]", ignoreCase = true) -> CyberAmber
-        log.contains("✓") || log.contains("成功") || log.contains("Resolved", ignoreCase = true) -> CyberEmeraldGlow
-        log.contains("✗") || log.contains("Err", ignoreCase = true) || log.contains("失敗") ||
-            log.contains("failed", ignoreCase = true) || log.contains("Could not", ignoreCase = true) -> CyberCrimson
+        message.startsWith("🛡") -> CyberAmber
+        message.startsWith("✓") -> CyberEmeraldGlow
+        message.startsWith("✗") -> CyberCrimson
         else -> ColorTextPrimary
     }
 }

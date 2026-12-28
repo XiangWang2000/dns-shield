@@ -3,6 +3,6 @@
     <item
         android:width="72dp"
         android:height="72dp"
-        android:drawable="@drawable/dns_shield_icon_1780828904628"
+        android:drawable="@drawable/dns_shield_icon"
         android:gravity="center" />
 </layer-list>

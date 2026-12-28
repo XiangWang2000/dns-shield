@@ -59,6 +59,8 @@ internal class DnsPlaintextSocketPool<S : Closeable>(
         fresh: Boolean,
         open: () -> S
     ): Entry<S> {
+        var stale: ArrayList<Entry<S>>? = null
+        var reusable: Entry<S>? = null
         val generation = synchronized(idle) {
             if (!fresh) {
                 val now = nanoTime()
@@ -67,15 +69,18 @@ internal class DnsPlaintextSocketPool<S : Closeable>(
                     val entry = iterator.next()
                     if (closed(entry.socket) || !entry.reusable(now)) {
                         iterator.remove()
-                        dispose(entry.resolverId, entry.socket)
+                        (stale ?: ArrayList<Entry<S>>().also { stale = it }).add(entry)
                     } else if (entry.matches(state, target)) {
                         iterator.remove()
-                        return entry
+                        reusable = entry
+                        break
                     }
                 }
             }
             epoch
         }
+        stale?.let(::closeRetired)
+        reusable?.let { return it }
         // Protect, connect and all other potentially blocking I/O run outside the pool lock.
         return Entry(open(), target, state.server.id, state.resolverGeneration,
             state.underlyingNetworkGeneration, state.sessionGeneration, generation, nanoTime())
@@ -93,11 +98,16 @@ internal class DnsPlaintextSocketPool<S : Closeable>(
         dispose(entry.resolverId, entry.socket)
     }
 
-    fun reset() = synchronized(idle) {
+    fun retireIdle(): List<Entry<S>> = synchronized(idle) {
         epoch++
-        idle.forEach { dispose(it.resolverId, it.socket) }
-        idle.clear()
+        idle.toList().also { idle.clear() }
     }
+
+    fun closeRetired(entries: List<Entry<S>>) {
+        entries.forEach { dispose(it.resolverId, it.socket) }
+    }
+
+    fun reset() = closeRetired(retireIdle())
 
     private companion object {
         const val MAX_IDLE = 4

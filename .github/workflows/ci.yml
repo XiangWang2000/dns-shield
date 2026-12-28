@@ -151,7 +151,7 @@ jobs:
     timeout-minutes: 45
     env:
       API24_TEST_CLASSES: >-
-        io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest
+        io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.DomainNameNormalizerInstrumentedTest
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -244,18 +244,32 @@ jobs:
       matrix:
         include:
           - suite: debug
+            api-level: 34
             cache: core
             commands: |
-              ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEVICE_TEST_CLASSES"
+              adb shell wm size 540x1200
+              adb shell wm density 210
+              adb shell settings put system screen_off_timeout 1800000
+              adb shell input keyevent KEYCODE_WAKEUP
+              adb shell wm dismiss-keyguard
+              ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEVICE_TEST_CLASSES" || { adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|isStatusBarKeyguard'; exit 1; }
           - suite: vpn
+            api-level: 34
             cache: isolated
             commands: |
               ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnLifecycleTest :app:connectedVpnLifecycleTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnFailedStartRecoveryInstrumentedTest
               ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnTunnelTest :app:installVpnTunnelTest
               adb shell cmd appops set --user current io.github.xiangwang2000.dnsshield.vpntunneltest ACTIVATE_VPN allow
               adb shell pm grant io.github.xiangwang2000.dnsshield.vpntunneltest android.permission.POST_NOTIFICATIONS
-              ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnTunnelTest :app:connectedVpnTunnelTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnTunnelRegressionInstrumentedTest#committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent
+              ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnTunnelTest :app:connectedVpnTunnelTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnTunnelRegressionInstrumentedTest
+          - suite: upstream
+            api-level: 35
+            cache: isolated
+            commands: |
+              pwsh -NoProfile -File ./verify.ps1 -Scope Isolated -Variants upstream-dns,vpn-network-recovery -ReuseGradleDaemon
+              pwsh -NoProfile -File ./tools/test-vpn-regressions.ps1 -Serial "$ANDROID_SERIAL"
           - suite: release
+            api-level: 34
             cache: device
             commands: bash tools/verify-release-logcat.sh
     runs-on: ubuntu-24.04
@@ -264,7 +278,7 @@ jobs:
       # Consent-free coverage that must pass on a freshly booted emulator.
       # The VPN suite grants VPN tunnel consent only after VPN lifecycle tests the unapproved state.
       DEVICE_TEST_CLASSES: >-
-        io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsBackupInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest,io.github.xiangwang2000.dnsshield.data.UserDomainRuleSaveInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionBlocklistAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionPublicSuffixMainAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.service.Ipv6ResolverSettingsInstrumentedTest,io.github.xiangwang2000.dnsshield.service.NativeDnsTcpRuntimeInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.InstalledAppsLoadingInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.VpnStartAuthorizationInstrumentedTest,io.github.xiangwang2000.dnsshield.update.GitHubAppUpdatesInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AndroidUpdateArchiveInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.LocalBlocklistControllerInstrumentedTest,io.github.xiangwang2000.dnsshield.ui.LocalBlocklistManagerInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AppUpdateViewModelInstrumentedTest
+        io.github.xiangwang2000.dnsshield.blocking.DomainNameNormalizerInstrumentedTest,io.github.xiangwang2000.dnsshield.ui.DashboardUsabilityInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsBackupInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest,io.github.xiangwang2000.dnsshield.data.UserDomainRuleSaveInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionBlocklistAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionPublicSuffixMainAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.service.Ipv6ResolverSettingsInstrumentedTest,io.github.xiangwang2000.dnsshield.service.NativeDnsTcpRuntimeInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.InstalledAppsLoadingInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.VpnStartAuthorizationInstrumentedTest,io.github.xiangwang2000.dnsshield.update.GitHubAppUpdatesInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AndroidUpdateArchiveInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.LocalBlocklistControllerInstrumentedTest,io.github.xiangwang2000.dnsshield.ui.LocalBlocklistManagerInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AppUpdateViewModelInstrumentedTest
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -331,8 +345,9 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
-          target: google_apis
+          api-level: ${{ matrix.api-level }}
+          # A stalled Nexus Launcher can cover the accessibility test window with an ANR dialog.
+          target: ${{ (matrix.suite == 'debug' || matrix.suite == 'upstream') && 'default' || 'google_apis' }}
           arch: x86_64
           profile: pixel_6
           disable-animations: true
@@ -342,7 +357,7 @@ jobs:
           script: ${{ matrix.commands }}
 
       - name: Stop VPN Gradle daemon
-        if: always() && matrix.suite == 'vpn' && steps.java.outcome == 'success'
+        if: always() && (matrix.suite == 'vpn' || matrix.suite == 'upstream') && steps.java.outcome == 'success'
         run: ./gradlew --stop
 
       - name: Verify Release APK signature
@@ -350,12 +365,8 @@ jobs:
         shell: pwsh
         run: |
           # The privacy probe built and installed this exact APK with an ephemeral CI key.
-          $buildTools = Get-ChildItem -LiteralPath (Join-Path $env:ANDROID_HOME 'build-tools') -Directory |
-            Sort-Object LastWriteTime -Descending
-          $apksigner = $buildTools | ForEach-Object { Join-Path $_.FullName 'apksigner' } |
-            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-          if (-not $apksigner) { throw 'Could not find apksigner in the Android SDK.' }
           . (Join-Path $PWD 'tools/release-guards.ps1')
+          $apksigner = (Get-ReleaseBuildTools -SdkRoot $env:ANDROID_HOME).ApkSigner
           $null = Get-ApkSignerDigests -ApkSignerPath $apksigner -ApkPath 'app/build/outputs/apk/release/app-release.apk'
           'Verified the Release APK signature, packaged assets and Logcat privacy on the same build.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
 

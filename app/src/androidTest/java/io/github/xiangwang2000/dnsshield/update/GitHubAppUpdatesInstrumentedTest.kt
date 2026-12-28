@@ -6,6 +6,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -24,7 +25,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-
 @RunWith(AndroidJUnit4::class)
 class GitHubAppUpdatesInstrumentedTest {
     private lateinit var cacheDir: File
@@ -46,13 +46,13 @@ class GitHubAppUpdatesInstrumentedTest {
     @Test
     fun olderAndEqualStableReleasesAreIgnored() = runBlocking {
         for (tag in listOf("v1.4.9", "v1.5.0")) {
-            assertNull(updates(releaseJson(tag = tag, includeAssets = false)).check("1.5.0"))
+            assertNull(updates(releasesJson(releaseJson(tag = tag, includeAssets = false))).check("1.5.0"))
         }
     }
 
     @Test
     fun newerStableReleaseProvidesVersionAndSize() = runBlocking {
-        val result = updates(releaseJson()).check("1.5.0")
+        val result = updates(releasesJson(releaseJson())).check("1.5.0")
 
         assertEquals("1.6.0", result?.versionName)
         assertEquals(APK_BYTES.size.toLong(), result?.sizeBytes)
@@ -60,15 +60,45 @@ class GitHubAppUpdatesInstrumentedTest {
 
     @Test
     fun draftsAndPrereleasesAreIgnored() = runBlocking {
-        assertNull(updates(releaseJson(tag = "v2.0.0", draft = true, includeAssets = false)).check("1.5.0"))
-        assertNull(updates(releaseJson(tag = "v2.0.0-rc.1", prerelease = true, includeAssets = false)).check("1.5.0"))
+        assertNull(updates(releasesJson(releaseJson(tag = "v2.0.0", draft = true, includeAssets = false))).check("1.5.0"))
+        assertNull(updates(releasesJson(releaseJson(tag = "v2.0.0-rc.1", prerelease = true, includeAssets = false))).check("1.5.0"))
+    }
+
+    @Test
+    fun highestSemanticVersionWinsOverMostRecentlyCreatedRelease() = runBlocking {
+        val result = updates(
+            releasesJson(releaseJson(tag = "v1.9.5"), releaseJson(tag = "v1.10.0"))
+        ).check("1.9.4")
+
+        assertEquals("1.10.0", result?.versionName)
+    }
+
+    @Test
+    fun backfilledOlderReleaseDoesNotHideNewerSemanticVersion() = runBlocking {
+        val result = updates(
+            releasesJson(releaseJson(tag = "v1.10.0"), releaseJson(tag = "v1.9.5"))
+        ).check("1.9.5")
+
+        assertEquals("1.10.0", result?.versionName)
+    }
+
+    @Test
+    fun highestStableReleaseWithoutApkFallsBackToNextInstallableVersion() = runBlocking {
+        val result = updates(
+            releasesJson(
+                releaseJson(tag = "v1.9.5"),
+                releaseJson(tag = "v1.10.0", assetName = "other.apk")
+            )
+        ).check("1.9.4")
+
+        assertEquals("1.9.5", result?.versionName)
     }
 
     @Test
     fun newerReleaseWithoutApkAssetFails() {
         assertThrows(IOException::class.java) {
             runBlocking {
-                updates(releaseJson(assetName = "other.apk")).check("1.5.0")
+                updates(releasesJson(releaseJson(assetName = "other.apk"))).check("1.5.0")
             }
         }
     }
@@ -83,7 +113,7 @@ class GitHubAppUpdatesInstrumentedTest {
         for (url in invalidUrls) {
             assertThrows(IOException::class.java) {
                 runBlocking {
-                    updates(releaseJson(assetUrl = url)).check("1.5.0")
+                    updates(releasesJson(releaseJson(assetUrl = url))).check("1.5.0")
                 }
             }
         }
@@ -93,14 +123,14 @@ class GitHubAppUpdatesInstrumentedTest {
     fun malformedSha256FailsBeforeDownload() {
         assertThrows(IOException::class.java) {
             runBlocking {
-                updates(releaseJson(digest = "sha256:xyz")).check("1.5.0")
+                updates(releasesJson(releaseJson(digest = "sha256:xyz"))).check("1.5.0")
             }
         }
     }
 
     @Test
     fun verifiedApkBytesAreWrittenToCache() = runBlocking {
-        val service = updates(releaseJson())
+        val service = updates(releasesJson(releaseJson()))
         val update = service.check("1.5.0")!!
         val file = service.download(update, cacheDir)
 
@@ -112,7 +142,7 @@ class GitHubAppUpdatesInstrumentedTest {
 
     @Test
     fun sha256MismatchDeletesPartialDownload() = runBlocking {
-        val service = updates(releaseJson(digest = "sha256:" + "0".repeat(64)))
+        val service = updates(releasesJson(releaseJson(digest = "sha256:" + "0".repeat(64))))
         val update = service.check("1.5.0")!!
 
         assertThrows(IOException::class.java) {
@@ -122,9 +152,63 @@ class GitHubAppUpdatesInstrumentedTest {
     }
 
     @Test
+    fun verifiedApkIsReusedAndOlderUpdateApksAreRemoved() = runBlocking {
+        val requests = AtomicInteger()
+        val firstService = updates(releasesJson(releaseJson(tag = "v1.6.0")), apkRequests = requests)
+        val first = firstService.download(firstService.check("1.5.0")!!, cacheDir)
+        assertEquals(1, requests.get())
+
+        val reused = firstService.download(firstService.check("1.5.0")!!, cacheDir)
+        assertEquals(first, reused)
+        assertEquals(1, requests.get())
+
+        val nextService = updates(releasesJson(releaseJson(tag = "v1.7.0")), apkRequests = requests, apkTag = "v1.7.0")
+        val stalePartial = File(cacheDir, "dns-shield-update-stale.part")
+        stalePartial.writeText("partial")
+        assertTrue(stalePartial.setLastModified(System.currentTimeMillis() - 6 * 60_000L))
+        val next = nextService.download(nextService.check("1.6.0")!!, cacheDir)
+        assertTrue(first != next)
+        assertTrue(!first.exists())
+        assertTrue(!stalePartial.exists())
+        assertEquals(1, cacheDir.listFiles().orEmpty().size)
+    }
+
+    @Test
+    fun sameVersionWithDifferentDigestReplacesCachedApk() = runBlocking {
+        val firstService = updates(releasesJson(releaseJson(tag = "v1.6.0")))
+        val first = firstService.download(firstService.check("1.5.0")!!, cacheDir)
+        val replacementBytes = "replacement apk payload".toByteArray(Charsets.UTF_8)
+        val replacementDigest = "sha256:" + sha256(replacementBytes)
+        val replacementService = updates(
+            releasesJson(
+                releaseJson(
+                    tag = "v1.6.0",
+                    digest = replacementDigest,
+                    size = replacementBytes.size.toLong()
+                )
+            ),
+            assetBytes = replacementBytes
+        )
+
+        val replacement = replacementService.download(replacementService.check("1.5.0")!!, cacheDir)
+
+        assertTrue(first != replacement)
+        assertTrue(!first.exists())
+        assertArrayEquals(replacementBytes, replacement.readBytes())
+        assertEquals(1, cacheDir.listFiles().orEmpty().size)
+    }
+
+    @Test
+    fun oversizedReleaseListIsRejected() {
+        assertThrows(IOException::class.java) {
+            runBlocking { updates("[" + " ".repeat(2 * 1024 * 1024) + "]").check("1.5.0") }
+        }
+    }
+
+    @Test
     fun oversizedDownloadIsStoppedAndDeleted() = runBlocking {
         val service = updates(
-            releaseJson(size = (APK_BYTES.size - 1).toLong()),
+            releasesJson(releaseJson(size = (APK_BYTES.size - 1).toLong())),
             assetBytes = APK_BYTES
         )
         val update = service.check("1.5.0")!!
@@ -135,16 +219,28 @@ class GitHubAppUpdatesInstrumentedTest {
         assertTrue(cacheDir.listFiles().orEmpty().isEmpty())
     }
 
-    private fun updates(release: String, assetBytes: ByteArray = APK_BYTES): GitHubAppUpdates {
+    private fun updates(
+        releases: String,
+        assetBytes: ByteArray = APK_BYTES,
+        apkRequests: AtomicInteger = AtomicInteger(),
+        apkTag: String = "v1.6.0"
+    ): GitHubAppUpdates {
         val interceptor = Interceptor { chain ->
             val request = chain.request()
             assertTrue("Requests must use HTTPS", request.url.isHttps)
             assertNull(request.header("Authorization"))
             assertNull(request.header("Proxy-Authorization"))
             assertNull(request.header("Cookie"))
+            if (request.url.encodedPath == RELEASES_PATH) {
+                assertEquals("100", request.url.queryParameter("per_page"))
+            }
             val body = when (request.url.encodedPath) {
-                LATEST_PATH -> release.toResponseBody(JSON_MEDIA_TYPE)
-                APK_PATH -> assetBytes.toResponseBody(APK_MEDIA_TYPE)
+                RELEASES_PATH -> releases.toResponseBody(JSON_MEDIA_TYPE)
+                "/XiangWang2000/dns-shield/releases/download/$apkTag/app-release.apk" -> {
+                    assertEquals(officialUrl(apkTag), request.url.toString())
+                    apkRequests.incrementAndGet()
+                    assetBytes.toResponseBody(APK_MEDIA_TYPE)
+                }
                 else -> throw AssertionError("Unexpected request URL: " + request.url)
             }
             Response.Builder()
@@ -157,6 +253,8 @@ class GitHubAppUpdatesInstrumentedTest {
         }
         return GitHubAppUpdates(OkHttpClient.Builder().addInterceptor(interceptor).build())
     }
+
+    private fun releasesJson(vararg releases: String): String = "[${releases.joinToString(",")}]"
 
     private fun releaseJson(
         tag: String = "v1.6.0",
@@ -191,8 +289,7 @@ class GitHubAppUpdatesInstrumentedTest {
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private companion object {
-        const val LATEST_PATH = "/repos/XiangWang2000/dns-shield/releases/latest"
-        const val APK_PATH = "/XiangWang2000/dns-shield/releases/download/v1.6.0/app-release.apk"
+        const val RELEASES_PATH = "/repos/XiangWang2000/dns-shield/releases"
         val APK_BYTES = "fake apk payload".toByteArray(Charsets.UTF_8)
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
         val APK_MEDIA_TYPE = "application/octet-stream".toMediaType()

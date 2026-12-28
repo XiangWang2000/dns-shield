@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory = $true)]
     [ValidateNotNullOrEmpty()]
-    [string]$BaselineApk
+    [string]$BaselineApk,
+    [ValidatePattern('^emulator-[0-9]+$')][string]$DeviceSerial
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,22 +47,9 @@ if (-not $SdkRoot) {
     throw "Android SDK was not found; cannot verify APK metadata and signature."
 }
 
-$BuildTools = Get-ChildItem -LiteralPath (Join-Path $SdkRoot "build-tools") -Directory |
-    Sort-Object LastWriteTime -Descending
-$ApkSigner = $BuildTools |
-    ForEach-Object { Join-Path $_.FullName "apksigner.bat" } |
-    Where-Object { Test-Path -LiteralPath $_ } |
-    Select-Object -First 1
-$Aapt = $BuildTools |
-    ForEach-Object { Join-Path $_.FullName "aapt.exe" } |
-    Where-Object { Test-Path -LiteralPath $_ } |
-    Select-Object -First 1
-if (-not $ApkSigner) {
-    throw "apksigner.bat was not found under $SdkRoot\build-tools."
-}
-if (-not $Aapt) {
-    throw "aapt.exe was not found under $SdkRoot\build-tools."
-}
+$BuildTools = Get-ReleaseBuildTools -SdkRoot $SdkRoot
+$ApkSigner = $BuildTools.ApkSigner
+$Aapt = $BuildTools.Aapt2
 
 $BaselineMetadata = Get-ApkMetadata -AaptPath $Aapt -ApkPath $BaselineApk
 $BaselineSignerDigests = Get-ApkSignerDigests -ApkSignerPath $ApkSigner -ApkPath $BaselineApk
@@ -74,6 +62,12 @@ Write-Host "==> Running repository verification"
 & .\verify.ps1
 if ($LASTEXITCODE -ne 0) {
     throw "Repository verification failed with exit code $LASTEXITCODE."
+}
+
+if ($DeviceSerial) {
+    & (Join-Path $PSScriptRoot "test-vpn-regressions.ps1") -Serial $DeviceSerial -IncludeTunnel
+} else {
+    Write-Warning "No -DeviceSerial specified. This build does not verify VPN behavior on a device."
 }
 
 Write-Host "==> Building signed release APK"

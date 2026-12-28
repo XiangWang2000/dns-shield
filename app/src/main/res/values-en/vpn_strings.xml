@@ -22,8 +22,8 @@
     <string name="vpn_active_resolver_missing">[DNS settings] Could not find the active resolver.</string>
     <string name="vpn_ipv6_address_conflict">The virtual IPv6 DNS address conflicts with this network. Switch networks and restart protection.</string>
     <string name="vpn_ipv4_address_conflict">The IPv4 address used for protection conflicts with this network. Switch networks and turn on protection again.</string>
-    <string name="vpn_protection_error_log">[Protection error] %1$s</string>
-    <string name="vpn_protection_started_log">[Protection] The DNS VPN is connected.</string>
+    <string name="vpn_protection_error_log">✗ [Protection error] %1$s</string>
+    <string name="vpn_protection_started_log">✓ [Protection] The DNS VPN is connected.</string>
     <string name="vpn_admission_overloaded">✗ DNS request limit reached [ID=%1$s]. Returned SERVFAIL.</string>
     <string name="vpn_cached_answer">⚡ [Cache hit] [ID=%1$s] %2$s (bytes: %3$d)</string>
     <string name="vpn_query_blocked">🛡️ [Blocked] %1$s → NXDOMAIN</string>
@@ -50,4 +50,22 @@
     <string name="vpn_notification_failed">DNS Shield protection failed</string>
     <string name="vpn_restarting_log">[Protection] Restarting the DNS VPN to apply the new exclusions.</string>
     <string name="vpn_stopping_log">Stopping the DNS VPN and releasing resources…</string>
+    <string name="vpn_command_start">Received a request to start protection.</string>
+    <string name="vpn_command_stop">Received a request to stop protection.</string>
+    <string name="vpn_command_restart">Received a request to restart protection.</string>
+    <string name="vpn_command_recover">Restoring your last protection settings at the request of Android.</string>
+    <string name="vpn_command_revoked">Android revoked VPN access. Turn protection back on and allow the VPN connection.</string>
+    <string name="vpn_intent_write_failed">✗ Could not save the protection status. Check available storage, reopen the app and verify protection.</string>
+    <string name="vpn_start_denied">✗ Android denied VPN access. Turn protection on in the app and allow the VPN connection.</string>
+    <string name="vpn_interface_unavailable">✗ Could not connect the VPN. Check VPN permissions and whether another VPN is running.</string>
+    <string name="vpn_start_error">✗ Could not start the VPN. Check the selected DNS settings and turn protection back on.</string>
+    <string name="vpn_tunnel_ended">✗ The VPN disconnected unexpectedly. Restart protection. If the problem persists, restart your device.</string>
+    <string name="vpn_resolver_loaded">Loaded DNS settings for “%1$s”.</string>
+    <plurals name="vpn_exclusions_loaded">
+        <item quantity="one">Loaded %1$d app exclusion.</item>
+        <item quantity="other">Loaded %1$d app exclusions.</item>
+    </plurals>
+    <string name="vpn_app_excluded">Excluded %1$s (%2$s).</string>
+    <string name="vpn_test_exclusions">Test mode ignores saved exclusions and only allows the test packages to use the VPN.</string>
+    <string name="vpn_test_scope">In test mode, only %1$s and its test package use the VPN.</string>
 </resources>

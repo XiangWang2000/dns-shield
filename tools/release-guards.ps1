@@ -1,3 +1,23 @@
+# Use one complete stable SDK revision, independent of install or extraction time.
+function Get-ReleaseBuildTools {
+    param([Parameter(Mandatory = $true)][string]$SdkRoot)
+    $isWindowsHost = $env:OS -eq "Windows_NT"
+    $signer = if ($isWindowsHost) { "apksigner.bat" } else { "apksigner" }
+    $aapt = if ($isWindowsHost) { "aapt2.exe" } else { "aapt2" }
+    $versions = Get-ChildItem -LiteralPath (Join-Path $SdkRoot "build-tools") -Directory |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+        Sort-Object { [version]$_.Name } -Descending
+    foreach ($version in $versions) {
+        $signerPath = Join-Path $version.FullName $signer
+        $aaptPath = Join-Path $version.FullName $aapt
+        if ((Test-Path -LiteralPath $signerPath -PathType Leaf) -and
+            (Test-Path -LiteralPath $aaptPath -PathType Leaf)) {
+            return [pscustomobject]@{ ApkSigner = $signerPath; Aapt2 = $aaptPath }
+        }
+    }
+    throw "No stable Android SDK build-tools revision with apksigner and aapt2 under $SdkRoot."
+}
+
 function Get-ApkMetadata {
     [CmdletBinding()]
     param(

@@ -3,6 +3,7 @@ package io.github.xiangwang2000.dnsshield.service
 import android.net.VpnService
 import android.util.Log
 import io.github.xiangwang2000.dnsshield.BuildConfig
+import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.data.BypassedApp
 import io.github.xiangwang2000.dnsshield.logWarning
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService.Companion.TAG
@@ -17,9 +18,9 @@ internal class VpnTunnelConfiguration(
 /** Called on the service dispatcher so establish and descriptor ownership remain serialized. */
 internal fun VpnService.configureDnsTunnel(bypassedList: List<BypassedApp>): VpnTunnelConfiguration {
     if (BuildConfig.VPN_TUNNEL_DEVICE_TEST) {
-        addLog("VPN tunnel validation ignores saved app bypass rules and is limited to the test packages.")
+        addLog(getString(R.string.vpn_test_exclusions))
     } else {
-        addLog("Loaded " + bypassedList.size + " apps to exempt/bypass DNS VPN")
+        addLog(resources.getQuantityString(R.plurals.vpn_exclusions_loaded, bypassedList.size, bypassedList.size))
     }
 
     val builder = Builder()
@@ -39,13 +40,13 @@ internal fun VpnService.configureDnsTunnel(bypassedList: List<BypassedApp>): Vpn
         builder.addAllowedApplication(packageName)
         runCatching { builder.addAllowedApplication("$packageName.test") }
             .onFailure { logWarning(TAG, "Could not include the instrumentation package in the test VPN") }
-        addLog("Device validation VPN is limited to $packageName")
+        addLog(getString(R.string.vpn_test_scope, packageName))
         emptySet()
     } else {
         applyVpnAppExclusions(
             apps = bypassedList,
             disallow = { builder.addDisallowedApplication(it) },
-            onApplied = { addLog("Exempted app: " + it.appName + " (" + it.packageName + ")") },
+            onApplied = { addLog(getString(R.string.vpn_app_excluded, it.appName, it.packageName)) },
             logSummary = { Log.i(TAG, it) }
         )
     }

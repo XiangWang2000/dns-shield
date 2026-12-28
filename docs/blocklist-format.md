@@ -26,7 +26,7 @@ The output size is `24 + entryCount × 8` bytes. The artifact contains hashes on
 
 The compiler fails if distinct normalized domains produce the same 64-bit hash. It reports the output SHA-256 so builds can be reproduced and compared.
 
-The Kotlin reader validates magic, format version, hash algorithm, entry count, and exact file size before accepting the artifact. Lookup uses unsigned `Long` comparison and absolute little-endian reads. `validateSorted()` is available for tests and build-time validation, but is intentionally not called during construction because scanning a memory-mapped production list would eagerly touch every file page at startup.
+The Kotlin reader validates magic, format version, hash algorithm, entry count, and exact file size before accepting the artifact. Lookup uses unsigned `Long` comparison and absolute little-endian reads. `validateSorted()` scans every mapped page. Policy assembly runs this check before using a list and reuses a successful result on subsequent loads of the same instance.
 
 `CompiledBlocklistLoader.fromFile()` requires an existing non-empty regular file, opens it read-only, memory maps the complete artifact, and then delegates all format validation to `CompiledBlocklist`. The loader does not download, replace, or select blocklists and does not modify VPN policy.
 

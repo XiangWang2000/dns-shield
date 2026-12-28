@@ -1,6 +1,5 @@
 package io.github.xiangwang2000.dnsshield.blocking
 
-/** Describes whether an optional compiled blocklist participated in the assembled policy. */
 sealed class CompiledBlocklistStatus {
     data object NotConfigured : CompiledBlocklistStatus()
     data class Loaded(val entryCount: Int) : CompiledBlocklistStatus() {
@@ -15,7 +14,6 @@ sealed class CompiledBlocklistStatus {
     }
 }
 
-/** Pure policy assembly result. Runtime callers may log [compiledBlocklistStatus]. */
 data class DomainPolicyAssembly(
     val matcher: DomainMatcher,
     val compiledBlocklistStatus: CompiledBlocklistStatus,
@@ -24,17 +22,9 @@ data class DomainPolicyAssembly(
 )
 
 /**
- * Assembles user-rule-first blocking policy without depending on the VPN lifecycle.
- *
- * Built-in blocking is always present. A configured compiled blocklist is added only after it is
- * loaded and validated successfully. When a registrable-domain resolver is available, only the
- * compiled blocklist matcher is extended through [ParentDomainMatcher]. User rules override built-in
- * and compiled matchers; the
- * most-specific matching user rule decides, with an exact rule winning on its apex.
- *
- * The resolver provider is invoked only after a compiled blocklist has loaded and validated. A
- * recoverable resolver-provider failure keeps the validated compiled matcher exact-only instead of
- * dropping it or disabling built-in protection.
+ * Keeps built-in protection active if the compiled list fails validation.
+ * Only the validated list uses [ParentDomainMatcher]. If the resolver fails to load,
+ * the list still matches exact domains. [CompositeDomainMatcher] applies user rules first.
  */
 object DomainPolicyAssembler {
     fun assemble(

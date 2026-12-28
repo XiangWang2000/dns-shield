@@ -10,6 +10,7 @@ import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.content.ContextCompat
+import io.github.xiangwang2000.dnsshield.BuildConfig
 import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.blocking.RulePolicyStatus
 import io.github.xiangwang2000.dnsshield.logError
@@ -47,7 +48,7 @@ class DnsVpnService : VpnService() {
         val liveLogsFlow = DnsLogRuntime.liveLogsFlow.asStateFlow()
         val liveDecisionEventsFlow = DnsLogRuntime.liveDecisionEventsFlow.asStateFlow()
         val rulePolicyStatusFlow = VpnRuntimeState.policyStatus.asStateFlow()
-        internal val testHooks get() = VpnRuntimeState.testHooks
+        internal val testHooks get() = DnsVpnServiceTestHooks
 
         internal fun requestToggleBlockingPause() = VpnRuntimeState.toggleBlockingPause()
 
@@ -174,7 +175,7 @@ class DnsVpnService : VpnService() {
     private fun failVpnStartBeforeQueue(startId: Int, source: String, exception: Exception?) {
         val message = "VPN $source rejected before foreground promotion; authorization or FGS eligibility is unavailable"
         logError(TAG, message, exception)
-        addLog(message)
+        addLog(getString(R.string.vpn_start_denied))
         commands.lifecycleRequests.nextRequest()
         dns.updateLifecycleState(VpnLifecycleState.FAILED)
         stopService(Intent(this, VpnRecoveryService::class.java))
@@ -244,7 +245,7 @@ class DnsVpnService : VpnService() {
                     if (!commands.isCurrentStartRequest(requestGeneration)) {
                         abandonSupersededStartup()
                     } else {
-                        addLog("Error: Failed to establish VPN interface (null)")
+                        addLog(getString(R.string.vpn_interface_unavailable))
                         dns.updateLifecycleState(VpnLifecycleState.FAILED)
                         stopForegroundAfterStartupFailure()
                     }
@@ -269,7 +270,6 @@ class DnsVpnService : VpnService() {
             addLog(getString(R.string.vpn_protection_started_log))
 
             notifications.show(VpnLifecycleState.RUNNING)
-            addLog("VPN Interface Established. Reading packets...")
             session.start(startupNetworkReady)
             establishedFd = null
         } catch (exception: CancellationException) {
@@ -284,7 +284,8 @@ class DnsVpnService : VpnService() {
                 abandonSupersededStartup()
                 return
             }
-            addLog("VPN failed to start: " + exception.message)
+            logError(TAG, "VPN startup failed", exception)
+            addLog(getString(if (exception is SecurityException) R.string.vpn_start_denied else R.string.vpn_start_error))
             dns.updateLifecycleState(VpnLifecycleState.FAILED)
             stopForegroundAfterStartupFailure()
         }
@@ -320,7 +321,8 @@ class DnsVpnService : VpnService() {
             )
         ) return
 
-        addLog(command.failure ?: "VPN tunnel stopped unexpectedly")
+        if (BuildConfig.DEBUG) command.failure?.let { logError(TAG, it) }
+        addLog(getString(R.string.vpn_tunnel_ended))
         stopVpn(finalState = VpnLifecycleState.FAILED)
     }
 
@@ -328,8 +330,9 @@ class DnsVpnService : VpnService() {
     private fun closeTunnelResources() {
         networks.unregister()
         VpnRuntimeState.policyStatus.value = RulePolicyStatus.NotLoaded
-        val finalState = lifecycleStateFlow.value.stateAfterServiceDestroy()
-        if (finalState != VpnLifecycleState.FAILED) {
+        val currentState = lifecycleStateFlow.value
+        val finalState = currentState.stateAfterServiceDestroy()
+        if (currentState.shouldSignalStoppingOnDestroy) {
             dns.updateLifecycleState(VpnLifecycleState.STOPPING)
         }
         cancelTunnelSession()

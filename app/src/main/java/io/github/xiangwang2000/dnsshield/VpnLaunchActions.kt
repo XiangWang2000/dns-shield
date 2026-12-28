@@ -50,7 +50,7 @@ internal fun rememberVpnToggleAction(
             logError("MainActivity", "Failed to prepare/launch VPN service", e)
             Toast.makeText(
                 context,
-                localizedResources.getString(R.string.dashboard_vpn_start_failed, e.localizedMessage.orEmpty()),
+                localizedResources.getString(R.string.dashboard_vpn_start_failed),
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -66,7 +66,7 @@ internal fun rememberVpnToggleAction(
                     Toast.LENGTH_LONG
                 ).show()
             }
-            // Notification denial must not block the VPN; continue with the normal flow.
+            // VPN consent is independent of notification permission.
             prepareAndStartVpn()
         }
     )

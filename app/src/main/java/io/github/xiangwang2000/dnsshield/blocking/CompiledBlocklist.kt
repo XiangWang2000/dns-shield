@@ -34,10 +34,8 @@ class CompiledBlocklist private constructor(
     }
 
     /**
-     * Performs an optional full scan for build-time and test validation.
-     *
-     * This is intentionally not run by [fromByteBuffer], because scanning a memory-mapped list
-     * eagerly touches every file page. The first successful scan is cached for policy reloads.
+     * Policy assembly checks sort order before using the list. Keep this scan out of
+     * [fromByteBuffer] because it touches every mapped page. Cache the first successful scan.
      */
     fun validateSorted() {
         if (sortedValidated) return

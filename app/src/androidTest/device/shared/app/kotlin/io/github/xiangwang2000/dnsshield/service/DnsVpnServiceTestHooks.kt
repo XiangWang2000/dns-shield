@@ -15,12 +15,8 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * The process-scoped log and diagnostic data itself remains owned by [DnsLogRuntime].
  */
-internal class DnsVpnServiceTestHooks(
-    private val plaintextFallbackFence: DnsPlaintextFallbackFence,
-    private val closePlaintextFallbackSocketsAsync: (Int, Long) -> Unit,
-    private val replaceHttpClient: (OkHttpClient?) -> Unit,
-    private val reportIpv4Overlap: (Long) -> Unit
-) {
+internal object DnsVpnServiceTestHooks {
+    private val plaintextFallbackFence get() = VpnRuntimeState.plaintextFallbackFence
     @Volatile
     private var upstreamDnsStartupBenchmarkIsolation = false
 
@@ -43,7 +39,7 @@ internal class DnsVpnServiceTestHooks(
         check(plaintextFallbackFence.requestPolicy(resolverId, revision, allowed))
         check(plaintextFallbackFence.markPersisted(resolverId, revision, allowed))
         check(plaintextFallbackFence.applyStoredPolicy(resolverId, revision, allowed))
-        if (!allowed) closePlaintextFallbackSocketsAsync(resolverId, revision)
+        if (!allowed) VpnRuntimeState.closePlaintextFallbackSocketsAsync(resolverId, revision)
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
@@ -71,7 +67,9 @@ internal class DnsVpnServiceTestHooks(
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal fun setUpstreamDnsTestHttpClient(client: OkHttpClient?) {
         requireUpstreamDnsVariant()
-        replaceHttpClient(client)
+        val clients = VpnRuntimeState.activeDohClients
+        check(client == null || clients != null) { "A test client needs a running service" }
+        clients?.replace(client)
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
@@ -181,7 +179,7 @@ internal class DnsVpnServiceTestHooks(
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal fun reportVpnTunnelIpv4Overlap(networkId: Long) {
         requireVpnTunnelVariant()
-        reportIpv4Overlap(networkId)
+        VpnRuntimeState.reportIpv4Overlap(networkId)
     }
 
     internal fun blockingPauseDurationMillis(defaultDurationMillis: Long): Long =
@@ -212,14 +210,12 @@ internal class DnsVpnServiceTestHooks(
         }
     }
 
-    companion object {
-        @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-        internal const val VPN_TUNNEL_TEST_PREFS_NAME = "vpn_tunnel_test"
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal const val VPN_TUNNEL_TEST_PREFS_NAME = "vpn_tunnel_test"
 
-        @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-        internal const val VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY = "upstream_host"
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal const val VPN_TUNNEL_TEST_UPSTREAM_HOST_KEY = "upstream_host"
 
-        @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-        internal const val VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY = "upstream_port"
-    }
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal const val VPN_TUNNEL_TEST_UPSTREAM_PORT_KEY = "upstream_port"
 }

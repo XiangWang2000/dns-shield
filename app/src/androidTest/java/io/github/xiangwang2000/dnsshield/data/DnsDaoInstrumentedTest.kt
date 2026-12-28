@@ -83,15 +83,30 @@ class DnsDaoInstrumentedTest {
     }
 
     @Test
-    fun deletingTheActiveServerPromotesAnotherBeforeRemoval() = runBlocking {
+    fun activeCustomServerRequiresExplicitReplacementBeforeDeletion() = runBlocking {
         insertServer(id = 1, active = true)
         insertServer(id = 2, active = false)
         insertServer(id = 3, active = false)
 
-        assertTrue(dao.deleteDnsServerSafely(1))
+        assertFalse(dao.deleteDnsServerSafely(1))
+        assertEquals(1, dao.getActiveDnsServer()?.id)
+        assertEquals(3, dao.getDnsServersList().size)
 
+        assertTrue(dao.setActiveDnsServer(2))
+        assertTrue(dao.deleteDnsServerSafely(1))
         assertEquals(listOf(2, 3), dao.getDnsServersList().map { it.id })
         assertEquals(2, dao.getActiveDnsServer()?.id)
+    }
+
+    @Test
+    fun deletingAnInactiveServerCannotLeaveAnUnselectedListOrRemoveBuiltIns() = runBlocking {
+        insertServer(id = 1, active = false)
+        insertServer(id = 2, active = false)
+        assertFalse(dao.deleteDnsServerSafely(1))
+        assertTrue(dao.setActiveDnsServer(2))
+        dao.insertDnsServer(requireNotNull(dao.getDnsServerById(1)).copy(isCustom = false))
+        assertFalse(dao.deleteDnsServerSafely(1))
+        assertEquals(2, dao.getDnsServersList().size)
     }
 
     @Test
@@ -267,6 +282,7 @@ class DnsDaoInstrumentedTest {
                 name = "Resolver $id",
                 primaryIp = "192.0.2.$id",
                 secondaryIp = null,
+                isCustom = true,
                 isActive = active
             )
         )

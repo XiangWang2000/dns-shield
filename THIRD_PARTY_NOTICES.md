@@ -16,17 +16,17 @@ DNS Shield packages a compiled domain blocklist derived from 1Hosts Lite and AdG
 ## AdGuard DNS Filter
 
 - Project: `AdguardTeam/AdGuardSDNSFilter`
-- Source revision: `bef5669f914c1d2419e732feeefde79fcdca0eab`
-- Source date: `2026-11-05`
+- Source revision: `9cd909f373d186e19ad40ee0928a7cf4044c16e3`
+- Source date: `2026-12-28`
 - Source file: `Filters/filter.txt`
-- Source URL: <https://raw.githubusercontent.com/AdguardTeam/AdGuardSDNSFilter/bef5669f914c1d2419e732feeefde79fcdca0eab/Filters/filter.txt>
-- Source SHA-256: `2bfb2cb0e71439de8d0cbbd44cb91716561d6ef7592026ea5d26718b19400ee3`
+- Source URL: <https://raw.githubusercontent.com/AdguardTeam/AdGuardSDNSFilter/9cd909f373d186e19ad40ee0928a7cf4044c16e3/Filters/filter.txt>
+- Source SHA-256: `290a130d35c4137d78fa1dc66fbbee85530f58990d78267b25bad4cc8b9c626d`
 - License: GNU General Public License version 3
 - License text: [AdGuard DNS Filter GPL 3.0](third_party/licenses/AdGuard-DNS-Filter-GPL-3.0.txt)
 
 ## Combined blocklist and source
 
-On 2026-11-11, DNS Shield combined these snapshots by taking simple AdGuard domain block rules and applying simple AdGuard exceptions to the added domains. The merge excludes AdGuard additions already covered by the 1Hosts Lite input or the built-in matcher. Advanced AdGuard rules are outside the merge. The packaged `active.bin` stores 247,555 sorted FNV-1a 64-bit domain hashes.
+On 2026-12-29, DNS Shield combined these snapshots by taking simple AdGuard domain block rules and applying simple AdGuard exceptions to the added domains. The merge excludes AdGuard additions already covered by the 1Hosts Lite input or the pinned v1 built-in rule table. Advanced AdGuard rules are outside the merge. The packaged `active.bin` stores 272,919 sorted FNV-1a 64-bit domain hashes.
 
 The combined blocklist data is distributed under GNU GPL version 3. The original 1Hosts Lite input is available under MPL 2.0 and is additionally provided under GPL version 3 for use in the combined blocklist under MPL 2.0 section 3.3.
 

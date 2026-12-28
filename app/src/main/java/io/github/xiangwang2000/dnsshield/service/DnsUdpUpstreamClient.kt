@@ -241,7 +241,7 @@ internal object DnsUdpUpstreamClient {
         return null
     }
 
-    /** Blocking variant retained for precise socket-level tests. */
+    /** Used directly by socket-level tests. */
     fun queryBlocking(
         socket: DatagramSocket,
         query: ParsedDnsQuery,

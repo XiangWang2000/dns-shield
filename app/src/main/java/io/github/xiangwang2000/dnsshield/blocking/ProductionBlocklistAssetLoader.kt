@@ -51,13 +51,13 @@ internal data class ProductionBlocklistArtifactContract(
 
 internal object ProductionBlocklistArtifact {
     val contract = ProductionBlocklistArtifactContract(
-        artifactSize = 1_980_464,
+        artifactSize = 2_183_376,
         artifactSha256 =
-            "4ff5643372b3e2bf9bc6f90a906482e3671b940826f1c937dbe1b8201e4d3522",
-        entryCount = 247_555,
+            "e93e88b5d08cb53b0a0247a964ae8b530d8dfd6d5beb0ab1de2f71ba8153dcda",
+        entryCount = 272_919,
         sourceName = "1Hosts Lite + AdGuard DNS Filter",
-        sourceRevision = "7a4588e87bcf7e86e0b8169d391b8422bd3c5d36+bef5669f914c1d2419e732feeefde79fcdca0eab",
-        sourceDate = "2026-11-05"
+        sourceRevision = "7a4588e87bcf7e86e0b8169d391b8422bd3c5d36+9cd909f373d186e19ad40ee0928a7cf4044c16e3",
+        sourceDate = "2026-12-28"
     )
 
     fun verify(

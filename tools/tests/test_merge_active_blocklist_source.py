@@ -62,6 +62,10 @@ class MergeActiveBlocklistSourceTest(unittest.TestCase):
             counts,
         )
 
+    def test_v1_merge_keeps_hotjar_apex_in_the_pinned_source(self) -> None:
+        canonical, _ = derive_source(b"base.example\n", b"||hotjar.com^\n||child.hotjar.com^\n")
+        self.assertEqual(b"base.example\nhotjar.com\n", canonical)
+
     def test_builtin_deduplication_uses_android_rule_tables(self) -> None:
         matcher_path = (
             TOOLS_DIR.parent
@@ -69,7 +73,12 @@ class MergeActiveBlocklistSourceTest(unittest.TestCase):
         )
         matcher = matcher_path.read_text(encoding="utf-8")
         for name, expected in (
-            ("exactBlocks", BUILTIN_EXACT_BLOCKS),
+            # The v1 input snapshot predates the runtime fallback apex fix. Changing
+            # the deduplication table would change the published source and asset hashes.
+            ("exactBlocks", BUILTIN_EXACT_BLOCKS | {
+                "adnxs.com", "adcolony.com", "scorecardresearch.com",
+                "hotjar.com", "adjust.com", "appsflyer.com",
+            }),
             ("suffixBlocks", BUILTIN_SUFFIX_BLOCKS),
             ("exactBlockedLabels", BUILTIN_BLOCKED_LABELS),
         ):
@@ -95,7 +104,7 @@ class MergeActiveBlocklistSourceTest(unittest.TestCase):
             "/7a4588e87bcf7e86e0b8169d391b8422bd3c5d36/Lite/domains.wildcards"
         ))
         self.assertTrue(source["sources"][1]["source_url"].endswith(
-            "/bef5669f914c1d2419e732feeefde79fcdca0eab/Filters/filter.txt"
+            "/9cd909f373d186e19ad40ee0928a7cf4044c16e3/Filters/filter.txt"
         ))
 
     def test_schema2_rejects_a_raw_url_not_derived_from_its_revision(self) -> None:
