@@ -2,6 +2,7 @@ package io.github.xiangwang2000.dnsshield.update
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -48,7 +49,7 @@ internal class GitHubAppUpdates(client: OkHttpClient = OkHttpClient()) {
         val current = parseVersion(currentVersion)
             ?: throw IllegalArgumentException("Current version must be a canonical numeric version")
         val request = Request.Builder()
-            .url(LATEST_RELEASE_URL)
+            .url(RELEASES_URL)
             .header("Accept", "application/vnd.github+json")
             .get()
             .build()
@@ -57,57 +58,80 @@ internal class GitHubAppUpdates(client: OkHttpClient = OkHttpClient()) {
             response.use {
                 if (!it.isSuccessful) throw IOException("GitHub release check returned HTTP " + it.code)
                 val body = it.body
-                val json = try {
-                    JSONObject(readBounded(body.byteStream(), MAX_RELEASE_JSON_BYTES).toString(Charsets.UTF_8))
+                val releases = try {
+                    JSONArray(readBounded(body.byteStream(), MAX_RELEASE_JSON_BYTES).toString(Charsets.UTF_8))
                 } catch (e: JSONException) {
                     throw IOException("GitHub release metadata was malformed", e)
                 }
-                if (json.requireBoolean("draft") || json.requireBoolean("prerelease")) return@use null
+                val candidates = (0 until releases.length())
+                    .mapNotNull { releases.optJSONObject(it) }
+                    .mapNotNull { release ->
+                        if (release.requireBoolean("draft") || release.requireBoolean("prerelease")) return@mapNotNull null
+                        val tag = release.requireString("tag_name")
+                        val version = parseTag(tag) ?: return@mapNotNull null
+                        if (version <= current) return@mapNotNull null
+                        version to release
+                    }
+                    .sortedByDescending { it.first }
+                if (candidates.isEmpty()) return@use null
+                for ((_, json) in candidates) {
+                    val tag = json.requireString("tag_name")
+                    val assets = json.optJSONArray("assets") ?: continue
+                    val apkAssets = (0 until assets.length())
+                        .mapNotNull { assets.optJSONObject(it) }
+                        .filter { it.opt("name") == APK_ASSET_NAME }
+                    if (apkAssets.isEmpty()) continue
+                    if (apkAssets.size != 1) {
+                        throw IOException("GitHub release must contain exactly one " + APK_ASSET_NAME + " asset")
+                    }
 
-                val tag = json.requireString("tag_name")
-                if (tag.contains('-')) return@use null
-                val latest = parseTag(tag)
-                    ?: throw IOException("GitHub release tag was not a canonical numeric version")
-                if (latest <= current) return@use null
+                    val asset = apkAssets.single()
+                    val size = asset.requireLong("size")
+                    if (size <= 0L) throw IOException("GitHub APK asset size was invalid")
+                    val digest = SHA256_DIGEST_PATTERN.matchEntire(asset.requireString("digest"))
+                        ?: throw IOException("GitHub APK asset did not include a SHA-256 digest")
+                    val downloadUrl = asset.requireString("browser_download_url")
+                    val expectedUrl = officialAssetUrl(tag)
+                    if (downloadUrl != expectedUrl) {
+                        throw IOException("GitHub APK asset URL was not the official HTTPS release URL")
+                    }
 
-                val assets = json.opt("assets") as? JSONArray
-                    ?: throw IOException("GitHub release did not include asset metadata")
-                val apkAssets = (0 until assets.length())
-                    .mapNotNull { assets.optJSONObject(it) }
-                    .filter { it.opt("name") == APK_ASSET_NAME }
-                if (apkAssets.size != 1) {
-                    throw IOException("GitHub release must contain exactly one " + APK_ASSET_NAME + " asset")
+                    return@use AppUpdate(
+                        versionName = tag.removePrefix("v"),
+                        sizeBytes = size,
+                        downloadUrl = downloadUrl,
+                        sha256 = digest.groupValues[1].lowercase(Locale.ROOT)
+                    )
                 }
-
-                val asset = apkAssets.single()
-                val size = asset.requireLong("size")
-                if (size <= 0L) throw IOException("GitHub APK asset size was invalid")
-                val digest = SHA256_DIGEST_PATTERN.matchEntire(asset.requireString("digest"))
-                    ?: throw IOException("GitHub APK asset did not include a SHA-256 digest")
-                val downloadUrl = asset.requireString("browser_download_url")
-                val expectedUrl = officialAssetUrl(tag)
-                if (downloadUrl != expectedUrl) {
-                    throw IOException("GitHub APK asset URL was not the official HTTPS release URL")
-                }
-
-                AppUpdate(
-                    versionName = tag.removePrefix("v"),
-                    sizeBytes = size,
-                    downloadUrl = downloadUrl,
-                    sha256 = digest.groupValues[1].lowercase(Locale.ROOT)
-                )
+                throw IOException("GitHub stable releases did not include an installable " + APK_ASSET_NAME)
             }
         }
     }
 
     suspend fun download(update: AppUpdate, cacheDir: File): File {
         validateUpdate(update)
-        withContext(Dispatchers.IO) {
+        val verifiedApk = File(cacheDir, "$CACHE_PREFIX${update.versionName}-${update.sha256}.apk")
+        val cachedApk = withContext(Dispatchers.IO) {
             if (!cacheDir.isDirectory && !cacheDir.mkdirs()) {
                 throw IOException("Could not create the update cache directory")
             }
             if (!cacheDir.canWrite()) throw IOException("Update cache directory is not writable")
+            val stalePartialBeforeMillis = System.currentTimeMillis() - MAX_APK_DOWNLOAD_TIMEOUT_MILLIS
+            cacheDir.listFiles().orEmpty()
+                .filter {
+                    it.name.startsWith(CACHE_PREFIX) &&
+                        ((it != verifiedApk && it.extension == "apk") ||
+                            (it.extension == "part" && it.lastModified() < stalePartialBeforeMillis))
+                }
+                .forEach { if (!it.delete()) throw IOException("Could not remove a stale update APK") }
+            if (!verifiedApk.isFile) return@withContext null
+            if (verifiedApk.length() == update.sizeBytes && sha256(verifiedApk) == update.sha256.lowercase(Locale.ROOT)) {
+                return@withContext verifiedApk
+            }
+            if (!verifiedApk.delete()) throw IOException("Could not remove an invalid cached APK")
+            null
         }
+        if (cachedApk != null) return cachedApk
 
         return suspendCancellableCoroutine { continuation ->
             val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MAX_APK_DOWNLOAD_TIMEOUT_MILLIS)
@@ -206,16 +230,15 @@ internal class GitHubAppUpdates(client: OkHttpClient = OkHttpClient()) {
                                     throw IOException("GitHub APK SHA-256 did not match release metadata")
                                 }
 
-                                val completed = File(cacheDir, partial.name.removeSuffix(".part") + ".apk")
-                                if (!partial.renameTo(completed)) {
+                                if (!partial.renameTo(verifiedApk)) {
                                     throw IOException("Could not publish verified APK to cache")
                                 }
                                 partialFile.set(null)
                                 if (!continuation.isActive) {
-                                    completed.delete()
+                                    verifiedApk.delete()
                                     return
                                 }
-                                continuation.resume(completed) { _, file, _ -> file.delete() }
+                                continuation.resume(verifiedApk) { _, file, _ -> file.delete() }
                             }
                         } catch (e: Throwable) {
                             partialFile.getAndSet(null)?.delete()
@@ -315,6 +338,19 @@ internal class GitHubAppUpdates(client: OkHttpClient = OkHttpClient()) {
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(COPY_BUFFER_BYTES)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().toHex()
+    }
+
     private fun JSONObject.requireString(name: String): String =
         opt(name) as? String ?: throw IOException("GitHub release metadata is missing " + name)
 
@@ -329,10 +365,10 @@ internal class GitHubAppUpdates(client: OkHttpClient = OkHttpClient()) {
     }
 
     private companion object {
-        const val LATEST_RELEASE_URL = "https://api.github.com/repos/XiangWang2000/dns-shield/releases/latest"
+        const val RELEASES_URL = "https://api.github.com/repos/XiangWang2000/dns-shield/releases?per_page=100"
         const val OFFICIAL_RELEASE_DOWNLOAD_BASE = "https://github.com/XiangWang2000/dns-shield/releases/download"
         const val APK_ASSET_NAME = "app-release.apk"
-        const val MAX_RELEASE_JSON_BYTES = 1024 * 1024
+        const val MAX_RELEASE_JSON_BYTES = 2 * 1024 * 1024
         const val MAX_RELEASE_CHECK_TIMEOUT_MILLIS = 30_000L
         const val MAX_APK_DOWNLOAD_TIMEOUT_MILLIS = 5 * 60 * 1000L
         const val COPY_BUFFER_BYTES = 16 * 1024

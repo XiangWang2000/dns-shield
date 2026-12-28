@@ -2,6 +2,7 @@ package io.github.xiangwang2000.dnsshield.data
 
 import android.util.JsonReader
 import android.util.JsonToken
+import io.github.xiangwang2000.dnsshield.blocking.DomainNameNormalizer
 import io.github.xiangwang2000.dnsshield.blocking.DomainRuleAction
 import io.github.xiangwang2000.dnsshield.blocking.RegistrableDomainResolver
 import io.github.xiangwang2000.dnsshield.blocking.UserDomainRuleValidation
@@ -22,15 +23,40 @@ private const val PACKAGE_NAME_PATTERN = "[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-
 private val packageNamePattern = Regex(PACKAGE_NAME_PATTERN)
 
 internal object DnsBackupCodec {
-    fun encode(payload: DnsBackupPayload): ByteArray {
-        if (payload.domainRules.size + payload.customResolvers.size + payload.excludedPackageNames.size > MAX_BACKUP_ITEMS) {
+    // Export preserves stored rules. Import checks subdomain scope against the destination's PSL.
+    fun encode(snapshot: DnsBackupSnapshot): ByteArray {
+        val rules = LinkedHashMap<BackupRuleKey, UserDomainRuleEntity>()
+        snapshot.domainRules.forEach { existing ->
+            val domain = DomainNameNormalizer.normalize(existing.domain)
+                ?: throw DnsBackupException(DnsBackupFailure.INVALID_CONTENT)
+            if (DomainRuleAction.entries.none { it.name == existing.action }) {
+                throw DnsBackupException(DnsBackupFailure.INVALID_CONTENT)
+            }
+            val key = BackupRuleKey(domain, existing.includeSubdomains)
+            val previous = rules.put(key, existing.copy(domain = domain))
+            if (previous != null && previous.action != existing.action) {
+                throw DnsBackupException(DnsBackupFailure.INVALID_CONTENT)
+            }
+        }
+
+        val resolverList = validateResolverSet(
+            snapshot.dnsServers.filter(DnsServer::isCustom)
+        )
+        val packages = LinkedHashSet<String>()
+        snapshot.bypassedApps.filter(BypassedApp::isBypassed).forEach { app ->
+            if (!packageNamePattern.matches(app.packageName)) {
+                throw DnsBackupException(DnsBackupFailure.INVALID_CONTENT)
+            }
+            packages += app.packageName
+        }
+        if (rules.size + resolverList.size + packages.size > MAX_BACKUP_ITEMS) {
             throw DnsBackupException(DnsBackupFailure.TOO_MANY_ITEMS)
         }
         val root = JSONObject()
             .put("format", BACKUP_FORMAT)
             .put("version", BACKUP_VERSION)
             .put("domainRules", JSONArray().apply {
-                payload.domainRules.forEach { rule ->
+                rules.values.forEach { rule ->
                     put(
                         JSONObject()
                             .put("domain", rule.domain)
@@ -40,7 +66,7 @@ internal object DnsBackupCodec {
                 }
             })
             .put("customResolvers", JSONArray().apply {
-                payload.customResolvers.forEach { resolver ->
+                resolverList.forEach { resolver ->
                     put(
                         JSONObject()
                             .put("name", resolver.name)
@@ -55,7 +81,7 @@ internal object DnsBackupCodec {
                 }
             })
             .put("excludedApps", JSONArray().apply {
-                payload.excludedPackageNames.forEach { put(it) }
+                packages.forEach { put(it) }
             })
         return root.toString().toByteArray(Charsets.UTF_8)
     }
@@ -101,11 +127,20 @@ internal object DnsBackupCodec {
                     throw DnsBackupException(DnsBackupFailure.INVALID_CONTENT)
                 }
                 val includeSubdomains = item.requireBoolean("includeSubdomains")
+                val resolver = if (includeSubdomains) {
+                    try {
+                        registrableDomainResolver()
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
                 val validation = UserDomainRuleValidator.validate(
                     domain = item.requireString("domain"),
                     action = action,
                     includeSubdomains = includeSubdomains,
-                    resolver = if (includeSubdomains) registrableDomainResolver() else null
+                    resolver = resolver
                 )
                 val rule = when (validation) {
                     is UserDomainRuleValidation.Valid -> UserDomainRuleEntity(
@@ -113,8 +148,13 @@ internal object DnsBackupCodec {
                         action = validation.rule.action.name,
                         includeSubdomains = validation.rule.includeSubdomains
                     )
-                    is UserDomainRuleValidation.Invalid ->
-                        throw DnsBackupException(DnsBackupFailure.INVALID_CONTENT)
+                    is UserDomainRuleValidation.Invalid -> throw DnsBackupException(
+                        if (validation.reason == UserDomainRuleValidation.Reason.PUBLIC_SUFFIX_RESOLVER_UNAVAILABLE) {
+                            DnsBackupFailure.PUBLIC_SUFFIX_UNAVAILABLE
+                        } else {
+                            DnsBackupFailure.INVALID_CONTENT
+                        }
+                    )
                 }
                 val key = normalizedBackupRuleKey(rule.domain, rule.includeSubdomains)
                 val existing = rules[key]
@@ -166,53 +206,6 @@ internal object DnsBackupCodec {
         } catch (_: Exception) {
             throw DnsBackupException(DnsBackupFailure.INVALID_JSON)
         }
-    }
-
-    fun payloadFromSnapshot(
-        snapshot: DnsBackupSnapshot,
-        registrableDomainResolver: () -> RegistrableDomainResolver?
-    ): DnsBackupPayload {
-        val rules = LinkedHashMap<BackupRuleKey, UserDomainRuleEntity>()
-        snapshot.domainRules.forEach { existing ->
-            val action = try {
-                DomainRuleAction.valueOf(existing.action)
-            } catch (_: IllegalArgumentException) {
-                throw DnsBackupException(DnsBackupFailure.INVALID_CONTENT)
-            }
-            val validation = UserDomainRuleValidator.validate(
-                existing.domain,
-                action,
-                existing.includeSubdomains,
-                if (existing.includeSubdomains) registrableDomainResolver() else null
-            )
-            val normalized = when (validation) {
-                is UserDomainRuleValidation.Valid -> UserDomainRuleEntity(
-                    domain = validation.rule.domain,
-                    action = validation.rule.action.name,
-                    includeSubdomains = validation.rule.includeSubdomains
-                )
-                is UserDomainRuleValidation.Invalid ->
-                    throw DnsBackupException(DnsBackupFailure.INVALID_CONTENT)
-            }
-            val key = normalizedBackupRuleKey(normalized.domain, normalized.includeSubdomains)
-            val previous = rules[key]
-            if (previous != null && previous.action != normalized.action) {
-                throw DnsBackupException(DnsBackupFailure.INVALID_CONTENT)
-            }
-            rules[key] = normalized
-        }
-
-        val resolverList = validateResolverSet(
-            snapshot.dnsServers.filter(DnsServer::isCustom)
-        )
-        val packages = LinkedHashSet<String>()
-        snapshot.bypassedApps.filter(BypassedApp::isBypassed).forEach { app ->
-            if (!packageNamePattern.matches(app.packageName)) {
-                throw DnsBackupException(DnsBackupFailure.INVALID_CONTENT)
-            }
-            packages += app.packageName
-        }
-        return DnsBackupPayload(rules.values.toList(), resolverList, packages.toList())
     }
 
     private fun parseResolver(item: JSONObject): DnsServer {

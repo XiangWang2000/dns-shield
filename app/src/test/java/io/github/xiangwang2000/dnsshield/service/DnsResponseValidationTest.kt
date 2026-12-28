@@ -38,7 +38,7 @@ class DnsResponseValidationTest {
         assertEquals(0, ordinaryValidation.responseCode)
         assertFalse(ordinaryValidation.hasSig0)
         assertFalse(DnsMessageValidator.hasSig0Response(ordinaryResponse, query))
-        assertTrue(DnsMessageValidator.isCacheableResponse(ordinaryResponse, query))
+        assertNotNull(DnsResponseCacheEntry.create(ordinaryResponse, query) { 0L })
 
         val signedResponse = DnsTestMessages.responseWithRecords(
             queryBytes,
@@ -49,7 +49,7 @@ class DnsResponseValidationTest {
         assertEquals(0, signedValidation.responseCode)
         assertTrue(signedValidation.hasSig0)
         assertTrue(DnsMessageValidator.hasSig0Response(signedResponse, query))
-        assertFalse(DnsMessageValidator.isCacheableResponse(signedResponse, query))
+        assertNull(DnsResponseCacheEntry.create(signedResponse, query) { 0L })
         val validated = assertNotNull(DnsMessageValidator.validateResponseForCache(signedResponse, query))
         assertNull(validated.cacheRecords)
         assertContentEquals(signedResponse, validated.wire)
@@ -177,10 +177,10 @@ class DnsResponseValidationTest {
         val nxDomain = DnsMessageValidator.buildNxDomainResponse(query)
         assertTrue(DnsMessageValidator.isValidResponse(servFail, query))
         assertTrue(DnsMessageValidator.isValidResponse(truncated, query))
-        assertFalse(DnsMessageValidator.isCacheableResponse(servFail, query))
-        assertFalse(DnsMessageValidator.isCacheableResponse(truncated, query))
-        assertFalse(DnsMessageValidator.isCacheableResponse(noError, query))
-        assertFalse(DnsMessageValidator.isCacheableResponse(nxDomain, query))
+        assertNull(DnsResponseCacheEntry.create(servFail, query) { 0L })
+        assertNull(DnsResponseCacheEntry.create(truncated, query) { 0L })
+        assertNull(DnsResponseCacheEntry.create(noError, query) { 0L })
+        assertNull(DnsResponseCacheEntry.create(nxDomain, query) { 0L })
     }
 
     @Test
@@ -237,8 +237,8 @@ class DnsResponseValidationTest {
         assertEquals(16, assertNotNull(DnsMessageValidator.validateResponseForCache(badVersion, query)).responseCode)
         assertNull(DnsMessageValidator.validateResponseForCache(misplacedOpt, query))
         assertNull(DnsMessageValidator.validateResponseForCache(duplicateOpt, query))
-        assertFalse(DnsMessageValidator.isCacheableResponse(noError, query))
-        assertFalse(DnsMessageValidator.isCacheableResponse(badVersion, query))
+        assertNull(DnsResponseCacheEntry.create(noError, query) { 0L })
+        assertNull(DnsResponseCacheEntry.create(badVersion, query) { 0L })
         assertFalse(DnsMessageValidator.isValidResponse(misplacedOpt, query))
         assertFalse(DnsMessageValidator.isValidResponse(duplicateOpt, query))
     }

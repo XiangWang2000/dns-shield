@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dashboard_vpn_permission_required">同意 Android 的 VPN 連線要求後，才能開啟 DNS 防護。</string>
-    <string name="dashboard_vpn_start_failed">無法開啟 VPN，請稍後重試。%1$s</string>
+    <string name="dashboard_vpn_start_failed">無法開啟 VPN。請到系統設定確認 VPN 權限，再試一次。</string>
     <string name="dashboard_notification_permission_denied">未開啟通知權限；防護仍會運作，但不會顯示常駐通知。</string>
     <string name="dashboard_status_blocking_paused">攔截已暫停</string>
     <string name="dashboard_status_protection_off">防護已關閉</string>
@@ -26,7 +26,7 @@
     <string name="dashboard_description_online">正在處理經由本機 VPN 的系統 DNS 查詢。</string>
     <string name="dashboard_description_starting">正在建立本機 VPN 連線。</string>
     <string name="dashboard_description_stopping">請稍候，正在結束 VPN 連線。</string>
-    <string name="dashboard_description_error">請重試，或查看運作記錄中的錯誤原因。</string>
+    <string name="dashboard_description_error">請確認已允許 VPN 連線，並檢查是否有其他 VPN 正在使用中。若仍無法啟動，請查看「運作記錄」。</string>
     <string name="dashboard_description_stopped">開啟後套用 DNS 設定與網域規則。</string>
     <string name="dashboard_pause_time_remaining">剩餘 %1$s</string>
     <string name="dashboard_pause_resume">立即恢復攔截</string>
@@ -68,7 +68,9 @@
     <string name="dashboard_scope_details">DNS Shield 只處理送往本機 VPN 虛擬 DNS 位址的 IPv4／IPv6 UDP／TCP 53 查詢。App 自行指定其他 DNS 位址、使用自帶的 DoH／DoT，或直接連線到 IP 位址，都不會被攔截；其他網路流量仍走原本網路。</string>
     <string name="dashboard_scope_limitations">DoH 使用 HTTPS 加密。開啟未加密備援時，App 可改用 UDP/53 或 TCP/53。DNS Shield 不在本機驗證 DNSSEC，也無法只封鎖同一網域中的廣告內容。</string>
     <string name="dashboard_delete_dns_title">刪除 DNS 設定？</string>
-    <string name="dashboard_delete_dns_message">將刪除「%1$s」。若這是目前選用的 DNS，系統會改用另一組設定。</string>
+    <string name="dashboard_delete_dns_message">確定要刪除「%1$s」嗎？</string>
+    <string name="dashboard_active_dns_title">請先切換 DNS</string>
+    <string name="dashboard_active_dns_message">目前選用「%1$s」。請先選擇另一組 DNS，再回來刪除這組設定。</string>
     <string name="dashboard_delete">刪除</string>
     <string name="dashboard_keep">保留</string>
     <string name="dashboard_vpn_settings_not_found">請到 Android 設定搜尋「VPN」。</string>

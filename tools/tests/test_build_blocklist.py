@@ -36,7 +36,6 @@ class BuildBlocklistTest(unittest.TestCase):
                 "unknown\n",
             ]
         )
-
         self.assertEqual(
             [
                 "doubleclick.net",
@@ -46,6 +45,17 @@ class BuildBlocklistTest(unittest.TestCase):
             ],
             domains,
         )
+
+    def test_rejects_invalid_dns_label_boundaries_and_lengths(self) -> None:
+        invalid = [
+            "a..example.com",
+            "-bad.example.com",
+            "bad-.example.com",
+            "a." + "b" * 64 + ".example",
+            ".".join(["a" * 63] * 4),
+        ]
+
+        self.assertEqual([], parse_domains(invalid))
 
     def test_uses_stable_golden_fnv1a_hashes(self) -> None:
         self.assertEqual(0xDC8C04CD127775CD, fnv1a64(b"doubleclick.net"))

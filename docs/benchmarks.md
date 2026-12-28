@@ -81,43 +81,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\benchmark-dns-backgr
 
 ## Android：Public Suffix resolver
 
-工具：tools/benchmark-public-suffix-android.ps1。
+[Public Suffix Android runner](../tools/benchmark-public-suffix-android.ps1) 比較裝置上的首次載入、暖機後載入、快取載入、查詢與近似 heap。它需要通過 production contract 的 normalized source、artifact、JBR、adb 及裝置，並以 androidTest-only asset 執行測試。這組結果不涵蓋 main APK 封裝或 runtime policy 接線。
 
-適用於裝置上的 resolver first load、warm load、同一 loader cached load、lookup 及近似 heap 比較。
-
-執行前需有通過 production contract 的 normalized source 與 artifact、JBR、adb 和一台裝置。
-
-Runner 會把已驗證 artifact 複製到產生的 androidTest-only asset，再安裝並執行 ProductionPublicSuffixInstrumentedBenchmarkTest。
-
-這是 resolver 的 Android characterization；該 generated asset 不在 main APK source set，不能單獨證明正式 APK asset 封裝或 runtime policy 接線。
-
-結果檔為 build/public-suffix.android-validation.json 和 build/public-suffix.android-benchmark.json。
+報告寫入 `build/public-suffix.android-validation.json` 和 `build/public-suffix.android-benchmark.json`。
 
 ## Android：production blocklist
 
-工具：tools/benchmark-production-blocklist-android.ps1。
+[production blocklist Android runner](../tools/benchmark-production-blocklist-android.ps1) 在同一個 instrumentation process 比較 builtin-only policy 和 APK 內 `active.bin` 的 policy。執行前需有通過驗證的 `app/src/main/assets/active.bin`、JBR、adb 及裝置。測試會暫時移開 app-private `blocklists/active.bin`，結束後還原原有一般檔案，不會下載或更新 blocklist。
 
-適用於同一 instrumentation process 中，比較 builtin-only domain policy 與使用 APK 內 active.bin 的 policy。
-
-執行前需有通過驗證的 app/src/main/assets/active.bin、JBR、adb 和一台裝置。
-
-測試會暫時移除 app-private blocklists/active.bin；若先前有一般檔案，會在 finally 中還原。裝置不會下載或更新 blocklist。
-
-結果檔為 build/production-blocklist.android-benchmark.json。
+報告寫入 `build/production-blocklist.android-benchmark.json`。
 
 ## Android：runtime domain policy
 
-工具：tools/benchmark-runtime-domain-policy-android.ps1。
+[runtime domain policy Android runner](../tools/benchmark-runtime-domain-policy-android.ps1) 測量 RuntimeDomainPolicy 使用 APK Public Suffix asset 的組裝與查詢路徑。執行前需確認 `app/src/main/assets/public_suffix.bin` 已封裝並通過 gate，並準備 JBR、adb 及裝置。測試以四筆 fixture 建立暫存的 app-private `active.bin`，結束後會清除。報告區分缺少清單、首次及快取組裝、exact／parent lookup 與近似 heap。四筆 fixture 不代表 production blocklist，也不能用來估算正式清單的掃描時間或記憶體。
 
-適用於測量 RuntimeDomainPolicy 接上 APK 正式 Public Suffix asset 的實際組裝與查詢路徑。
-
-執行前需有已封裝並通過 gate 的 app/src/main/assets/public_suffix.bin、JBR、adb 和一台裝置。
-
-Instrumentation 使用四筆 active.bin fixture；它會建立 app-private 測試檔，並在 finally 中清除 fixture。
-
-結果區分缺少 active.bin、首次有效組裝、cached 組裝、exact/parent lookups 與近似 heap。四筆 fixture 不是 production blocklist，不能用來估算正式清單的掃描時間或記憶體。
-
-結果檔為 build/runtime-domain-policy.android-benchmark.json。
+報告寫入 `build/runtime-domain-policy.android-benchmark.json`。
 
 ## Android 使用者規則比對與查詢解析
 
@@ -227,7 +205,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/benchmark-runtime-doma
 
 先看 JSON 的輸入識別、裝置/API/ABI 或 JBR 資訊，再比較相同 runner 的同環境重跑結果。更換 artifact、runtime、OS、電源或熱狀態時，建立新的比較基準。
 
-JVM host benchmark 只描述 host JVM；Android instrumentation 只描述其已執行的測量步驟。微基準不包括完整 App 冷啟動、VPN 權限、TUN 建立、Room 初始化或上游 DNS 交易。VPN tunnel 查詢延遲則涵蓋已建立的 TUN，未命中時包含本機上游收發。
+Host JVM 數據只代表 host JVM。Android instrumentation 只涵蓋明列的測量步驟。一般微基準不含 App 冷啟動、VPN 授權、TUN 建立、Room 初始化或上游 DNS；VPN tunnel 延遲則涵蓋已建立的 TUN，未命中時也包含本機上游收發。
 
 first load、warm load、cached load 與 policy assembly 是不同路徑，不要合併成一個啟動時間。Runtime policy 的缺少 active.bin 結果也不同於有效 production blocklist 首次載入。
 
@@ -235,6 +213,6 @@ GC-assisted heap 是近似值，會受 GC 時機、ART/JVM 版本與測試配置
 
 Public Suffix Android runner 測量 androidTest-only generated asset。要確認 main APK 內的資產，使用 repo verification 或 runtime policy runner；建置 APK 本身不表示 instrumentation 已執行。
 
-Microbenchmark 不代表 8–10 小時耗電 A/B，不能據此宣稱電池影響。長時間耗電驗收需另做同裝置 A/B。
+微基準不能推估 8–10 小時耗電。續航驗收需在同一裝置另做 A/B 測試。
 
 舊版同裝置數字與當時條件見 [production blocklist](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/android-benchmarks.md#production-blocklist)、[Public Suffix](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/android-benchmarks.md#public-suffix) 與 [runtime domain policy](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/android-benchmarks.md#runtime-domain-policy)。這些報告保留歷史上下文，不是目前 runner 的通用門檻。

@@ -3,6 +3,7 @@ package io.github.xiangwang2000.dnsshield.viewmodel
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import io.github.xiangwang2000.dnsshield.R
 import io.github.xiangwang2000.dnsshield.data.BypassedApp
 import io.github.xiangwang2000.dnsshield.data.DnsDao
@@ -23,6 +24,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val APP_LIST_FRESH_MILLIS = 30_000L
+
 private enum class AppLoadStatus { IDLE, LOADING, FAILED }
 
 internal class InstalledAppsController(
@@ -34,13 +37,11 @@ internal class InstalledAppsController(
 ) {
     private val _vpnLifecycleState = lifecycleState
     private val _bypassedApps = MutableStateFlow<List<BypassedApp>?>(null)
-    // Exempt list search queries
     private val _searchQuery = MutableStateFlow("")
     val searchQuery = _searchQuery.asStateFlow()
 
     private val _appLoadStatus = MutableStateFlow(AppLoadStatus.IDLE)
 
-    // Raw list of installed apps
     private val _installedApps = MutableStateFlow<List<AppInfo>>(emptyList())
     private val _appInventoryRevision = MutableStateFlow(0)
     private val pendingBypassedAppSnapshot = combine(
@@ -107,7 +108,16 @@ internal class InstalledAppsController(
         _searchQuery.value = query
     }
 
-    fun refreshInstalledAppsIfNeeded() = refreshInstalledApps()
+    // Only tab changes use the cached list. An explicit refresh skips the age check.
+    @Volatile private var loadedAtMillis: Long? = null
+
+    fun refreshInstalledAppsIfNeeded() {
+        val previous = loadedAtMillis
+        if (previous != null && _appLoadStatus.value == AppLoadStatus.IDLE &&
+            SystemClock.elapsedRealtime() - previous < APP_LIST_FRESH_MILLIS
+        ) return
+        refreshInstalledApps()
+    }
 
     fun refreshInstalledApps() {
         val current = _appLoadStatus.value
@@ -117,6 +127,7 @@ internal class InstalledAppsController(
             var result = AppLoadStatus.IDLE
             try {
                 _installedApps.value = installedAppsLoader()
+                loadedAtMillis = SystemClock.elapsedRealtime()
                 _appInventoryRevision.value += 1
             } catch (exception: CancellationException) {
                 throw exception
@@ -159,7 +170,7 @@ internal class InstalledAppsController(
                 val appLabel = resolveInfo.loadLabel(pm).toString()
                 list.add(AppInfo(packageName, appLabel, isBypassed = false))
             } catch (e: Exception) {
-                // Ignore application loading failure
+                // A package can disappear during enumeration. Keep the other apps.
             }
         }
         return list
@@ -183,7 +194,6 @@ internal class InstalledAppsController(
                 return@launch
             }
 
-            // If VPN is running, warn that a restart will capture the new split tunnel
             if (_vpnLifecycleState.value == VpnLifecycleState.RUNNING) {
                 addLog(application.getString(R.string.excluded_apps_restart_log))
             }

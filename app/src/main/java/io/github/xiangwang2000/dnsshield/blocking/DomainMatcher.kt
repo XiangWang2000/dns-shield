@@ -1,11 +1,6 @@
 package io.github.xiangwang2000.dnsshield.blocking
 
-/**
- * Decides whether a normalized DNS domain should be blocked.
- *
- * Implementations must be side-effect free so they can be composed, cached,
- * and tested independently from the VPN service lifecycle.
- */
+/** Matches normalized DNS names without side effects so decisions can be cached. */
 fun interface DomainMatcher {
     fun shouldBlock(domain: String): Boolean
 
@@ -21,9 +16,7 @@ enum class DomainPolicyDecision(val blocked: Boolean) {
     LIST_BLOCK(true)
 }
 
-/**
- * Blocks explicit domains, their configured suffixes, and exact blocked labels.
- */
+/** Matches whole domains, configured suffixes and exact labels. */
 class BuiltInDomainMatcher : DomainMatcher {
     private val exactBlocks = setOf(
         "doubleclick.net",
@@ -33,7 +26,13 @@ class BuiltInDomainMatcher : DomainMatcher {
         "pagead2.googlesyndication.com",
         "googleads.g.doubleclick.net",
         "analytics.google.com",
-        "crashlytics.com"
+        "crashlytics.com",
+        "adnxs.com",
+        "adcolony.com",
+        "scorecardresearch.com",
+        "hotjar.com",
+        "adjust.com",
+        "appsflyer.com"
     )
 
     private val suffixBlocks = listOf(

@@ -1,5 +1,4 @@
 <resources>
-    <!-- Management screens (Traditional Chinese) -->
     <string name="management_exempt_title">排除 App</string>
     <string name="management_exempt_info">勾選後不套用 DNS 設定與網域規則。清單只列出有啟動圖示的 App。</string>
     <string name="management_close_help">關閉說明</string>

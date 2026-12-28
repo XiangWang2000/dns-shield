@@ -121,9 +121,9 @@ class DohFailureBackoffTunInstrumentedTest {
             val client = clients.clientFor(listOf(endpoint), endpoint)
             val bytes = buildDnsQuery("shutdown.example.test", 0x715)
             val query = (DnsMessageValidator.parseQuery(bytes) as DnsQueryParseResult.Valid).query
-            val response = client.lookupDoh(endpoint.url, query,
+            val response = client.lookupValidatedDoh(endpoint.url, query,
                 DnsRequestDeadline.fromReceivedAt(System.nanoTime())) { _ -> }
-            assertDnsResponseCode(checkNotNull(response), 0, 0x715)
+            assertDnsResponseCode(checkNotNull(response).wire, 0, 0x715)
             assertEquals(1, base.connectionPool.idleConnectionCount())
 
             shutdown()

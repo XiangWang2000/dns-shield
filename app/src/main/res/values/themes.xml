@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.DnsShield" parent="android:Theme.DeviceDefault.NoActionBar" />
+    <style name="Theme.DnsShield" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/launch_background</item>
+        <item name="android:colorBackground">@color/launch_background</item>
+    </style>
+    <color name="launch_background">#0F172A</color>
 </resources>

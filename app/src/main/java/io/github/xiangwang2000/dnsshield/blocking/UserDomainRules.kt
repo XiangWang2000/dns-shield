@@ -1,6 +1,6 @@
 package io.github.xiangwang2000.dnsshield.blocking
 
-import java.net.IDN
+import android.icu.text.IDNA
 import java.util.Locale
 
 enum class DomainRuleAction {
@@ -15,6 +15,13 @@ data class UserDomainRule(
 )
 
 object DomainNameNormalizer {
+    private val strictIdna by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        IDNA.getUTS46Instance(IDNA.NONTRANSITIONAL_TO_ASCII or IDNA.USE_STD3_RULES)
+    }
+    private val queryIdna by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        IDNA.getUTS46Instance(IDNA.NONTRANSITIONAL_TO_ASCII)
+    }
+
     /** Returns a canonical ASCII DNS name, or null when [input] is not a valid domain name. */
     fun normalize(input: String): String? = normalize(input, allowUnderscores = false)
 
@@ -29,14 +36,23 @@ object DomainNameNormalizer {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return null
 
-        val ascii = try {
-            IDN.toASCII(trimmed, if (allowUnderscores) 0 else IDN.USE_STD3_ASCII_RULES)
-                .removeSuffix(".")
-                .lowercase(Locale.ROOT)
+        val asciiInput = trimmed.all { it.code < 0x80 }
+        val plainAscii = trimmed.removeSuffix(".").lowercase(Locale.ROOT)
+        if (asciiInput) {
+            if (!isCanonicalAscii(plainAscii, allowUnderscores)) return null
+            if (plainAscii.split('.').none { it.startsWith("xn--") }) return plainAscii
+        }
+
+        val output = StringBuilder(trimmed.length)
+        val info = IDNA.Info()
+        try {
+            (if (allowUnderscores) queryIdna else strictIdna).nameToASCII(trimmed, output, info)
         } catch (_: IllegalArgumentException) {
             return null
         }
+        if (info.hasErrors()) return null
 
+        val ascii = output.toString().removeSuffix(".").lowercase(Locale.ROOT)
         return ascii.takeIf { isCanonicalAscii(it, allowUnderscores) }
     }
 

@@ -358,10 +358,7 @@ private fun LoadingMessage(message: String) {
     }
 }
 
-/**
- * Draws a platform [Drawable] without a per-item `AndroidView`, which keeps LazyColumn scrolling
- * from paying View-interop costs for every visible app icon.
- */
+/** Draws each [Drawable] directly to avoid creating an AndroidView per visible app. */
 private class DrawablePainter(private val drawable: Drawable) : Painter() {
     override val intrinsicSize: Size
         get() = Size(

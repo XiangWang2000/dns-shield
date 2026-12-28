@@ -41,7 +41,7 @@ internal class NativeDnsTcpRuntime(
     @Synchronized
     fun start() {
         check(!stopping.get()) { "TCP adapter is closed" }
-        check(nativeOwner.compareAndSet(false, true)) { "A native TCP stack is already active" }
+        check(nativeOwner.tryAcquire()) { "A native TCP stack is already active" }
         ownsNative.set(true)
         val stackSocket = FileDescriptor()
         var stackSocketOpen = false
@@ -189,15 +189,37 @@ internal class NativeDnsTcpRuntime(
         outputThread?.join(10_000)
         stopReader?.close()
         if (packetFd.valid()) Os.close(packetFd)
-        check(nativeThread?.isAlive != true && outputThread?.isAlive != true) {
-            "TCP stack did not stop; refusing to start a second native instance"
+        if (ownsNative.compareAndSet(true, false)) {
+            check(nativeOwner.release(nativeThread, outputThread)) {
+                "TCP stack did not stop; refusing to start a second native instance"
+            }
         }
-        if (ownsNative.compareAndSet(true, false)) nativeOwner.set(false)
     }
 
     private companion object {
-        // Hev owns process-wide state. A failed stop must keep the next start fenced out.
-        val nativeOwner = AtomicBoolean(false)
+        val nativeOwner = NativeTcpOwnership()
+    }
+}
+
+// Hev owns process-wide state. A late exit after a join timeout must not require a process restart.
+internal class NativeTcpOwnership {
+    private var active = false
+    private var draining = emptyList<Thread>()
+
+    @Synchronized
+    fun tryAcquire(): Boolean {
+        if (active || draining.any { it.isAlive }) return false
+        draining = emptyList()
+        active = true
+        return true
+    }
+
+    @Synchronized
+    fun release(native: Thread?, output: Thread?): Boolean {
+        check(active)
+        draining = listOfNotNull(native, output).filter { it.isAlive }
+        active = false
+        return draining.isEmpty()
     }
 }
 
@@ -215,8 +237,8 @@ internal fun isDnsTcpPacket(packet: ByteArray, readLength: Int): Boolean {
 
 private fun isDnsIpv4TcpPacket(packet: ByteArray, readLength: Int): Boolean {
     val headerLength = (packet[0].toInt() and 15) * 4
-    if (headerLength < 20 || headerLength > readLength - 20 || readU16(packet, 2) != readLength ||
-        readU16(packet, 6) and 0xbfff != 0 || packet[9].toInt() and 255 != 6 ||
+    if (headerLength < 20 || headerLength > readLength - 20 || readUnsignedShort(packet, 2) != readLength ||
+        readUnsignedShort(packet, 6) and 0xbfff != 0 || packet[9].toInt() and 255 != 6 ||
         !matchesAt(packet, 16, IPV4_DNS_BYTES)
     ) return false
     return isDnsTcpHeader(packet, headerLength, readLength)
@@ -232,12 +254,9 @@ private fun isDnsIpv6TcpPacket(packet: ByteArray, readLength: Int): Boolean {
 private fun isDnsTcpHeader(packet: ByteArray, offset: Int, readLength: Int): Boolean {
     if (offset > readLength - 20) return false
     val tcpHeaderLength = (packet[offset + 12].toInt() ushr 4 and 15) * 4
-    return readU16(packet, offset) != 0 && readU16(packet, offset + 2) == DNS_PORT &&
+    return readUnsignedShort(packet, offset) != 0 && readUnsignedShort(packet, offset + 2) == DNS_PORT &&
         tcpHeaderLength >= 20 && tcpHeaderLength <= readLength - offset
 }
-
-private fun readU16(packet: ByteArray, offset: Int): Int =
-    ((packet[offset].toInt() and 255) shl 8) or (packet[offset + 1].toInt() and 255)
 
 private fun matchesAt(packet: ByteArray, offset: Int, expected: ByteArray): Boolean {
     if (expected.size > packet.size - offset) return false

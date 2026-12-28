@@ -65,7 +65,7 @@ internal fun createVpnNotification(context: Context, content: String): Notificat
     val mainPendingIntent = PendingIntent.getActivity(context, 0, mainIntent, flags)
 
     return NotificationCompat.Builder(context, VPN_NOTIFICATION_CHANNEL_ID)
-        .setSmallIcon(android.R.drawable.ic_lock_lock) // Standard lock icon
+        .setSmallIcon(android.R.drawable.ic_lock_lock)
         .setContentTitle(context.getString(R.string.vpn_notification_title))
         .setContentText(content)
         .setOngoing(true)

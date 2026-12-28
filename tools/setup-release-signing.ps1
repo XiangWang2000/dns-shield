@@ -34,18 +34,24 @@ try {
 $password = ([System.BitConverter]::ToString($randomBytes)).Replace("-", "")
 $alias = "dns-shield"
 
-& $Keytool -genkeypair -v `
-    -keystore $KeystorePath `
-    -storetype PKCS12 `
-    -storepass $password `
-    -alias $alias `
-    -keypass $password `
-    -keyalg RSA `
-    -keysize 4096 `
-    -validity 10000 `
-    -dname $DistinguishedName
-if ($LASTEXITCODE -ne 0) {
-    throw "keytool failed with exit code $LASTEXITCODE."
+$previousPassword = $env:DNS_SHIELD_SETUP_PASSWORD
+try {
+    $env:DNS_SHIELD_SETUP_PASSWORD = $password
+    & $Keytool -genkeypair -v `
+        -keystore $KeystorePath `
+        -storetype PKCS12 `
+        -storepass:env DNS_SHIELD_SETUP_PASSWORD `
+        -alias $alias `
+        -keypass:env DNS_SHIELD_SETUP_PASSWORD `
+        -keyalg RSA `
+        -keysize 4096 `
+        -validity 10000 `
+        -dname $DistinguishedName
+    if ($LASTEXITCODE -ne 0) {
+        throw "keytool failed with exit code $LASTEXITCODE."
+    }
+} finally {
+    $env:DNS_SHIELD_SETUP_PASSWORD = $previousPassword
 }
 
 $properties = @(

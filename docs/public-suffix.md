@@ -37,7 +37,7 @@ ICANN 與 PRIVATE 規則都參與解析，因此 private suffix 也會限制可�
 
 ## 重建、驗證與安裝
 
-唯一的 fresh rebuild／verify／install 流程如下。Source preparation 預設從 pinned URL 取得固定版本；若要離線重建，將第二行補上 -Source ./path/to/public_suffix_list.dat，並提供符合 pinned Git blob 的來源。後續 verifier 不會下載。
+唯一建置、驗證與安裝流程如下。Source preparation 預設從 pinned URL 取得固定版本；若要離線重建，將第二行補上 -Source ./path/to/public_suffix_list.dat，並提供符合 pinned Git blob 的來源。後續 verifier 不會下載。
 
 ~~~powershell
 python -m pip install --require-hashes -r tools/requirements-public-suffix.txt
@@ -49,7 +49,7 @@ python tools/verify_public_suffix_asset.py --manifest tools/public_suffix_produc
 
 Production verifier 比對 pinned source identity、normalized bytes、artifact SHA-256／size／counts，並從 normalized source 確定性重建 artifact，要求逐 byte 相同。Installer 會先驗證 production outputs，再將候選 binary stage 在目的檔旁，獨立套用 APK asset gate。若目的檔已存在且內容相同，驗證成功後會直接回報已安裝相同資產；若內容不同，才以原子替換發布新資產。目的檔不存在時則以原子移動安裝。既有資產可屬於前一版 manifest，會保留到新候選驗證成功。任何來源或候選驗證失敗都保留原目的檔，並清除暫存檔。
 
-Build outputs 通過驗證不代表 APK asset 已安裝。Installer 成功後可由末行 verifier 或完整 verify.ps1 確認 main asset；這也不代表 Android 實機 benchmark 已執行。
+通過 production verifier 只代表建置產物正確。Installer 會驗證並安裝 APK asset；使用末行 verifier 或完整 verify.ps1 檢查安裝後的 main asset。Android 裝置基準測試需另行執行。
 
 ## Runtime 使用與 fallback
 
@@ -57,4 +57,4 @@ Build outputs 通過驗證不代表 APK asset 已安裝。Installer 成功後可
 
 Resolver owner 每個 service lifecycle 只嘗試載入一次，並將狀態記為 Loaded 或 Rejected。成功載入的 resolver 會重用；若載入失敗、resolver 不可用或 provider 拋出 recoverable exception，已驗證的 compiled blocklist 仍以 exact matching 運作。ParentDomainMatcher 依 PSL 計算 registrable boundary，不會跨越 public suffix。
 
-這是目前 runtime policy 的接線與 fallback 行為。裝入 APK、啟動 resolver 或本頁的 offline verification 各自只證明對應步驟；device characterization 方法見 [benchmarks.md](benchmarks.md)。
+Android 裝置基準測試方式見 [benchmarks.md](benchmarks.md)。

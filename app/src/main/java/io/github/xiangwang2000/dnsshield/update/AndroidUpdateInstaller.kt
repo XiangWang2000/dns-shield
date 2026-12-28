@@ -23,7 +23,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-internal enum class InstallOutcome { Installed, Cancelled, Failed }
+internal enum class InstallOutcome { Installed, Cancelled, Failed, RetryableFailure }
 
 internal class AndroidUpdateInstaller(context: Context) {
     private val appContext = context.applicationContext
@@ -58,6 +58,7 @@ internal class AndroidUpdateInstaller(context: Context) {
         var sessionId = -1
         var route: InstallStatusRoute? = null
         var terminalStatusReceived = false
+        var commitAccepted = false
 
         try {
             val prepared = withContext(Dispatchers.IO) {
@@ -103,9 +104,10 @@ internal class AndroidUpdateInstaller(context: Context) {
                         }
                         session.fsync(output)
                     }
-                    // The session now owns its copy, and a successful update can stop this process.
-                    apk.delete()
                     session.commit(statusPendingIntent.intentSender)
+                    commitAccepted = true
+                    // The committed session owns its copy. Keep the verified source when commit throws.
+                    apk.delete()
                 } finally {
                     session.close()
                 }
@@ -156,7 +158,7 @@ internal class AndroidUpdateInstaller(context: Context) {
             throw cancelled
         } catch (failure: Exception) {
             Log.w("AppUpdate", "Package install failed: " + failure.javaClass.simpleName)
-            return InstallOutcome.Failed
+            return if (!commitAccepted && apk.isFile) InstallOutcome.RetryableFailure else InstallOutcome.Failed
         } finally {
             route?.let(InstallStatusRegistry::unregister)
             if (sessionId >= 0 && !terminalStatusReceived) {

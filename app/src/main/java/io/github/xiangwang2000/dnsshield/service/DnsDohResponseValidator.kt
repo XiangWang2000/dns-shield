@@ -6,14 +6,6 @@ import java.io.InputStream
 internal object DnsDohResponseValidator {
     private const val DNS_MEDIA_TYPE = "application/dns-message"
 
-    fun readValidatedBody(
-        contentType: String?,
-        contentLength: Long,
-        stream: InputStream,
-        query: ParsedDnsQuery
-    ): ByteArray? = readBoundedBody(contentType, contentLength, stream)
-        ?.takeIf { DnsMessageValidator.isValidResponse(it, query) }
-
     fun readValidatedResponse(
         contentType: String?,
         contentLength: Long,

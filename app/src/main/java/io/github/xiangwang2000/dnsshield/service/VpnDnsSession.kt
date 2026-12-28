@@ -68,8 +68,11 @@ internal class VpnDnsSession(
     fun beginSession(): Long = synchronized(dnsStateLock) { ++tunnelGeneration }
 
     fun invalidateSession() {
-        synchronized(dnsStateLock) { tunnelGeneration++ }
-        upstreamResolver.clearIdleSockets()
+        val closeRetiredSockets = synchronized(dnsStateLock) {
+            tunnelGeneration++
+            upstreamResolver.retireIdleSockets()
+        }
+        VpnRuntimeState.closePlaintextSocketsAsync(closeRetiredSockets)
         dohClients.reset(VpnRuntimeState::closeDohPoolAsync)
     }
 
@@ -94,7 +97,7 @@ internal class VpnDnsSession(
         val endpoints = DohEndpointConfiguration.endpoints(server)
         val candidates = DnsTransportPolicy.eligibleEndpoints(endpoints)
         val udpEndpoints = udpEndpoints(server, udpPort)
-        synchronized(dnsStateLock) {
+        val closeRetiredSockets = synchronized(dnsStateLock) {
             upstreamDnsServer = server
             upstreamDohEndpoints = endpoints
             upstreamDohCandidates = candidates
@@ -104,7 +107,9 @@ internal class VpnDnsSession(
             clearDnsStateLocked()
             upstreamResolver.resetBackoff(resolverGeneration, underlyingNetworkGeneration)
             networkReadiness.signalChange()
+            upstreamResolver.retireIdleSockets()
         }
+        VpnRuntimeState.closePlaintextSocketsAsync(closeRetiredSockets)
         VpnRuntimeState.transport.value = DnsTransportStatus.SETTINGS_UPDATED
     }
 
@@ -118,7 +123,7 @@ internal class VpnDnsSession(
     private fun clearDnsStateLocked() = queries.clearCaches()
 
     fun clearMemoryCache() {
-        upstreamResolver.clearIdleSockets()
+        VpnRuntimeState.closePlaintextSocketsAsync(upstreamResolver.retireIdleSockets())
         synchronized(dnsStateLock) { clearDnsStateLocked() }
         addLog(service.getString(R.string.vpn_cache_cleared))
     }
@@ -211,6 +216,7 @@ internal class VpnDnsSession(
 
     fun applyNetworkChange(transition: UnderlyingNetworkTransition): Boolean {
         val currentGeneration: Long
+        var closeRetiredSockets: (() -> Unit)? = null
         val dnsStateFenced = synchronized(dnsStateLock) {
             val boundSystemNetworkId = systemDnsNetwork?.networkHandle?.takeIf {
                 upstreamDnsServer.resolverMode == DnsResolverMode.SYSTEM
@@ -228,11 +234,15 @@ internal class VpnDnsSession(
                 networkReadiness.signalChange()
                 queries.clearAnswers()
                 upstreamResolver.resetBackoff(resolverGeneration, underlyingNetworkGeneration)
+                closeRetiredSockets = upstreamResolver.retireIdleSockets()
             }
             currentGeneration = underlyingNetworkGeneration
             fenced
         }
-        if (dnsStateFenced) queries.cancelPreviousNetwork(currentGeneration)
+        if (dnsStateFenced) {
+            closeRetiredSockets?.let { VpnRuntimeState.closePlaintextSocketsAsync(it) }
+            queries.cancelPreviousNetwork(currentGeneration)
+        }
         return dnsStateFenced
     }
 

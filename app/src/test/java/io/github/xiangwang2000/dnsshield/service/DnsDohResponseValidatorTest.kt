@@ -15,12 +15,12 @@ class DnsDohResponseValidatorTest {
 
         assertContentEquals(
             valid,
-            DnsDohResponseValidator.readValidatedBody(
+            DnsDohResponseValidator.readValidatedResponse(
                 "Application/DNS-Message; charset=binary",
                 valid.size.toLong(),
                 ByteArrayInputStream(valid),
                 query
-            )
+            )?.wire
         )
         assertNull(read("text/html", -1, valid, query))
         assertNull(read("application/dns-message", -1, "<html>not DNS</html>".toByteArray(), query))
@@ -37,13 +37,13 @@ class DnsDohResponseValidatorTest {
         assertContentEquals(maximum, read("application/dns-message", -1, maximum, query))
 
         val unknownLength = CountingInputStream(maximum + byteArrayOf(0))
-        assertNull(DnsDohResponseValidator.readValidatedBody(
+        assertNull(DnsDohResponseValidator.readValidatedResponse(
             "application/dns-message", -1, unknownLength, query
         ))
         kotlin.test.assertEquals(DnsMessageValidator.MAX_DNS_RESPONSE_BYTES + 1, unknownLength.bytesRead)
 
         val knownOversize = CountingInputStream(maximum + byteArrayOf(0))
-        assertNull(DnsDohResponseValidator.readValidatedBody(
+        assertNull(DnsDohResponseValidator.readValidatedResponse(
             "application/dns-message", DnsMessageValidator.MAX_DNS_RESPONSE_BYTES + 1L, knownOversize, query
         ))
         kotlin.test.assertEquals(0, knownOversize.bytesRead)
@@ -76,7 +76,7 @@ class DnsDohResponseValidatorTest {
     }
 
     private fun read(type: String, length: Long, bytes: ByteArray, query: ParsedDnsQuery) =
-        DnsDohResponseValidator.readValidatedBody(type, length, ByteArrayInputStream(bytes), query)
+        DnsDohResponseValidator.readValidatedResponse(type, length, ByteArrayInputStream(bytes), query)?.wire
 
     private class CountingInputStream(bytes: ByteArray) : ByteArrayInputStream(bytes) {
         var bytesRead = 0

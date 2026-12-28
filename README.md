@@ -1,6 +1,6 @@
 # DNS Shield
 
-English · [繁體中文](docs/README.zh-TW.md)
+English · [繁體中文](docs/README.zh-TW.md) · [Contributing](CONTRIBUTING.md)
 
 DNS Shield uses a local VPN on Android to block DNS queries for known ad, tracking, and malicious domains. You choose the DNS resolver and can add your own rules. Other traffic stays on its usual network path.
 
@@ -29,12 +29,14 @@ Protection · Domain rules · Activity log. These screenshots show the Tradition
 - **Excluded apps.** Choose which apps bypass the local VPN. If protection is running when you change the list, tap **Restart now** to apply the change.
 - **Activity log → Domain decisions.** Only blocked queries and matches for your own allow rules appear here. Search, filter, or copy a domain. The log groups the latest result, time, and count for up to 100 domains in memory. It clears when the app process ends.
 
+> **Upgrading with internationalized domain rules?** Older versions may have saved `straße.de` as `strasse.de`. Starting with v1.9.5, these are separate domains. If you meant to allow or block `straße.de`, add it again and check whether you still want the rule for `strasse.de`. Existing rules are preserved.
+
 ## Choose a resolver
 
 On **Protection**, tap **Change resolver** to select Google, Cloudflare, AdGuard, Quad9, or a custom resolver. DNS Shield applies local rules first. **AdGuard (AdBlock)** can also filter queries at the resolver.
 
 - **System DNS** is available on Android 10 and later. It follows the current network and Android’s Private DNS setting.
-- **Custom resolvers** support DNS over HTTPS (DoH) endpoints and IPv4 or IPv6 addresses for DNS and DoH bootstrap. Use a unique name and primary IP address. Different spellings of the same IPv6 address count as one address.
+- **Custom resolvers** support DNS over HTTPS (DoH) endpoints and IPv4 or IPv6 addresses for DNS and DoH bootstrap. Use a unique name and primary IP address. Different spellings of the same IPv6 address count as one address. To delete the active custom resolver, select another resolver first.
 - **Allow unencrypted fallback** lets DNS queries use unencrypted UDP or TCP if DoH fails. This is off by default for built-in third-party resolvers on fresh installs and for new custom resolvers. Upgrades keep your saved preferences.
 
 ## Local blocklists
@@ -68,7 +70,7 @@ DNS Shield runs on your device without accounts, analytics, ad SDKs, or a develo
 
 ## Development
 
-See the [development guide](docs/development.md), [documentation index](docs/README.md), and [benchmarks](docs/benchmarks.md) for technical details. See the [changelog](CHANGELOG.md) and [third-party notices](THIRD_PARTY_NOTICES.md) for version changes and third-party licenses.
+[Development guide](docs/development.md) · [Documentation index](docs/README.md) · [Benchmarks](docs/benchmarks.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## License
 

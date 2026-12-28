@@ -31,7 +31,7 @@ class ProductionBlocklistAssetInstrumentedTest {
 
             assertEquals(RuleBlocklistSource.APK_BUNDLED, assembly.displayStatus.source)
             assertEquals(RuleBlocklistValidation.APK_VERIFIED, assembly.displayStatus.validation)
-            assertEquals(247_555, assembly.displayStatus.entryCount)
+            assertEquals(272_919, assembly.displayStatus.entryCount)
             assertEquals(loader.sourceMetadata.revision, assembly.displayStatus.sourceRevision)
             assertNotNull(assembly.displayStatus.degradationReason)
             assertTrue(assembly.matcher.shouldBlock("app-measurement.com"))
@@ -60,12 +60,14 @@ class ProductionBlocklistAssetInstrumentedTest {
             )
 
             assertEquals(
-                CompiledBlocklistStatus.Loaded(entryCount = 247_555),
+                CompiledBlocklistStatus.Loaded(entryCount = 272_919),
                 assembly.compiledBlocklistStatus
             )
             assertTrue(assembly.matcher.shouldBlock("app-measurement.com"))
             assertTrue(assembly.matcher.shouldBlock("sub.app-measurement.com"))
             assertTrue(assembly.matcher.shouldBlock("supportmetrics.apple.com"))
+            assertTrue(assembly.matcher.shouldBlock("tracking.calculator.tw"))
+            assertFalse(assembly.matcher.shouldBlock("0.net.easyjet.com"))
             assertFalse(assembly.matcher.shouldBlock("github.com"))
         } finally {
             if (activeFile.exists()) {

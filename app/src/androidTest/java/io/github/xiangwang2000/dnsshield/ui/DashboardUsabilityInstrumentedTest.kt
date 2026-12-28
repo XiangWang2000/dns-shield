@@ -138,6 +138,17 @@ class DashboardUsabilityInstrumentedTest {
     }
 
     @Test
+    fun activeCustomResolverMustBeSwitchedBeforeDeletion() {
+        val custom = server.copy(isCustom = true)
+        render(state = mutableStateOf(DnsShieldUiState(dnsServers = listOf(custom), activeDnsServer = custom)))
+        ui.clickVisible("toggle_dns_resolver_list", "control_center_list")
+        ui.scrollInSmallSteps("delete_dns_1", "control_center_list", listOf("dns_plaintext_fallback_1"))
+        ui.click("delete_dns_1")
+        ui.waitUntil { ui.countText(localizedString(R.string.dashboard_active_dns_title)) == 1 }
+        assertEquals(0, ui.countText(localizedString(R.string.dashboard_delete)))
+    }
+
+    @Test
     fun resolverFailureNoticeRemainsVisibleAtScrolledResolver() {
         val resolvers = (1..8).map { id ->
             DnsServer(

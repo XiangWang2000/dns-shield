@@ -1,12 +1,9 @@
 package io.github.xiangwang2000.dnsshield.blocking
 
 /**
- * Applies Room-backed user-domain rules before blocking matchers.
- *
- * The matcher list is snapshotted at construction time. Blocking short-circuits on the first
- * positive result. A matching user rule overrides the protection lists; within the user rules, the
- * most-specific matching domain wins and an exact rule wins over a same-domain subdomain rule at
- * the apex.
+ * The most specific user rule wins. At the same domain, an exact rule takes precedence
+ * over one that includes subdomains. If no rule matches, the first blocker to match wins.
+ * The blocker list is copied at construction.
  */
 class CompositeDomainMatcher(
     blockers: Iterable<DomainMatcher>,

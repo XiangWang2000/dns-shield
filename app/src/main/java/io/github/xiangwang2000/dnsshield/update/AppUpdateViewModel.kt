@@ -140,6 +140,7 @@ internal class AppUpdateViewModel(
         _state.update { it.copy(phase = UpdatePhase.Downloading, messageResId = null) }
         operation = viewModelScope.launch {
             var downloaded: File? = null
+            var retainDownloaded = false
             try {
                 val apk = releases.download(update, downloadDirectory)
                 downloaded = apk
@@ -151,11 +152,21 @@ internal class AppUpdateViewModel(
                     }
                 }
                 when (installer.install(apk, update.versionName) { _confirmation.value = it }) {
-                    InstallOutcome.Installed -> _state.update {
-                        it.copy(phase = UpdatePhase.Idle, available = null, messageResId = R.string.update_installed)
+                    InstallOutcome.Installed -> {
+                        _state.update {
+                            it.copy(phase = UpdatePhase.Idle, available = null, messageResId = R.string.update_installed)
+                        }
                     }
-                    InstallOutcome.Cancelled -> showAvailable(update, R.string.update_install_cancelled)
-                    InstallOutcome.Failed -> showAvailable(update, R.string.update_install_failed)
+                    InstallOutcome.Cancelled -> {
+                        showAvailable(update, R.string.update_install_cancelled)
+                    }
+                    InstallOutcome.Failed -> {
+                        showAvailable(update, R.string.update_install_failed)
+                    }
+                    InstallOutcome.RetryableFailure -> {
+                        retainDownloaded = true
+                        showAvailable(update, R.string.update_install_failed)
+                    }
                 }
             } catch (error: CancellationException) {
                 if (_state.value.phase == UpdatePhase.Downloading) showAvailable(update, R.string.update_download_cancelled)
@@ -173,7 +184,7 @@ internal class AppUpdateViewModel(
                 downloaded?.let { apk ->
                     withContext(NonCancellable + Dispatchers.IO) {
                         prefs.edit(commit = true) { remove(INSTALL_STARTED_FROM_VERSION_CODE) }
-                        apk.delete()
+                        if (!retainDownloaded) apk.delete()
                     }
                 }
             }

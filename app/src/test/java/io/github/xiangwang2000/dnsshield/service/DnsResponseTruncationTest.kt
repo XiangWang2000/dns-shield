@@ -104,7 +104,7 @@ class DnsResponseTruncationTest {
 
         assertEquals(DnsMessageValidator.MAX_DNS_RESPONSE_BYTES, response.size)
         assertTrue(DnsMessageValidator.isValidResponse(response, query))
-        assertTrue(DnsMessageValidator.isCacheableResponse(response, query))
+        assertNotNull(DnsResponseCacheEntry.create(response, query) { 0L })
         assertFalse(DnsMessageValidator.isValidResponse(response + byteArrayOf(0), query))
 
         val udpLimit = DnsMessageValidator.maxClientUdpResponseBytes(query)
@@ -117,7 +117,7 @@ class DnsResponseTruncationTest {
         assertTrue(DnsMessageValidator.isTruncatedResponse(truncated, query))
         assertTrue(DnsMessageValidator.isValidResponse(truncated, query))
         assertEquals(0, readUnsignedShort(truncated, 6))
-        assertFalse(DnsMessageValidator.isCacheableResponse(truncated, query))
+        assertNull(DnsResponseCacheEntry.create(truncated, query) { 0L })
     }
 
     @Test
@@ -138,7 +138,7 @@ class DnsResponseTruncationTest {
         assertTrue(DnsMessageValidator.isTruncatedResponse(truncated, query))
         assertTrue(DnsMessageValidator.isValidResponse(truncated, query))
         assertContentEquals(original, full)
-        assertTrue(DnsMessageValidator.isCacheableResponse(full, query))
+        assertNotNull(DnsResponseCacheEntry.create(full, query) { 0L })
     }
 
     @Test

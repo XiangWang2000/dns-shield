@@ -143,7 +143,7 @@ class DnsUpstreamTcpTunInstrumentedTest {
                 }
             }
 
-            // D09 debounces the initial underlay callbacks before steady-state TCP fallback.
+            // Let initial underlay callbacks settle before checking steady-state TCP fallback.
             delay(1_000)
             val firstQuery = dnsQuery(domain, 41)
             val first = sendThroughTun(firstQuery)

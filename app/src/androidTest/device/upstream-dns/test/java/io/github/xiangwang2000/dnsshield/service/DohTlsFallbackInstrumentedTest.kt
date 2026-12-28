@@ -456,7 +456,7 @@ class DohTlsFallbackInstrumentedTest {
             ensureVpnConsent(context)
             startVpn(context)
             awaitActiveVpnNetwork(context)
-            // D09 debounces the initial underlay callbacks before steady-state transport assertions.
+            // Let initial underlay callbacks settle before checking steady-state transport behavior.
             delay(1_000)
 
             val transactionId = System.nanoTime().toInt() and 0xffff

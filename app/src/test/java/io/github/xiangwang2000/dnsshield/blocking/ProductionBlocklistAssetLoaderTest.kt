@@ -29,10 +29,12 @@ class ProductionBlocklistAssetLoaderTest {
 
         assertSame(first, second)
         assertEquals(1, reads)
-        assertEquals(247_555, first.entryCount)
+        assertEquals(272_919, first.entryCount)
         assertTrue(matcher.shouldBlock("doubleclick.net"))
         assertTrue(matcher.shouldBlock("app-measurement.com"))
         assertTrue(matcher.shouldBlock("supportmetrics.apple.com"))
+        assertTrue(matcher.shouldBlock("tracking.calculator.tw"))
+        assertFalse(matcher.shouldBlock("0.net.easyjet.com"))
         listOf(
             "google.com",
             "youtube.com",
@@ -72,11 +74,11 @@ class ProductionBlocklistAssetLoaderTest {
             artifactSha256 = MessageDigest.getInstance("SHA-256")
                 .digest(artifact)
                 .toArtifactHexString(),
-            entryCount = 247_555
+            entryCount = 272_919
         )
 
         assertEquals(
-            247_555,
+            272_919,
             ProductionBlocklistArtifact.verify(artifact, contract).entryCount
         )
     }
@@ -87,8 +89,8 @@ class ProductionBlocklistAssetLoaderTest {
         val manifest = Files.readString(productionManifestPath())
 
         assertEquals("1Hosts Lite + AdGuard DNS Filter", contract.sourceName)
-        assertEquals("7a4588e87bcf7e86e0b8169d391b8422bd3c5d36+bef5669f914c1d2419e732feeefde79fcdca0eab", contract.sourceRevision)
-        assertEquals("2026-11-05", contract.sourceDate)
+        assertEquals("7a4588e87bcf7e86e0b8169d391b8422bd3c5d36+9cd909f373d186e19ad40ee0928a7cf4044c16e3", contract.sourceRevision)
+        assertEquals("2026-12-28", contract.sourceDate)
         assertTrue(manifest.contains("\"source_name\": \"${contract.sourceName}\""))
         assertTrue(manifest.contains("\"source_revision\": \"${contract.sourceRevision}\""))
         assertTrue(manifest.contains("\"source_date\": \"${contract.sourceDate}\""))

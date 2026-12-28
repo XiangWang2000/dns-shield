@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-ROOT_DOCS = {"README.md", "CHANGELOG.md", "PRIVACY.md", "THIRD_PARTY_NOTICES.md", "AGENTS.md"}
+ROOT_DOCS = {"README.md", "CHANGELOG.md", "PRIVACY.md", "THIRD_PARTY_NOTICES.md", "AGENTS.md", "CONTRIBUTING.md"}
 SHA = re.compile(r"[0-9a-f]{40,64}\Z")
 
 
@@ -46,24 +46,17 @@ VARIANT_DIRS = {
     "vpn-tunnel": "vpn-tunnel",
     "vpn-lifecycle": "vpn-lifecycle",
 }
-CORE_PREFIXES = ("app/src/main/java/", "app/src/main/kotlin/", "app/src/main/res/",
-                 "app/src/main/assets/", "app/src/test/")
-SERVICE_TEST_HOOKS = (
-    "app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnServiceTestHooks.kt"
-)
+CORE_PREFIXES = ("app/src/test/",)
 
 
 def select_scope(paths):
-    """Only known ordinary source paths receive the smaller gate."""
+    """Main sources affect every APK. Only JVM tests and isolated suites can narrow the build."""
     if not paths:
         return "Full", []
     if all(is_documentation(p) for p in paths):
         return "Docs", []
     variants = set()
     for path in paths:
-        if path == SERVICE_TEST_HOOKS:
-            variants.update(("upstream-dns", "vpn-tunnel"))
-            continue
         if is_documentation(path) or path.startswith(CORE_PREFIXES):
             continue
         parts = path.split("/")

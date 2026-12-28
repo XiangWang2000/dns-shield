@@ -137,16 +137,17 @@ def _device_test_inventory_errors(configured, declarations, key_name="DEVICE_TES
 
 class CiRoutingTest(unittest.TestCase):
     def test_allowlist_does_not_skip_packaged_data_or_build_logic(self):
-        for path in ("README.md", "docs/deep/test.md", "AGENTS.md"):
+        for path in ("README.md", "docs/deep/test.md", "AGENTS.md", "CONTRIBUTING.md"):
             self.assertTrue(ci.is_documentation(path), path)
         for path in ("app/src/main/assets/help.md", ".github/workflows/ci.yml",
                      "verify.ps1", "tools/ci.py", "docs/sample.bin", "README.md.kt"):
             self.assertFalse(ci.is_documentation(path), path)
 
     def test_scope_keeps_core_checks_and_selects_affected_variants(self):
-        for path in ("app/src/main/java/com/example/Foo.kt", "app/src/main/res/values/strings.xml",
-                     "app/src/main/assets/active.bin", "app/src/test/java/FooTest.kt"):
-            self.assertEqual(ci.select_scope([path, "README.md"]), ("Core", []), path)
+        self.assertEqual(ci.select_scope(["app/src/test/java/FooTest.kt", "README.md"]), ("Core", []))
+        for path in ("app/src/main/java/com/example/Foo.kt", "app/src/main/kotlin/Foo.kt",
+                     "app/src/main/res/values/strings.xml", "app/src/main/assets/active.bin"):
+            self.assertEqual(ci.select_scope([path, "README.md"]), ("Full", []), path)
         suites = {
             "ipv6-pass-through/test/java/Ipv6VpnPassThroughInstrumentedTest.kt": "ipv6-pass-through",
             "vpn-network-recovery/test/java/WifiAndAirplaneRecoveryInstrumentedTest.kt": "vpn-network-recovery",
@@ -162,12 +163,12 @@ class CiRoutingTest(unittest.TestCase):
                          ("Selected", ["ipv6-pass-through", "upstream-dns", "vpn-lifecycle",
                                        "vpn-network-recovery", "vpn-tunnel"]))
 
-    def test_service_test_hooks_select_both_isolated_consumers(self):
-        hooks = "app/src/main/java/io/github/xiangwang2000/dnsshield/service/DnsVpnServiceTestHooks.kt"
+    def test_shared_hooks_cannot_be_narrowed_by_device_changes(self):
+        hooks = "app/src/androidTest/device/shared/app/kotlin/io/github/xiangwang2000/dnsshield/service/DnsVpnServiceTestHooks.kt"
         lifecycle_test = "app/src/androidTest/device/vpn-lifecycle/app/AndroidManifest.xml"
-        self.assertEqual(ci.select_scope([hooks]), ("Selected", ["upstream-dns", "vpn-tunnel"]))
+        self.assertEqual(ci.select_scope([hooks]), ("Full", []))
         self.assertEqual(ci.select_scope([lifecycle_test, hooks]),
-                         ("Selected", ["upstream-dns", "vpn-lifecycle", "vpn-tunnel"]))
+                         ("Full", []))
 
     def test_shared_configuration_and_unknown_paths_fail_closed(self):
         for path in ("app/build.gradle.kts", "gradle/libs.versions.toml", "gradle.properties",
@@ -198,6 +199,7 @@ class CiRoutingTest(unittest.TestCase):
         self.assertEqual(configured, [
             "io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest",
             "io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest",
+            "io.github.xiangwang2000.dnsshield.blocking.DomainNameNormalizerInstrumentedTest",
         ])
         declarations = _debug_android_test_class_declarations(ci.ROOT)
         errors = _device_test_inventory_errors(configured, declarations, "API24_TEST_CLASSES")
@@ -222,7 +224,7 @@ class CiRoutingTest(unittest.TestCase):
             'test "$API24_RESULT" = success',
             ":app:installVpnTunnelTest",
             ":app:connectedVpnTunnelTestAndroidTest",
-            "VpnTunnelRegressionInstrumentedTest#committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent",
+            "VpnTunnelRegressionInstrumentedTest",
             "ACTIVATE_VPN allow",
             "android.permission.POST_NOTIFICATIONS",
             "name: Verify VPN tunnel reload report",
@@ -256,7 +258,17 @@ class CiRoutingTest(unittest.TestCase):
                     ":app:connectedVpnTunnelTestAndroidTest"]
         offsets = [vpn.index(step) for step in sequence]
         self.assertEqual(offsets, sorted(offsets))
-        self.assertIn("committedLocalBlocklistChangesReachRunningVpnWithoutReloadIntent", vpn)
+        self.assertIn("VpnTunnelRegressionInstrumentedTest", vpn)
+        self.assertNotIn("VpnTunnelRegressionInstrumentedTest#", vpn)
+        self.assertIn("upstream-dns,vpn-network-recovery", vpn)
+        self.assertIn("tools/test-vpn-regressions.ps1", vpn)
+        self.assertIn("ui.DashboardUsabilityInstrumentedTest", workflow)
+        script = (ci.ROOT / "tools/test-vpn-regressions.ps1").read_text(encoding="utf-8")
+        for name in ("DohFailureBackoffTunInstrumentedTest", "UdpPrimaryFailoverInstrumentedTest",
+                     "DnsResponseCacheEvictionInstrumentedTest", "DnsTcpTunInstrumentedTest",
+                     "Test-InstrumentationPassed"):
+            self.assertIn(name, script)
+        self.assertIn("test-vpn-regressions.ps1", (ci.ROOT / "tools/release.ps1").read_text(encoding="utf-8"))
         self.assertIn("bash tools/verify-release-logcat.sh", commands["release"])
         self.assertIn("Verify VPN tunnel reload report\n        if: matrix.suite == 'vpn'", device)
         self.assertIn("Verify Release APK signature\n        if: matrix.suite == 'release'", device)
@@ -267,6 +279,16 @@ class CiRoutingTest(unittest.TestCase):
         self.assertIn('verify_release_apk_assets.py --apk "$release_apk"', release)
         self.assertIn('adb install "$release_apk"', release)
         self.assertIn("ReleaseLogcatPrivacyInstrumentation", release)
+
+    def test_signing_tools_do_not_use_password_arguments_or_install_times(self):
+        setup = (ci.ROOT / "tools/setup-release-signing.ps1").read_text(encoding="utf-8")
+        for option in ("-storepass", "-keypass"):
+            self.assertIn(option + ":env DNS_SHIELD_SETUP_PASSWORD", setup)
+            self.assertNotIn(option + " $password", setup)
+        for path in ("tools/release.ps1", ".github/workflows/ci.yml"):
+            source = (ci.ROOT / path).read_text(encoding="utf-8")
+            self.assertIn("Get-ReleaseBuildTools", source)
+            self.assertNotIn("Sort-Object LastWriteTime", source)
 
     def test_api24_parser_diagnostics_name_the_setting(self):
         cases = (

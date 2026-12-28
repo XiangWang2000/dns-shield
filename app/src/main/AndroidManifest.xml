@@ -2,7 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Permissions for DNS VPN Split Tunneling App -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -39,7 +38,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Native Android VpnService Declaration -->
         <!-- User-authorized VPN apps qualify for systemExempted without exact-alarm access. -->
         <service
             android:name=".service.DnsVpnService"
@@ -64,7 +62,6 @@
         <receiver
             android:name=".update.AndroidUpdateStatusReceiver"
             android:exported="false" />
-        <!-- User adds this tile explicitly to Quick Settings. -->
         <service
             android:name=".service.DnsVpnTileService"
             android:exported="true"

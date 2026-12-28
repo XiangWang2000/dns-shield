@@ -1,0 +1,51 @@
+# Run the prebuilt isolated APKs on a dedicated emulator. Never grant VPN access to the production app.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][ValidatePattern('^emulator-[0-9]+$')][string]$Serial,
+    [switch]$IncludeTunnel
+)
+
+$ErrorActionPreference = "Stop"
+$Adb = (Get-Command adb -ErrorAction Stop).Source
+function Invoke-RegressionSuite {
+    param([string]$SuiteName, [string[]]$Tests, [int]$ExpectedCount)
+    . (Join-Path $PSScriptRoot "vpn-device.ps1") -Suite $SuiteName
+    $device = Resolve-AndroidDevice -Adb $Adb -Serial $Serial
+    $sdk = Invoke-Adb $device @("shell", "getprop", "ro.build.version.sdk")
+    if ([int]$sdk -lt 33) { throw "Use a dedicated API 33+ emulator." }
+    $apk = Get-VpnTestApk
+    $testApk = Get-VpnTestApk -Instrumentation
+    Invoke-Adb $device @("install", "-r", "-t", $apk)
+    Invoke-Adb $device @("install", "-r", "-t", $testApk)
+    Invoke-Adb $device @("shell", "cmd", "appops", "set", "--user", "current", $TestPackage, "ACTIVATE_VPN", "allow")
+    Invoke-Adb $device @("shell", "pm", "grant", $TestPackage, "android.permission.POST_NOTIFICATIONS")
+    $classes = ($Tests | ForEach-Object { "$ProductionPackage.service.$_" }) -join ","
+    $lines = & $Adb -s $device shell am instrument -w -r -e class $classes $component
+    $rc = $LASTEXITCODE
+    $dir = Join-Path $Root "app/build/outputs/androidTest-results/connected/$BuildType"
+    New-Item -Path $dir -ItemType Directory -Force | Out-Null
+    $lines | Set-Content (Join-Path $dir "regressions.txt") -Encoding UTF8
+    if ($rc -ne 0 -or !(Test-InstrumentationPassed -Lines $lines -ExpectedCount $ExpectedCount)) {
+        $lines | Select-Object -Last 30 | Write-Host
+        throw "Expected $ExpectedCount passing tests in $SuiteName."
+    }
+    Write-Host "$SuiteName passed ($ExpectedCount tests)"
+}
+
+if ($IncludeTunnel) {
+    Invoke-RegressionSuite "vpn-tunnel" @("VpnTunnelRegressionInstrumentedTest") 7
+}
+Invoke-RegressionSuite "upstream-dns" @(
+    "BackgroundDiagnosticsInstrumentedTest",
+    "DohFailureBackoffTunInstrumentedTest",
+    "DnsUpstreamTcpTunInstrumentedTest",
+    "ResolverSelectionTunInstrumentedTest",
+    "UdpPrimaryFailoverInstrumentedTest"
+) 15
+Invoke-RegressionSuite "vpn-network-recovery" @(
+    "DnsResponseCacheEvictionInstrumentedTest",
+    "DnsTcpTunInstrumentedTest",
+    "VpnTunnelIoInstrumentedTest",
+    "DnsDiagnosticsInstrumentedTest",
+    "VpnLifecycleInstrumentedTest#test03RepeatedRestartsAndStopsReturnToStableStates"
+) 10

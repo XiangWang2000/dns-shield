@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.Socket
 import java.security.KeyStore
 import java.util.concurrent.CountDownLatch
@@ -34,6 +35,16 @@ import okhttp3.OkHttpClient
 
 class DohEndpointHttpsTest {
     @Test
+    fun sharedDohClientDoesNotUseSystemProxy() {
+        val clients = DnsDohClients()
+        try {
+            assertSame(Proxy.NO_PROXY, clients.base().proxy)
+        } finally {
+            clients.reset()
+        }
+    }
+
+    @Test
     fun acceptsMaximumLengthDnsResponseOverLocalHttps() = runBlocking {
         val queryBytes = DnsTestMessages.query(type = 16)
         val expected = DnsTestMessages.responseWithLargeTextAnswer(queryBytes)
@@ -45,10 +56,10 @@ class DohEndpointHttpsTest {
             val base = trustedClient()
             try {
                 val query = (DnsMessageValidator.parseQuery(queryBytes) as DnsQueryParseResult.Valid).query
-                val response = base.forDohEndpoint(ep).lookupDoh(
+                val response = base.forDohEndpoint(ep).lookupValidatedDoh(
                     ep.url, query,
                     DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis = 3_000)
-                ) { _ -> }
+                ) { _ -> }?.wire
                 assertContentEquals(expected, response)
                 assertEquals(DnsMessageValidator.MAX_DNS_RESPONSE_BYTES, response?.size)
             } finally { closeClient(base) }
@@ -186,7 +197,7 @@ class DohEndpointHttpsTest {
             try {
                 val bytes = DnsTestMessages.query()
                 val query = (DnsMessageValidator.parseQuery(bytes) as DnsQueryParseResult.Valid).query
-                kotlin.test.assertNull(base.forDohEndpoint(endpoint).lookupDoh(endpoint.url, query,
+                kotlin.test.assertNull(base.forDohEndpoint(endpoint).lookupValidatedDoh(endpoint.url, query,
                     DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis = 3000)) { _ -> })
                 assertEquals(emptyList(), server.paths.toList())
             } finally { closeClient(base) }
@@ -412,8 +423,8 @@ class DohEndpointHttpsTest {
     private suspend fun lookup(client: OkHttpClient, endpoint: DnsDohEndpoint, domain: String) {
         val bytes = DnsTestMessages.query(name = domain)
         val query = (DnsMessageValidator.parseQuery(bytes) as DnsQueryParseResult.Valid).query
-        val response = client.lookupDoh(endpoint.url, query,
-            DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis = 3000)) { _ -> }
+        val response = client.lookupValidatedDoh(endpoint.url, query,
+            DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis = 3000)) { _ -> }?.wire
         assertContentEquals(DnsTestMessages.response(bytes), response)
     }
 

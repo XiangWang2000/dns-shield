@@ -53,22 +53,17 @@ internal object VpnRuntimeState {
     // STRICT must still fence writes when the UI outlives a service or a new service starts.
     val plaintextFallbackFence = DnsPlaintextFallbackFence()
 
-    val testHooks = DnsVpnServiceTestHooks(
-        plaintextFallbackFence = plaintextFallbackFence,
-        closePlaintextFallbackSocketsAsync = ::closePlaintextFallbackSocketsAsync,
-        replaceHttpClient = { client ->
-            val clients = activeDohClients
-            check(client == null || clients != null) { "A test client needs a running service" }
-            clients?.replace(client)
-        },
-        reportIpv4Overlap = { networkId -> checkNotNull(active?.get()).reportIpv4Overlap(networkId) }
-    )
+    fun reportIpv4Overlap(networkId: Long) = checkNotNull(active?.get()).reportIpv4Overlap(networkId)
 
     // TLS close may write to the socket. Cleanup must outlive the service's cancelled scope.
     private val socketCleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun closeDohPoolAsync(pool: ConnectionPool) {
         socketCleanupScope.launch { pool.evictAll() }
+    }
+
+    fun closePlaintextSocketsAsync(close: () -> Unit) {
+        socketCleanupScope.launch { close() }
     }
 
     fun requestPlaintextFallbackAllowed(

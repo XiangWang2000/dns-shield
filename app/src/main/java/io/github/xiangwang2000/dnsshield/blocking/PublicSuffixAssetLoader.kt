@@ -6,12 +6,7 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 
-/**
- * Loads and validates one compiled Public Suffix artifact from Android assets.
- *
- * A loader instance caches the
- * successfully parsed resolver so callers do not repeatedly read and materialize the same rules.
- */
+/** Validates the bundled Public Suffix List and caches the first successful load. */
 class PublicSuffixAssetLoader internal constructor(
     private val readArtifact: () -> ByteArray,
     private val contract: PublicSuffixArtifactContract = ProductionPublicSuffixArtifact.contract

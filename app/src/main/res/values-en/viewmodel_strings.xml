@@ -39,8 +39,6 @@
     <string name="resolver_duplicate_primary_ip">The primary DNS address %1$s is already in use.</string>
     <string name="resolver_custom_added_log">Added custom DNS resolver %1$s (%2$s).</string>
     <string name="resolver_add_failed">Could not add the DNS resolver. Try again later.</string>
-    <string name="resolver_delete_last_log">Could not delete DNS resolver. Keep at least one resolver.</string>
-    <string name="resolver_delete_last">Keep at least one DNS resolver.</string>
     <string name="resolver_deleted_log">Deleted DNS resolver %1$s.</string>
     <string name="vpn_stop_requested_log">[Protection] Requested VPN shutdown.</string>
     <string name="vpn_toggle_failed_log">Could not start or stop protection: %1$s</string>
@@ -50,4 +48,5 @@
     <string name="resolver_doh_url_invalid">Enter a valid HTTPS DoH URL without credentials or a fragment.</string>
     <string name="resolver_bootstrap_ip_invalid">Separate IPv4 or IPv6 bootstrap addresses with commas or spaces. Omit brackets and scope IDs.</string>
     <string name="resolver_doh_hostname_requires_bootstrap">Enter a bootstrap IP address for a custom DoH hostname in encrypted-only mode.</string>
+    <string name="resolver_delete_refused">The resolver was not deleted. Check that it is still listed and select a different resolver first.</string>
 </resources>

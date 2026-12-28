@@ -1,5 +1,4 @@
 <resources>
-    <!-- Management screens (English) -->
     <string name="management_exempt_title">Excluded apps</string>
     <string name="management_exempt_info">Excluded apps bypass DNS settings and domain rules. Only apps with a launcher icon appear here.</string>
     <string name="management_close_help">Close help</string>

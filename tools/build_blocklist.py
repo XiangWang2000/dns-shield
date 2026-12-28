@@ -20,7 +20,10 @@ FNV_OFFSET_BASIS = 0xCBF29CE484222325
 FNV_PRIME = 0x100000001B3
 FNV_MASK = 0xFFFFFFFFFFFFFFFF
 HOSTS_REDIRECTS = {"0.0.0.0", "127.0.0.1"}
-DOMAIN_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")
+DOMAIN_PATTERN = re.compile(
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
+)
 
 
 @dataclass(frozen=True)
@@ -52,7 +55,11 @@ def parse_domain_line(line: str) -> str | None:
         return None
 
     normalized = normalize_domain(candidate)
-    if normalized in {"", "unknown"} or not DOMAIN_PATTERN.fullmatch(normalized):
+    if (
+        normalized in {"", "unknown"}
+        or len(normalized) > 253
+        or not DOMAIN_PATTERN.fullmatch(normalized)
+    ):
         return None
     return normalized
 

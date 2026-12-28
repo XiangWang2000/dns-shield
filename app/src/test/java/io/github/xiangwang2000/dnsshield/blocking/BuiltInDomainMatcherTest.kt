@@ -11,6 +11,11 @@ class BuiltInDomainMatcherTest {
     fun blocksExactDomains() {
         assertTrue(matcher.shouldBlock("doubleclick.net"))
         assertTrue(matcher.shouldBlock("PAGEAD2.GOOGLESYNDICATION.COM"))
+        for (apex in listOf(
+            "adnxs.com", "adcolony.com", "scorecardresearch.com", "hotjar.com", "adjust.com", "appsflyer.com"
+        )) {
+            assertTrue(matcher.shouldBlock(apex), apex)
+        }
     }
 
     @Test

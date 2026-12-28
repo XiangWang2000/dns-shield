@@ -253,7 +253,6 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
     }
 
     init {
-        // Direct, high-speed StateFlow collections across the same process using clean helper method
         collectServiceFlow(DnsVpnService.lifecycleStateFlow, _vpnLifecycleState)
         collectServiceFlow(DnsVpnService.underlyingNetworkConnectivityFlow, _networkConnectivity)
         collectServiceFlow(DnsVpnService.alwaysOnVpnEnabledFlow, _alwaysOnVpnEnabled)
@@ -347,7 +346,6 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
     fun restartVpn(context: Context) {
         viewModelScope.launch {
             try {
-                // Directly send non-destructive RESTART action to the service
                 val restartIntent = Intent(context, DnsVpnService::class.java).apply {
                     action = DnsVpnService.ACTION_RESTART
                 }

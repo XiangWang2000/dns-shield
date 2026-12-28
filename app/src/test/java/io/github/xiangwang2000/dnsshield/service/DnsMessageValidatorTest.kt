@@ -205,6 +205,9 @@ class DnsMessageValidatorTest {
 
         val tcpLimit = DnsTcpFrameCodec.MAX_DNS_MESSAGE_BYTES
         assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(overLimit, tcpLimit))
+        val ownedTcp = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseOwnedTcpQuery(overLimit)).query
+        assertTrue(ownedTcp.wire === overLimit)
+        assertContentEquals(overLimit, ownedTcp.wire)
         assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(queryWithPadding(tcpLimit), tcpLimit))
         assertEquals(
             RejectionReason.TOO_LARGE,

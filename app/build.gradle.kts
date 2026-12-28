@@ -28,29 +28,19 @@ val releaseSigningReady = listOf(
   releaseKeyAlias,
   releaseKeyPassword
 ).all { it != null }
-val releaseRequested = gradle.startParameter.taskNames.any {
-  it.contains("release", ignoreCase = true)
-}
-val vpnLifecycleInstrumentationRequested = gradle.startParameter.taskNames.any {
-  it.contains("VpnLifecycleTestAndroidTest", ignoreCase = true) ||
-    it.contains("connectedVpnLifecycleTest", ignoreCase = true)
-}
-
-if (releaseRequested && !releaseSigningReady) {
-  throw GradleException(
-    "Release signing is incomplete. Configure keystore.properties or " +
-      "KEYSTORE_PATH, STORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD."
-  )
+// Guard the resolved Android task, including Gradle abbreviations and transitive invocations.
+if (!releaseSigningReady) {
+  tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+      throw GradleException(
+        "Release signing is incomplete. Configure keystore.properties or " +
+          "KEYSTORE_PATH, STORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD."
+      )
+    }
+  }
 }
 
-val upstreamDnsInstrumentationRequested = gradle.startParameter.taskNames.any {
-  it.contains("UpstreamDnsTest", ignoreCase = true)
-}
-val instrumentationBuildType = when {
-  upstreamDnsInstrumentationRequested -> "upstreamDnsTest"
-  vpnLifecycleInstrumentationRequested -> "vpnLifecycleTest"
-  else -> providers.gradleProperty("androidTestBuildType").getOrElse("debug")
-}
+val instrumentationBuildType = providers.gradleProperty("androidTestBuildType").getOrElse("debug")
 val releaseInstrumentation = instrumentationBuildType == "release"
 
 android {
@@ -71,8 +61,8 @@ android {
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
     externalNativeBuild { ndkBuild { arguments += "NDK_APPLICATION_MK=${projectDir}/src/main/cpp/Application.mk" } }
     targetSdk = 37
-    versionCode = 21
-    versionName = "1.9.4"
+    versionCode = 22
+    versionName = "1.9.5"
     // The Release probe uses platform instrumentation without keeping test APIs in the app.
     testInstrumentationRunner = if (releaseInstrumentation) {
       "io.github.xiangwang2000.dnsshield.service.ReleaseLogcatPrivacyInstrumentation"
@@ -182,6 +172,14 @@ android {
     configureEach {
       deviceTestSuites[name]?.let { setRoot("src/androidTest/device/$it/app") }
       instrumentationSuites[name]?.let { setRoot("src/androidTest/device/$it/test") }
+      // setRoot replaces source directories. Add the hooks only after selecting the suite root.
+      if (name == "debug" || name == "release" || name in deviceTestSuites) {
+        val hookRoot = when (name) {
+          "vpnTunnelTest", "upstreamDnsTest" -> "src/androidTest/device/shared/app/kotlin"
+          else -> "src/standard/kotlin"
+        }
+        kotlin.directories.add(file(hookRoot).absolutePath)
+      }
     }
     getByName("androidTest") {
       if (releaseInstrumentation) {

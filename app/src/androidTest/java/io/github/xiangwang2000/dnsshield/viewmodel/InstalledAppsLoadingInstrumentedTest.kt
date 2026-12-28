@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(AndroidJUnit4::class)
 class InstalledAppsLoadingInstrumentedTest {
     @Test
-    fun appListRefreshesWhenExemptionsTabIsReopened() = runBlocking {
+    fun rapidTabReentryReusesInventoryAndExplicitRefreshKeepsExclusionsCurrent() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val application = instrumentation.targetContext.applicationContext as Application
         val store = ViewModelStore()
@@ -57,6 +57,9 @@ class InstalledAppsLoadingInstrumentedTest {
             assertEquals("Example 1", firstLoad.filteredApps.single().appName)
 
             viewModel.refreshInstalledAppsIfNeeded()
+            instrumentation.waitForIdleSync()
+            assertEquals(1, attempts.get())
+            viewModel.refreshInstalledApps()
             withTimeout(5_000) { secondStarted.await() }
             dao.insertBypassedApp(BypassedApp(packageName, "Test exclusion"))
             withTimeout(5_000) {

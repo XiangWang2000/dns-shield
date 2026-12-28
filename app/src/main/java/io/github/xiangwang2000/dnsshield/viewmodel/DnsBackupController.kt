@@ -85,6 +85,7 @@ internal class DnsBackupController(
                 DnsBackupUiState(message = when (failure.failure) {
                     DnsBackupFailure.FILE_TOO_LARGE, DnsBackupFailure.TOO_MANY_ITEMS -> R.string.backup_too_large
                     DnsBackupFailure.UNSUPPORTED_FORMAT, DnsBackupFailure.UNSUPPORTED_VERSION -> R.string.backup_unsupported
+                    DnsBackupFailure.PUBLIC_SUFFIX_UNAVAILABLE -> R.string.backup_public_suffix_unavailable
                     DnsBackupFailure.INVALID_JSON, DnsBackupFailure.INVALID_CONTENT ->
                         if (failureMessage == R.string.backup_export_failed) failureMessage else R.string.backup_invalid
                 })

@@ -22,8 +22,8 @@
     <string name="vpn_active_resolver_missing">[DNS 變更同步] 找不到目前啟用的 DNS 設定</string>
     <string name="vpn_ipv6_address_conflict">虛擬 IPv6 DNS 位址與目前網路衝突，請切換網路後重新啟動防護。</string>
     <string name="vpn_ipv4_address_conflict">防護用的 IPv4 位址與目前網路衝突。請切換網路後再開啟防護。</string>
-    <string name="vpn_protection_error_log">[防護異常] %1$s</string>
-    <string name="vpn_protection_started_log">[防護成功] 安全 DNS 防護已成功啟動並建立通道。</string>
+    <string name="vpn_protection_error_log">✗ [防護異常] %1$s</string>
+    <string name="vpn_protection_started_log">✓ [防護成功] 安全 DNS 防護已成功啟動並建立通道。</string>
     <string name="vpn_admission_overloaded">✗ 有界請求容量已滿 [ID=%1$s]，已立即回覆 SERVFAIL</string>
     <string name="vpn_cached_answer">⚡ [快取解析] [ID=%1$s]: %2$s （記憶體命中，位元組數 %3$d）</string>
     <string name="vpn_query_blocked">🛡️ [真正攔截] %1$s -&gt; NXDOMAIN</string>
@@ -50,4 +50,21 @@
     <string name="vpn_notification_failed">DNS Shield 防護異常</string>
     <string name="vpn_restarting_log">[安全防護] 正在重新啟動 DNS 隧道以套用新名單…</string>
     <string name="vpn_stopping_log">正在關閉安全 DNS 防護隧道並釋放資源…</string>
+    <string name="vpn_command_start">收到啟動防護的要求。</string>
+    <string name="vpn_command_stop">收到停止防護的要求。</string>
+    <string name="vpn_command_restart">收到重新啟動防護的要求。</string>
+    <string name="vpn_command_recover">系統要求恢復 VPN，正在套用上次的防護設定。</string>
+    <string name="vpn_command_revoked">系統已撤銷 VPN 權限。如要恢復防護，請重新開啟並允許 VPN 連線。</string>
+    <string name="vpn_intent_write_failed">✗ 無法儲存防護狀態。請確認裝置有足夠的儲存空間，重新開啟 App 後再確認防護狀態。</string>
+    <string name="vpn_start_denied">✗ 系統未允許啟動防護。請從 App 重新開啟防護，並允許 VPN 連線。</string>
+    <string name="vpn_interface_unavailable">✗ 無法建立 VPN 連線。請確認已授權 DNS Shield，並檢查其他 VPN 是否正在使用中。</string>
+    <string name="vpn_start_error">✗ VPN 啟動失敗。請檢查目前選用的 DNS 設定，再重新開啟防護。</string>
+    <string name="vpn_tunnel_ended">✗ VPN 連線意外中斷。請重新啟動防護。若問題持續，請重新啟動裝置。</string>
+    <string name="vpn_resolver_loaded">已載入 DNS 設定「%1$s」。</string>
+    <plurals name="vpn_exclusions_loaded">
+        <item quantity="other">已載入 %1$d 個排除的 App。</item>
+    </plurals>
+    <string name="vpn_app_excluded">已排除 %1$s（%2$s）。</string>
+    <string name="vpn_test_exclusions">測試模式只允許測試套件使用 VPN，忽略已儲存的排除設定。</string>
+    <string name="vpn_test_scope">測試模式的 VPN 僅供 %1$s 與其測試套件使用。</string>
 </resources>

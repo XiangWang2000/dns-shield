@@ -28,7 +28,7 @@ First check whether the problem affects one app, every app, or only one Wi-Fi ne
 
 ## Another VPN, parental controls, or a managed network may conflict
 
-Android allows one active VPN service per user or profile. Starting another VPN can disconnect DNS Shield, and starting DNS Shield can disconnect the other VPN. Check whether another VPN or filtering app is active, then test one approved VPN at a time. Router or family filtering, Android's **Private DNS** (私人 DNS), and a work or school DNS policy may also change DNS answers or prevent a resolver connection. [Android VPN documentation](https://developer.android.com/develop/connectivity/vpn#vpn-service)
+Android allows one active VPN service per user or profile. Starting a VPN can disconnect the one already running. Check whether another VPN or filtering app is active, then test one approved VPN at a time. Router or family filtering, Android's **Private DNS** (私人 DNS), and a work or school DNS policy may also change DNS answers or prevent a resolver connection. [Android VPN documentation](https://developer.android.com/develop/connectivity/vpn#vpn-service)
 
 On a work-managed or parental-control device, ask its administrator or guardian before changing VPN, DNS, filtering, or device-management settings. Follow the rules that apply to the device.
 

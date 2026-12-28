@@ -4,7 +4,7 @@
     <string name="update_available_accessibility">App 更新，有新版可下載</string>
     <string name="update_current_version">目前版本 v%1$s</string>
     <string name="update_automatic">自動檢查更新</string>
-    <string name="update_automatic_summary">開啟 App 時，每天最多檢查一次。</string>
+    <string name="update_automatic_summary">開啟 App 或回到前景時，每天最多檢查一次。</string>
     <string name="update_available_version">新版 v%1$s · %2$s</string>
     <string name="update_checking">正在檢查更新…</string>
     <string name="update_permission">請在 Android 設定允許 DNS Shield 安裝應用程式。</string>

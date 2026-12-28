@@ -1,8 +1,8 @@
 # 文件索引
 
-功能與安裝見 [繁體中文 README](README.zh-TW.md)或 [English README](../README.md)。版本異動見 [CHANGELOG](../CHANGELOG.md)，資料處理與授權見[隱私說明](../PRIVACY.md)和[第三方聲明](../THIRD_PARTY_NOTICES.md)。
+[繁體中文使用說明](README.zh-TW.md) · [English README](../README.md) · [變更紀錄](../CHANGELOG.md) · [隱私說明](../PRIVACY.md) · [第三方聲明](../THIRD_PARTY_NOTICES.md)
 
-## 目前維護的文件
+## 使用與開發
 
 | 要做的事 | 入口 |
 | --- | --- |
@@ -28,7 +28,7 @@
 | 測試與診斷 | [診斷](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d06-device-acceptance.md) · [執行環境](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d11-runtime-validation.md) · [共同驗收](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/r09-common-validation.md) · [已退役的 D07](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d07-device-acceptance.md) · [已退役的 D12](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/d12-device-acceptance.md) |
 | 舊版發行 | [1.2 驗證](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/release-1.2-validation.md) · [1.3.0 最佳化](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/release-1.3.0-optimization-validation.md) · [1.3.0 發版前審查](https://github.com/XiangWang2000/dns-shield/blob/e62659985cecde1ad55913ecfdc7b68fee916dd9/docs/archive/release-1.3.0-preflight.md) |
 
-解讀舊數據時請留意三項限制。
+### 舊版測試的適用範圍
 
 - 入口登入與重開機分別在 API 35、26 模擬器驗證。當時的 ASUS 實機只確認能連到測試服務，沒有完成入口登入。
 - 行動網路切換有 Android 15 實機紀錄，涵蓋指定的 Wi-Fi 和 LTE 環境。其他廠牌、電信商及網路環境仍需個別驗證。

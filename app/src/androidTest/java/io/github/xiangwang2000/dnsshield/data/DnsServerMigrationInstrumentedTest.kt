@@ -82,7 +82,7 @@ class DnsServerMigrationInstrumentedTest {
     @Test
     fun migrationFromD07PreservesRulesAndUniqueIndex() = runBlocking {
         context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null).use { legacy ->
-            // This is the shipped-to-be D07 v2 schema, not the former Upstream DNS draft v2.
+            // This fixture is the released v2 schema, not the discarded Upstream DNS draft.
             legacy.execSQL(
                 "CREATE TABLE user_domain_rules (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
                     "domain TEXT NOT NULL, action TEXT NOT NULL, includeSubdomains INTEGER NOT NULL, " +

@@ -314,6 +314,19 @@ fun ControlCenterTab(
         }
     }
     deleteCandidate?.let { server ->
+        if (server.id == uiState.activeDnsServer?.id) {
+            AlertDialog(
+                onDismissRequest = { deleteCandidate = null },
+                title = { Text(stringResource(R.string.dashboard_active_dns_title)) },
+                text = { Text(stringResource(R.string.dashboard_active_dns_message, server.name)) },
+                confirmButton = {
+                    TextButton(onClick = { deleteCandidate = null }) {
+                        Text(stringResource(R.string.dashboard_dismiss))
+                    }
+                }
+            )
+            return@let
+        }
         AlertDialog(
             onDismissRequest = { deleteCandidate = null },
             title = { Text(stringResource(R.string.dashboard_delete_dns_title)) },

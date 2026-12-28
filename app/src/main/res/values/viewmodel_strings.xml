@@ -39,8 +39,7 @@
     <string name="resolver_duplicate_primary_ip">DNS 主要 IP「%1$s」已存在</string>
     <string name="resolver_custom_added_log">新增自訂 DNS：%1$s (%2$s)</string>
     <string name="resolver_add_failed">新增 DNS 伺服器失敗，請稍後再試。</string>
-    <string name="resolver_delete_last_log">無法刪除 DNS：至少需要保留一組 DNS Server</string>
-    <string name="resolver_delete_last">不可刪除！至少需要保留一組 DNS 伺服器</string>
+    <string name="resolver_delete_refused">未刪除 DNS 設定。請確認該設定仍在清單中，並先選用另一組 DNS。</string>
     <string name="resolver_deleted_log">刪除 DNS 設定：%1$s</string>
     <string name="vpn_stop_requested_log">[安全防護] 已送出關閉防護服務的要求…</string>
     <string name="vpn_toggle_failed_log">無法啟動/關閉安全偵測服務：%1$s</string>
