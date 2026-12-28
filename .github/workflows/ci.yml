@@ -344,7 +344,8 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api-level }}
-          target: google_apis
+          # A stalled Nexus Launcher can cover the accessibility test window with an ANR dialog.
+          target: ${{ matrix.suite == 'debug' && 'default' || 'google_apis' }}
           arch: x86_64
           profile: pixel_6
           disable-animations: true

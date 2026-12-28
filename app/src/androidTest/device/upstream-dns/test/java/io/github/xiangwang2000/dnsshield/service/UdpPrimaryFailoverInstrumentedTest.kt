@@ -20,14 +20,27 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class UdpPrimaryFailoverInstrumentedTest {
+    // Other apps share the resolver backoff but their queries are outside the fixture suffix.
+    @Before
+    fun isolateTestTraffic() {
+        DnsVpnService.testHooks.setUpstreamDnsStartupBenchmarkIsolation(true)
+    }
+
+    @After
+    fun restoreTrafficScope() {
+        DnsVpnService.testHooks.setUpstreamDnsStartupBenchmarkIsolation(false)
+    }
+
     @Test
     fun silentPrimaryAndResponsiveBackup() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
