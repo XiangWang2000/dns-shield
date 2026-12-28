@@ -162,6 +162,16 @@ class VpnLifecycleStateTest {
     }
 
     @Test
+    fun destroyingAnAlreadyStoppedServiceDoesNotSignalStoppingAgain() {
+        assertFalse(VpnLifecycleState.STOPPED.shouldSignalStoppingOnDestroy)
+        assertEquals(VpnLifecycleState.STOPPED, VpnLifecycleState.STOPPED.stateAfterServiceDestroy())
+        assertFalse(VpnLifecycleState.FAILED.shouldSignalStoppingOnDestroy)
+        assertFalse(VpnLifecycleState.STOPPING.shouldSignalStoppingOnDestroy)
+        assertTrue(VpnLifecycleState.STARTING.shouldSignalStoppingOnDestroy)
+        assertTrue(VpnLifecycleState.RUNNING.shouldSignalStoppingOnDestroy)
+    }
+
+    @Test
     fun serviceDestructionPreservesFailedStateForRetry() {
         assertEquals(VpnLifecycleState.FAILED, VpnLifecycleState.FAILED.stateAfterServiceDestroy())
         assertEquals(VpnLifecycleState.STOPPED, VpnLifecycleState.RUNNING.stateAfterServiceDestroy())

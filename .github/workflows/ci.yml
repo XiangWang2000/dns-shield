@@ -246,7 +246,10 @@ jobs:
           - suite: debug
             cache: core
             commands: |
-              ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEVICE_TEST_CLASSES"
+              adb shell settings put system screen_off_timeout 1800000
+              adb shell input keyevent KEYCODE_WAKEUP
+              adb shell wm dismiss-keyguard
+              ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEVICE_TEST_CLASSES" || { adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|isStatusBarKeyguard'; exit 1; }
           - suite: vpn
             cache: isolated
             commands: |

@@ -330,8 +330,9 @@ class DnsVpnService : VpnService() {
     private fun closeTunnelResources() {
         networks.unregister()
         VpnRuntimeState.policyStatus.value = RulePolicyStatus.NotLoaded
-        val finalState = lifecycleStateFlow.value.stateAfterServiceDestroy()
-        if (finalState != VpnLifecycleState.FAILED) {
+        val currentState = lifecycleStateFlow.value
+        val finalState = currentState.stateAfterServiceDestroy()
+        if (currentState.shouldSignalStoppingOnDestroy) {
             dns.updateLifecycleState(VpnLifecycleState.STOPPING)
         }
         cancelTunnelSession()

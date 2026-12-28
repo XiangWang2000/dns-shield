@@ -21,6 +21,10 @@ enum class VpnLifecycleState {
         STOPPING -> VpnToggleAction.NONE
     }
 
+    // Android may destroy the service after stopVpn has already published STOPPED.
+    internal val shouldSignalStoppingOnDestroy: Boolean
+        get() = this == STARTING || this == RUNNING
+
     internal fun stateAfterServiceDestroy(): VpnLifecycleState =
         if (this == FAILED) FAILED else STOPPED
 }
