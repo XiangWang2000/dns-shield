@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
+import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.content.ContextCompat
@@ -17,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -49,17 +51,24 @@ class DnsDiagnosticsInstrumentedTest {
                 Intent(context, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             )
-            // A cold Activity launch can outlast the separate card scrolling deadline.
-            withTimeout(15_000) {
-                while (findNode("control_center_list")?.isVisibleToUser != true) delay(100)
+            val dashboardReady = withTimeoutOrNull(15_000) {
+                while (!DnsLogRuntime.isUiForeground || findNode("control_center_list")?.isVisibleToUser != true) {
+                    delay(100)
+                }
+                true
+            }
+            if (dashboardReady != true) {
+                val window = automation.rootInActiveWindow?.packageName
+                throw AssertionError("Dashboard not visible: window=$window, foreground=${DnsLogRuntime.isUiForeground}")
             }
             assertTrue("Diagnostics card was not rendered", waitForDiagnosticsCard())
 
             DnsVpnService.clearLogs()
             withTimeout(5_000) { DnsVpnService.diagnosticsFlow.first { it.received == 0L } }
             automation.executeShellCommand("input keyevent HOME").close()
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            Thread.sleep(700)
+            withTimeout(5_000) {
+                while (DnsLogRuntime.isUiForeground) delay(50)
+            }
             val backgroundSnapshot = DnsVpnService.diagnosticsFlow.value
 
             Socket().use { socket ->
@@ -91,9 +100,10 @@ class DnsDiagnosticsInstrumentedTest {
             context.startService(
                 Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP)
             )
-            withTimeout(15_000) {
+            val stopped = withTimeoutOrNull(15_000) {
                 DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.STOPPED }
             }
+            assertEquals("VPN did not stop, last state: ${DnsVpnService.lifecycleStateFlow.value}", VpnLifecycleState.STOPPED, stopped)
         }
     }
 
@@ -159,8 +169,14 @@ class DnsDiagnosticsInstrumentedTest {
         findNode("control_center_list")?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
     }
 
+    private fun currentRoot(): AccessibilityNodeInfo? {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        return automation.rootInActiveWindow
+    }
+
     private fun findNode(tag: String): AccessibilityNodeInfo? {
-        val root = InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow ?: return null
+        val root = currentRoot() ?: return null
         fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
             if (node.viewIdResourceName == tag) return node.takeIf { it.refresh() }
             for (index in 0 until node.childCount) {
@@ -178,7 +194,7 @@ class DnsDiagnosticsInstrumentedTest {
             if (node.isVisibleToUser) node.text?.toString()?.let(result::add)
             for (index in 0 until node.childCount) collect(node.getChild(index))
         }
-        collect(InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow)
+        collect(currentRoot())
         return result
     }
 }

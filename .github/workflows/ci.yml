@@ -267,7 +267,11 @@ jobs:
             cache: isolated
             commands: |
               pwsh -NoProfile -File ./verify.ps1 -Scope Isolated -Variants upstream-dns,vpn-network-recovery -ReuseGradleDaemon
-              pwsh -NoProfile -File ./tools/test-vpn-regressions.ps1 -Serial "$ANDROID_SERIAL"
+              adb shell wm size 540x1200
+              adb shell wm density 210
+              adb shell input keyevent KEYCODE_WAKEUP
+              adb shell wm dismiss-keyguard
+              pwsh -NoProfile -File ./tools/test-vpn-regressions.ps1 -Serial "$ANDROID_SERIAL" || { adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|isStatusBarKeyguard'; exit 1; }
           - suite: release
             api-level: 34
             cache: device
