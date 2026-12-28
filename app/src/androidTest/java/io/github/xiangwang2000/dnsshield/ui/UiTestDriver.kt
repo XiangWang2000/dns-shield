@@ -3,6 +3,7 @@ package io.github.xiangwang2000.dnsshield.ui
 import android.app.Instrumentation
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
@@ -100,13 +101,15 @@ internal class UiTestDriver(
             if (target?.isVisibleToUser == true) {
                 if (onVisible(target)) return
             } else {
-                // Accessibility scrolling is asynchronous; a rejected repeat must not reverse it.
-                requireNode(scrollTag).performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                // Let Compose finish the page scroll before requesting the next one.
+                if (requireNode(scrollTag).performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                    SystemClock.sleep(250)
+                }
             }
             SystemClock.sleep(100)
         }
         dumpFailure("cannot-reach-" + tag)
-        fail("Cannot reach " + tag + " in " + scrollTag)
+        fail("Cannot reach $tag in $scrollTag. Visible tags: " + visibleTags())
     }
 
     fun scrollFormFieldIntoView(tag: String, scrollTag: String) {
@@ -154,14 +157,16 @@ internal class UiTestDriver(
             SystemClock.sleep(150)
         }
         dumpFailure("cannot-reach-" + tag)
-        fail("Cannot reach " + tag + " in " + scrollTag)
+        fail("Cannot reach $tag in $scrollTag. Visible tags: " + visibleTags())
     }
 
     fun findNode(tag: String): AccessibilityNodeInfo? {
-        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return null
+        val automation = instrumentation.uiAutomation
+        // Refreshing a child cannot discover nodes missing from a cached LazyColumn.
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        val root = automation.rootInActiveWindow ?: return null
         fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
             if (node.viewIdResourceName == tag) {
-                // UiAutomation can retain a pre-update snapshot after taking a screenshot.
                 return node.takeIf { it.refresh() }
             }
             for (index in 0 until node.childCount) {
@@ -193,6 +198,14 @@ internal class UiTestDriver(
         val succeeded = condition()
         if (!succeeded) dumpFailure("timed-out-" + SystemClock.uptimeMillis())
         assertTrue("UI condition timed out", succeeded)
+    }
+
+    private fun visibleTags(): List<String> = buildList {
+        fun visit(node: AccessibilityNodeInfo) {
+            if (node.isVisibleToUser) node.viewIdResourceName?.let { add(it) }
+            for (index in 0 until node.childCount) node.getChild(index)?.let(::visit)
+        }
+        instrumentation.uiAutomation.rootInActiveWindow?.let(::visit)
     }
 
     private fun dumpFailure(name: String) {

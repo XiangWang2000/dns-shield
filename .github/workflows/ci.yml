@@ -247,6 +247,8 @@ jobs:
             api-level: 34
             cache: core
             commands: |
+              adb shell wm size 540x1200
+              adb shell wm density 210
               adb shell settings put system screen_off_timeout 1800000
               adb shell input keyevent KEYCODE_WAKEUP
               adb shell wm dismiss-keyguard
@@ -345,7 +347,7 @@ jobs:
         with:
           api-level: ${{ matrix.api-level }}
           # A stalled Nexus Launcher can cover the accessibility test window with an ANR dialog.
-          target: ${{ matrix.suite == 'debug' && 'default' || 'google_apis' }}
+          target: ${{ (matrix.suite == 'debug' || matrix.suite == 'upstream') && 'default' || 'google_apis' }}
           arch: x86_64
           profile: pixel_6
           disable-animations: true

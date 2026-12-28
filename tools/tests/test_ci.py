@@ -249,7 +249,7 @@ class CiRoutingTest(unittest.TestCase):
         for suite, command in commands.items():
             api = 35 if suite == "upstream" else 34
             self.assertIn(f"api-level: {api}\n", command)
-        self.assertIn("target: ${{ matrix.suite == 'debug' && 'default' || 'google_apis' }}", device)
+        self.assertIn("target: ${{ (matrix.suite == 'debug' || matrix.suite == 'upstream') && 'default' || 'google_apis' }}", device)
         self.assertIn(":app:connectedDebugAndroidTest", commands["debug"])
         self.assertIn('class="$DEVICE_TEST_CLASSES"', commands["debug"])
         for suite, cache in (("debug", "core"), ("vpn", "isolated"), ("upstream", "isolated"), ("release", "device")):

@@ -14,6 +14,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -73,7 +74,10 @@ class UdpPrimaryFailoverInstrumentedTest {
                         context,
                         Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START)
                     )
-                    withTimeout(25_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING } }
+                    withTimeout(25_000) {
+                        DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING }
+                        DnsVpnService.activeDnsFlow.first { it == "$resolverName (${resolver.primaryIp})" }
+                    }
                     awaitUpstreamLoopbackNetwork(context, 15_000)
 
                     val elapsed = (1..6).map { index -> query("sample-$index.$suffix", index, expectedAnswer = 10) }
@@ -118,7 +122,12 @@ class UdpPrimaryFailoverInstrumentedTest {
             client.connect(InetSocketAddress(InetAddress.getByName(DnsVpnAddresses.IPV4_DNS), 53))
             client.send(DatagramPacket(wire, wire.size))
             val packet = DatagramPacket(ByteArray(512), 512)
-            client.receive(packet)
+            try {
+                client.receive(packet)
+            } catch (timeout: SocketTimeoutException) {
+                val network = DnsVpnService.underlyingNetworkConnectivityFlow.value
+                throw AssertionError("No UDP reply for query $id on $network", timeout)
+            }
             val response = packet.data.copyOf(packet.length)
             val parsed = (DnsMessageValidator.parseQuery(wire) as DnsQueryParseResult.Valid).query
             assertTrue(DnsMessageValidator.isValidResponse(response, parsed))
