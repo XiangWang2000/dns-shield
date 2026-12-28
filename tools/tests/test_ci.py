@@ -236,18 +236,22 @@ class CiRoutingTest(unittest.TestCase):
         ):
             self.assertIn(required, workflow)
 
-    def test_api34_partitions_preserve_coverage_and_isolate_reports(self):
+    def test_device_partitions_preserve_coverage_and_isolate_reports(self):
         workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         device = workflow.split("\n  device:\n", 1)[1].split("\n  windows:\n", 1)[0]
         self.assertIn("fail-fast: false", device)
         self.assertIn("script: ${{ matrix.commands }}", device)
         self.assertIn("device-reports-${{ github.run_id }}-${{ matrix.suite }}", device)
         suites = re.findall(r"^          - suite: (\w+)\n((?: {12,}[^\n]*\n)+)", device, re.M)
-        self.assertCountEqual([name for name, _ in suites], ["debug", "vpn", "release"])
+        self.assertCountEqual([name for name, _ in suites], ["debug", "vpn", "upstream", "release"])
         commands = dict(suites)
+        self.assertIn("api-level: ${{ matrix.api-level }}", device)
+        for suite, command in commands.items():
+            api = 35 if suite == "upstream" else 34
+            self.assertIn(f"api-level: {api}\n", command)
         self.assertIn(":app:connectedDebugAndroidTest", commands["debug"])
         self.assertIn('class="$DEVICE_TEST_CLASSES"', commands["debug"])
-        for suite, cache in (("debug", "core"), ("vpn", "isolated"), ("release", "device")):
+        for suite, cache in (("debug", "core"), ("vpn", "isolated"), ("upstream", "isolated"), ("release", "device")):
             self.assertIn(f"cache: {cache}\n", commands[suite])
         self.assertIn("if: matrix.suite == 'release' && steps.device-cache.outcome == 'success'", device)
         vpn = commands["vpn"]
@@ -260,10 +264,11 @@ class CiRoutingTest(unittest.TestCase):
         self.assertEqual(offsets, sorted(offsets))
         self.assertIn("VpnTunnelRegressionInstrumentedTest", vpn)
         self.assertNotIn("VpnTunnelRegressionInstrumentedTest#", vpn)
-        self.assertIn("upstream-dns,vpn-network-recovery", vpn)
-        self.assertIn("tools/test-vpn-regressions.ps1", vpn)
+        self.assertIn("upstream-dns,vpn-network-recovery", commands["upstream"])
+        self.assertIn("tools/test-vpn-regressions.ps1", commands["upstream"])
         self.assertIn("ui.DashboardUsabilityInstrumentedTest", workflow)
         script = (ci.ROOT / "tools/test-vpn-regressions.ps1").read_text(encoding="utf-8")
+        self.assertIn("[int]$sdk -ne 35", script)
         for name in ("DohFailureBackoffTunInstrumentedTest", "UdpPrimaryFailoverInstrumentedTest",
                      "DnsResponseCacheEvictionInstrumentedTest", "DnsTcpTunInstrumentedTest",
                      "Test-InstrumentationPassed"):

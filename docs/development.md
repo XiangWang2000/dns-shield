@@ -101,13 +101,13 @@ python tools/ci.py verify-docs
 
 文件修改可執行文件檢查。程式、依賴、build 設定或 packaged data 修改需執行完整 verify.ps1；發版前也使用完整驗證。
 
-API 24 的清單定義在 `API24_TEST_CLASSES`，涵蓋目前最低支援版本上的 DAO、資料庫遷移與國際化網域轉換。API 34 的 `DEVICE_TEST_CLASSES` 涵蓋防護頁操作、國際化網域轉換、 DAO／migration、使用者網域規則、本機封鎖清單匯入與管理、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取。CI 會核對 Debug 裝置測試清單所列的類別有唯一的宣告。
+API 24 的清單定義在 `API24_TEST_CLASSES`，涵蓋目前最低支援版本上的 DAO、資料庫遷移與國際化網域轉換。API 34 的 `DEVICE_TEST_CLASSES` 涵蓋防護頁操作、國際化網域轉換、DAO 與資料庫遷移、使用者網域規則、本機封鎖清單匯入與管理、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取。CI 會核對 Debug 裝置測試清單所列的類別有唯一的宣告。
 
-API 34 將 Debug、VPN 和 Release 分到三台模擬器並行執行，分別上傳報告。VPN 組共用 Gradle daemon，先執行 VPN lifecycle 的未同意啟動案例，再執行 VPN tunnel 回歸測試，最後執行 Upstream DNS 與 VPN network recovery 的精選案例。範圍包含 DoH 失敗與退避、UDP 備援、TCP 轉送、快取清除及重複啟停。任一組失敗都會讓彙總檢查 `Windows verification` 失敗，其他組仍會跑完。
+Debug、VPN 和 Release 各用一台 API 34 模擬器。VPN 組先測試未同意授權時的啟動流程，再執行隧道回歸測試。背景診斷案例會核對 Android 15 的行為，因此 Upstream DNS 和 VPN 網路復原另用一台 API 35 模擬器。四組並行執行，各自上傳報告。範圍包含 DoH 失敗與退避、UDP 備援、TCP 轉送、快取清除及重複啟停。任一組失敗都會讓彙總檢查 `Windows verification` 失敗，其他組仍會跑完。
 
-Debug 和 VPN 分別讀取 Core 與 Isolated 的 Gradle 快取，只有 Release 組會寫入 API 34 的裝置快取。缺少對應快取時，這些工作會嘗試使用相同作業系統、架構與 Gradle wrapper 的其他快取。手動執行時勾選 `cold_cache` 可停用 JDK 和 Gradle 快取還原。
+Debug 讀取 Core 快取，VPN 和 Upstream 讀取 Isolated 快取，只有 Release 組會寫入 API 34 的裝置快取。缺少對應快取時，這些工作會嘗試使用相同作業系統、架構與 Gradle wrapper 的其他快取。手動執行時勾選 `cold_cache` 可停用 JDK 和 Gradle 快取還原。
 
-完成 Full 建置後，可在專用的 API 33 以上模擬器重跑這三組回歸測試。將序號換成 `adb devices` 列出的目標。腳本會安裝隔離 APK，授予這些測試套件 VPN 與通知權限，核對通過數量，並將原始結果存到 `app/build/outputs/androidTest-results/connected/`。
+完成 Full 建置後，可在專用的 API 35 模擬器重跑這三組回歸測試。將序號換成 `adb devices` 列出的目標。腳本會安裝隔離 APK，授予這些測試套件 VPN 與通知權限，核對通過數量，並將原始結果存到 `app/build/outputs/androidTest-results/connected/`。
 
 ~~~powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions.ps1 -Serial emulator-5584 -IncludeTunnel

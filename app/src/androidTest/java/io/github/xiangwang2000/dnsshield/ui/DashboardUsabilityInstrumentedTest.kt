@@ -352,9 +352,13 @@ class DashboardUsabilityInstrumentedTest {
         ))
         render(state = state)
 
-        ui.scrollVisible("dns_transport_status", "control_center_list")
+        val expected = localizedString(R.string.dashboard_transport_status_unavailable_fallback)
+        // The column can enter the viewport before its status text does.
+        ui.scrollInSmallSteps("dns_transport_status", "control_center_list", listOf("rule_status_card")) {
+            ui.textIn(it).contains(expected)
+        }
         val mainStatus = ui.textIn(ui.requireNode("dns_transport_status"))
-        assertTrue(mainStatus.contains(localizedString(R.string.dashboard_transport_status_unavailable_fallback)))
+        assertTrue(mainStatus.contains(expected))
         assertFalse(mainStatus.contains("SERVFAIL"))
         assertFalse(mainStatus.contains("DoH"))
         ui.clickVisible("view_dns_diagnostics", "control_center_list")
@@ -407,6 +411,10 @@ class DashboardUsabilityInstrumentedTest {
         ui.clickVisible("dns_diagnostics_card", "control_center_list")
         assertNull("DNSSEC details stay in advanced diagnostics", ui.findNode("dnssec_status"))
         ui.clickVisible("toggle_advanced_diagnostics", "control_center_list")
+        ui.waitUntil {
+            ui.findNode("toggle_advanced_diagnostics")?.let(ui::textIn)
+                ?.contains(localizedString(R.string.dashboard_toggle_advanced_hide)) == true
+        }
         ui.scrollInSmallSteps("dnssec_status", "control_center_list", emptyList())
 
         fun updateDnssecObservation(observation: DnsUpstreamDnssecObservation?) {
@@ -630,7 +638,7 @@ class DashboardUsabilityInstrumentedTest {
             entryCount = 10
         ))))
         ui.clickVisible("rule_status_card", "control_center_list")
-        ui.scrollVisible("rule_source_note", "control_center_list")
+        ui.scrollInSmallSteps("rule_source_note", "control_center_list", listOf("dns_diagnostics_card"))
         assertEquals(localizedString(R.string.dashboard_rules_private_note), ui.textIn(ui.requireNode("rule_source_note")))
         assertEquals(0, ui.countText(localizedString(R.string.dashboard_rules_apk_note)))
     }

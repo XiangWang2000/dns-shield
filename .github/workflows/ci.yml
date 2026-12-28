@@ -244,6 +244,7 @@ jobs:
       matrix:
         include:
           - suite: debug
+            api-level: 34
             cache: core
             commands: |
               adb shell settings put system screen_off_timeout 1800000
@@ -251,6 +252,7 @@ jobs:
               adb shell wm dismiss-keyguard
               ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$DEVICE_TEST_CLASSES" || { adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|isStatusBarKeyguard'; exit 1; }
           - suite: vpn
+            api-level: 34
             cache: isolated
             commands: |
               ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnLifecycleTest :app:connectedVpnLifecycleTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnFailedStartRecoveryInstrumentedTest
@@ -258,9 +260,14 @@ jobs:
               adb shell cmd appops set --user current io.github.xiangwang2000.dnsshield.vpntunneltest ACTIVATE_VPN allow
               adb shell pm grant io.github.xiangwang2000.dnsshield.vpntunneltest android.permission.POST_NOTIFICATIONS
               ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnTunnelTest :app:connectedVpnTunnelTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnTunnelRegressionInstrumentedTest
+          - suite: upstream
+            api-level: 35
+            cache: isolated
+            commands: |
               pwsh -NoProfile -File ./verify.ps1 -Scope Isolated -Variants upstream-dns,vpn-network-recovery -ReuseGradleDaemon
               pwsh -NoProfile -File ./tools/test-vpn-regressions.ps1 -Serial "$ANDROID_SERIAL"
           - suite: release
+            api-level: 34
             cache: device
             commands: bash tools/verify-release-logcat.sh
     runs-on: ubuntu-24.04
@@ -336,7 +343,7 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -347,7 +354,7 @@ jobs:
           script: ${{ matrix.commands }}
 
       - name: Stop VPN Gradle daemon
-        if: always() && matrix.suite == 'vpn' && steps.java.outcome == 'success'
+        if: always() && (matrix.suite == 'vpn' || matrix.suite == 'upstream') && steps.java.outcome == 'success'
         run: ./gradlew --stop
 
       - name: Verify Release APK signature

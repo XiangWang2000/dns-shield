@@ -67,6 +67,7 @@ internal class UiTestDriver(
 
     fun clickVisible(tag: String, scrollTag: String) {
         scrollVisible(tag, scrollTag) { node -> node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+        instrumentation.waitForIdleSync()
     }
 
     fun scrollTextVisible(text: String, scrollTag: String) {
@@ -117,13 +118,20 @@ internal class UiTestDriver(
         )
     }
 
-    fun scrollInSmallSteps(tag: String, scrollTag: String, followingTags: List<String>) {
+    fun scrollInSmallSteps(
+        tag: String,
+        scrollTag: String,
+        followingTags: List<String>,
+        ready: (AccessibilityNodeInfo) -> Boolean = { true }
+    ) {
         val deadline = SystemClock.uptimeMillis() + 10_000
+        val density = instrumentation.targetContext.resources.displayMetrics.density
         while (SystemClock.uptimeMillis() < deadline) {
-            if (findNode(tag)?.isVisibleToUser == true) return
+            val target = findNode(tag)
+            if (target?.isVisibleToUser == true && ready(target)) return
             val bounds = Rect().also { requireNode(scrollTag).getBoundsInScreen(it) }
-            val step = minOf(100, bounds.height() / 4).coerceAtLeast(1)
-            val x = (bounds.left + 8).toFloat()
+            val step = minOf((100 * density).toInt(), bounds.height() / 4).coerceAtLeast(1)
+            val x = bounds.exactCenterX()
             val startY = bounds.centerY().toFloat()
             // A later item is visible when the target has scrolled above the viewport.
             val passed = followingTags.any { findNode(it)?.isVisibleToUser == true }

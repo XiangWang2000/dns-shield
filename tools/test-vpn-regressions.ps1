@@ -12,7 +12,7 @@ function Invoke-RegressionSuite {
     . (Join-Path $PSScriptRoot "vpn-device.ps1") -Suite $SuiteName
     $device = Resolve-AndroidDevice -Adb $Adb -Serial $Serial
     $sdk = Invoke-Adb $device @("shell", "getprop", "ro.build.version.sdk")
-    if ([int]$sdk -lt 33) { throw "Use a dedicated API 33+ emulator." }
+    if ([int]$sdk -ne 35) { throw "Background diagnostics require a dedicated API 35 emulator." }
     $apk = Get-VpnTestApk
     $testApk = Get-VpnTestApk -Instrumentation
     Invoke-Adb $device @("install", "-r", "-t", $apk)
