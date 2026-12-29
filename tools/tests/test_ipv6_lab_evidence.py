@@ -65,6 +65,25 @@ class LabEvidenceTest(unittest.TestCase):
             with self.subTest(flows=flows, flags=flags), self.assertRaises(ValueError):
                 lab.check_failover(flows, flags)
 
+    def test_only_verified_empty_private_dns_syn_probes_are_accepted(self):
+        endpoint = "fd29:1a5d:7c0d::1.853"
+        outbound = f"IP6 fd00::1.1088 > {endpoint}: "
+        flow = outbound + "tcp 0\n"
+        syn = outbound + "Flags [S], seq 11, win 65535, length 0\n"
+        lab.check_failover(FLOWS + flow * 2, FLAGS + syn * 2)
+        for summary, detail in (
+            (flow, ""),
+            (flow * 2, syn),
+            (flow, syn.replace(".1088", ".1099")),
+            (flow, syn.replace("[S]", "[.]")),
+            (flow, syn.replace("length 0", "length 1")),
+            (flow.replace("tcp 0", "tcp 1"), syn),
+            (flow.replace("tcp 0", "UDP, length 30"), syn),
+            (flow, syn + f"IP6 {endpoint} > fd00::1.1088: Flags [S.], length 0\n"),
+        ):
+            with self.subTest(summary=summary, detail=detail), self.assertRaisesRegex(ValueError, "escaped"):
+                lab.check_failover(FLOWS + summary, FLAGS + detail)
+
     def test_rejects_wrong_underlay(self):
         for profile, net in (
             ("LabDualStack", NET),

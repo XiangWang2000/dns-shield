@@ -18,6 +18,8 @@ Linux 使用 `pwsh -NoProfile -File ./verify.ps1 -Scope IPv6Lab`。先確認下�
 
 各次報告放在 `build/ipv6lab/<執行識別碼>/`。[證據檢查](../tools/ipv6lab/check_evidence.py) 會比對 Android 網路狀態、主要 DNS 與 DoH 端點拒絕連線、備援回應、原生 IPv6 和 NAT64 流量。缺少紀錄、跳過案例或 Android 未啟動預期的 CLAT 都會讓驗證失敗。若需複查，可用 `python tools/ipv6lab/check_evidence.py <報告目錄>`。報告含模擬器位址與路由，分享前請檢查。
 
+Android 15 的「私人 DNS」預設會嘗試連線到虛擬 DNS 的 853 埠。工具會列出閘道觀察到的空 SYN 數量，逐一比對兩份紀錄的來源位址、來源埠及封包數。只有單向、沒有負載的 SYN 可通過。收到回應、送出其他 853 流量、缺少對應旗標或送往虛擬 DNS 的 53 埠封包抵達閘道時，驗證都會失敗。先前只記錄封包長度的 853 紀錄不足以判定，需重新執行。
+
 這六個情境用來驗證受控網路的行為。原生公網雙棧、電信商和實機驗證需另行執行。
 
 ## 指定裝置與網路

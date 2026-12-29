@@ -52,9 +52,28 @@ def check_network(profile, net, dns):
                 "CLAT not running")
 
 
+def check_virtual_dns(flows, flags):
+    # Android's automatic Private DNS probe sends empty SYNs. Match both captures
+    # by source socket and count, including retransmits. Reject replies and payload.
+    virtual = "fd29:1a5d:7c0d::1"
+    error = "unexpected traffic to the virtual DNS endpoint escaped the VPN"
+    require(f" > {virtual}.53:" not in flows, error)
+    probes, syns = [], []
+    for text, pattern, sockets in (
+        (flows, r"tcp 0", probes),
+        (flags, r"Flags \[S\], .*length 0", syns),
+    ):
+        for line in text.splitlines():
+            if f"{virtual}.853" in line:
+                match = re.search(rf"IP6 (\S+) > {virtual}\.853: {pattern}$", line)
+                require(match, error)
+                sockets.append(match[1])
+    require(sorted(probes) == sorted(syns), error)
+    return len(probes)
+
+
 def check_failover(flows, flags):
-    require(not re.search(r" > fd29:1a5d:7c0d::1\.(?:53|853):", flows),
-            "a query to the virtual DNS endpoint escaped the VPN")
+    probes = check_virtual_dns(flows, flags)
     # Ignore background traffic, but match each response to the initiating socket.
     require(re.search(rf"IP6 ([\da-f:]+)\.\d+ > {PRIMARY}\.53: UDP,.*?"
                       rf"IP6 {PRIMARY} > \1: ICMP6, [^\n]*unreachable port, {PRIMARY} udp port 53,"
@@ -65,6 +84,7 @@ def check_failover(flows, flags):
                       rf"IP6 (\S+) > {DOH}\.443: Flags \[S\].*?"
                       rf"IP6 {DOH}\.443 > \2: Flags \[S\.\]", flags, re.S),
             "missing primary DoH reset followed by a backup handshake")
+    return probes
 
 
 def check_profile(directory, profile):
@@ -74,7 +94,8 @@ def check_profile(directory, profile):
     check_tests(read(""))
     dns = read("-dns")
     check_network(profile, read("-net"), dns)
-    check_failover(read("-flows"), read("-flags"))
+    probes = check_failover(read("-flows"), read("-flags"))
+    print(f"{profile}: {probes} empty SYN probes to virtual DNS port 853")
     require(all(f"backup DNS64 ipv4-only.dns-shield.test type={t}" in dns.splitlines() for t in (1, 28)),
             "missing A or AAAA lookup on the backup DNS64 resolver")
     require(re.search(r"GET DNS_SHIELD_NATIVE_IPV6_OK from [0-9a-f]*:", dns), "missing native IPv6 HTTP")

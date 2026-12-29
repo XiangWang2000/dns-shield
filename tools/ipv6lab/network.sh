@@ -110,7 +110,7 @@ dual_stack() {
     check_http 64:ff9b::c000:250 18080 DNS_SHIELD_NAT64_IPV4_OK
     check_http 2001:db8:73:1::53 18081 DNS_SHIELD_NATIVE_IPV6_OK
 
-    # Log only lab endpoint metadata. The second filter records TCP open/refusal flags.
+    # Log only lab endpoint metadata. Keep full flags for Private DNS probes.
     nohup nsenter -t "$gateway" -n -- tcpdump -nni lan0 -l -q -tt \
         'ip6 and ((dst host fd29:1a5d:7c0d::1 and (port 53 or port 853)) or
           ((host 2001:db8:73:1::99 or host 2001:db8:73:1::53 or host 64:ff9b::808:808 or host 64:ff9b::c000:250)
@@ -118,7 +118,8 @@ dual_stack() {
         >flows.log 2>&1 </dev/null &
     echo $! >cap.pid
     nohup nsenter -t "$gateway" -n -- tcpdump -nni lan0 -l -tt \
-        'ip6 and tcp and (host 2001:db8:73:1::99 or host 64:ff9b::808:808) and port 443 and (ip6[53] & 6 != 0)' \
+        'ip6 and ((host fd29:1a5d:7c0d::1 and port 853) or
+          (tcp and (host 2001:db8:73:1::99 or host 64:ff9b::808:808) and port 443 and (ip6[53] & 6 != 0)))' \
         >flags.log 2>&1 </dev/null &
     echo $! >flags.pid
     sleep 1
