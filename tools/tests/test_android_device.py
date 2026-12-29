@@ -40,6 +40,48 @@ class AndroidDeviceTest(unittest.TestCase):
             }
         """)
 
+    def test_ci_launcher_recovery_is_specific_and_bounded(self):
+        self.run_script(r"""
+            . ./tools/vpn-device.ps1 -Suite vpn-network-recovery
+            $anr = '  mCurrentFocus=Window{c1fe79c u0 Application Not Responding: com.android.launcher3}'
+            $homeFocus = '  mCurrentFocus=Window{31c u0 com.android.launcher3/.uioverrides.QuickstepLauncher}'
+            $calls = [Collections.Generic.List[string]]::new()
+            function Start-Sleep {}
+            function Invoke-Adb($device, $arguments) {
+                if ($device -ne 'emulator-5588') { throw "Wrong device" }
+                if ($arguments[1] -eq 'dumpsys') {
+                    if ($calls.Count -eq 0) { return $focus }
+                    return $next
+                }
+                $calls.Add($arguments -join ' ')
+            }
+            $focus = $homeFocus
+            Restore-CiLauncher emulator-5588
+            if ($calls.Count) { throw "Healthy launcher restarted" }
+            $appAnr = $anr.Replace('com.android.launcher3', 'io.github.xiangwang2000.dnsshield')
+            foreach ($focus in $anr.Replace('launcher3', 'launcher3.extra'), $appAnr, @($anr, $appAnr)) {
+                try { Restore-CiLauncher emulator-5588 } catch {
+                    if ($calls.Count -or $_ -notlike '*Unexpected ANR*') { throw }
+                    continue
+                }
+                throw "Unexpected ANR ignored"
+            }
+            $focus = $anr
+            $next = $homeFocus
+            Restore-CiLauncher emulator-5588
+            if ($calls.Count -ne 2 -or $calls[0] -ne 'shell am force-stop --user current com.android.launcher3' -or
+                $calls[1] -notlike 'shell am start *android.intent.category.HOME*com.android.launcher3') {
+                throw "Unexpected recovery commands: $calls"
+            }
+            $calls.Clear()
+            $next = $anr
+            $failed = $false
+            try { Restore-CiLauncher emulator-5588 } catch {
+                $failed = $_.Exception.Message -like '*did not regain focus*'
+            }
+            if (-not $failed -or $calls.Count -ne 2) { throw "Persistent ANR ignored or retried" }
+        """)
+
     def test_adb_selection_never_guesses_between_devices(self):
         self.run_script(r"""
             function Get-FakeDevices {

@@ -58,6 +58,31 @@ function Invoke-Adb {
     if ($LASTEXITCODE -ne 0) { throw "adb $($Arguments -join ' ') failed with exit code $LASTEXITCODE." }
 }
 
+function Restore-CiLauncher {
+    param([ValidatePattern('^emulator-[0-9]+$')][string]$Device)
+
+    function Get-FocusedWindow {
+        Invoke-Adb $Device @("shell", "dumpsys", "window") | Where-Object { $_ -match '^\s*mCurrentFocus=' }
+    }
+
+    $focus = @(Get-FocusedWindow)
+    if (-not ($focus -match 'Application Not Responding:')) { return }
+    if ($focus.Count -ne 1 -or -not ($focus[0] -cmatch '^\s*mCurrentFocus=Window\{[0-9a-f]+ u0 Application Not Responding: com\.android\.launcher3\}\s*$')) {
+        throw "Unexpected ANR before VPN diagnostics: $focus"
+    }
+
+    Write-Warning "Launcher3 is not responding on $Device. Restarting the CI launcher once."
+    Invoke-Adb $Device @("shell", "am", "force-stop", "--user", "current", "com.android.launcher3")
+    Invoke-Adb $Device @("shell", "am", "start", "--user", "current", "-a", "android.intent.action.MAIN",
+        "-c", "android.intent.category.HOME", "-p", "com.android.launcher3")
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        Start-Sleep -Milliseconds 500
+        $focus = @(Get-FocusedWindow)
+        if ($focus.Count -eq 1 -and $focus[0] -cmatch ' u0 com\.android\.launcher3/') { return }
+    }
+    throw "Launcher3 did not regain focus on $Device. Last focus: $focus"
+}
+
 function Test-AndroidPackage {
     param([string]$Device, [string]$Package)
     $output = & $Adb -s $Device shell pm path $Package 2>$null

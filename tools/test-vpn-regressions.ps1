@@ -46,6 +46,9 @@ function Invoke-RegressionSuite {
     }
     Invoke-Adb $device @("shell", "cmd", "appops", "set", "--user", "current", $TestPackage, "ACTIVATE_VPN", "allow")
     Invoke-Adb $device @("shell", "pm", "grant", $TestPackage, "android.permission.POST_NOTIFICATIONS")
+    if ($SuiteName -eq 'vpn-network-recovery' -and $env:GITHUB_ACTIONS -eq 'true') {
+        Restore-CiLauncher $device
+    }
     $classes = $Tests | ForEach-Object { "$ProductionPackage.service.$_" }
     Invoke-RegressionGroup $classes $ExpectedCount "regressions.txt"
 }

@@ -267,9 +267,9 @@ jobs:
             api-level: 35
             cache: isolated
             commands: |
-              pwsh -NoProfile -File ./verify.ps1 -Scope Isolated -Variants upstream-dns,vpn-network-recovery -ReuseGradleDaemon
               adb shell wm size 540x1200
               adb shell wm density 210
+              adb shell settings put system screen_off_timeout 1800000
               adb shell input keyevent KEYCODE_WAKEUP
               adb shell wm dismiss-keyguard
               pwsh -NoProfile -File ./tools/test-vpn-regressions.ps1 -Serial "$ANDROID_SERIAL" || { adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|isStatusBarKeyguard'; exit 1; }
@@ -345,6 +345,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # Keep Gradle and the emulator's first boot from competing for the same runner.
+      - name: Build upstream test APKs
+        if: matrix.suite == 'upstream' && steps.scope.outputs.docs_only != 'true'
+        run: |
+          pwsh -NoProfile -File ./verify.ps1 -Scope Isolated -Variants upstream-dns,vpn-network-recovery -ReuseGradleDaemon
+          ./gradlew --stop
+
       - name: Run instrumented tests
         if: steps.scope.outputs.docs_only != 'true'
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -361,7 +368,7 @@ jobs:
           script: ${{ matrix.commands }}
 
       - name: Stop VPN Gradle daemon
-        if: always() && (matrix.suite == 'vpn' || matrix.suite == 'upstream') && steps.java.outcome == 'success'
+        if: always() && matrix.suite == 'vpn' && steps.java.outcome == 'success'
         run: ./gradlew --stop
 
       - name: Verify Release APK signature

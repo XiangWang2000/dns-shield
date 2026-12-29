@@ -39,7 +39,9 @@ class ReleaseGuardsTest(unittest.TestCase):
             mock_apksigner.write_bytes(
                 (
                     "@echo off\r\n"
-                    "echo WARNING: apksigner requires native access 1>&2\r\n"
+                    'if not "%~1"=="-J-enable-native-access=ALL-UNNAMED" exit /b 42\r\n'
+                    'if not "%~2"=="verify" exit /b 43\r\n'
+                    "echo WARNING: unrelated signer diagnostic 1>&2\r\n"
                     f"echo Signer #1 certificate SHA-256 digest: {digest}\r\n"
                     "exit /b %MOCK_APKSIGNER_EXIT_CODE%\r\n"
                 ).encode("ascii")
