@@ -1,14 +1,20 @@
 package io.github.xiangwang2000.dnsshield.service
 
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.R
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.Socket
 import java.net.InetSocketAddress
 import java.net.SocketException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -24,8 +30,8 @@ class DnsTcpTunInstrumentedTest {
         assertNull(VpnService.prepare(context))
         ContextCompat.startForegroundService(context,
             Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START))
-        withTimeout(30_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING } }
         try {
+            awaitVpnRoute(context)
             Socket().use { socket ->
                 socket.soTimeout = 10_000
                 socket.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 5_000)
@@ -154,14 +160,7 @@ class DnsTcpTunInstrumentedTest {
             assertTrue(dao.setActiveDnsServer(resolverId))
             ContextCompat.startForegroundService(context,
                 Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START))
-            withTimeout(30_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING } }
-            val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
-            withTimeout(10_000) {
-                while (connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-                        ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) != true) {
-                    kotlinx.coroutines.delay(25)
-                }
-            }
+            awaitVpnRoute(context)
             // Let initial underlying-network callbacks finish before testing steady-state TCP fallback.
             kotlinx.coroutines.delay(1_000)
             listOf("ipv6-a.example.test" to 1, "ipv6-aaaa.example.test" to 28).forEachIndexed { index, (domain, type) ->
@@ -369,8 +368,8 @@ class DnsTcpTunInstrumentedTest {
         assertNull(VpnService.prepare(context))
         ContextCompat.startForegroundService(context,
             Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START))
-        withTimeout(30_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING } }
         try {
+            awaitVpnRoute(context)
             Socket().use { idle ->
                 idle.soTimeout = 15_000
                 idle.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 5_000)
@@ -400,9 +399,9 @@ class DnsTcpTunInstrumentedTest {
         assertNull(VpnService.prepare(context))
         ContextCompat.startForegroundService(context,
             Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START))
-        withTimeout(30_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING } }
         val held = mutableListOf<Socket>()
         try {
+            awaitVpnRoute(context)
             repeat(32) {
                 held += Socket().apply {
                     soTimeout = 3_000
@@ -441,6 +440,26 @@ class DnsTcpTunInstrumentedTest {
             withTimeout(15_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.STOPPED } }
         }
     }
+    private suspend fun awaitVpnRoute(context: Context) {
+        withTimeout(30_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING } }
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val dns = InetAddress.getByName(DnsVpnAddresses.IPV4_DNS)
+        val client = InetAddress.getByName(DnsVpnAddresses.IPV4_CLIENT)
+        // Android can publish the UID route after RUNNING. UDP connect selects a source without sending a query.
+        withTimeout(10_000) {
+            while (true) {
+                val active = manager.getNetworkCapabilities(manager.activeNetwork)
+                if (active?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+                    DatagramSocket().use { probe ->
+                        probe.connect(dns, 53)
+                        if (probe.localAddress == client) return@withTimeout
+                    }
+                }
+                delay(25)
+            }
+        }
+    }
+
     private fun query(id: Int, domain: String = "doubleclick.net", type: Int = 1): ByteArray =
         (listOf<Byte>((id ushr 8).toByte(), id.toByte(), 1, 0, 0, 1, 0, 0, 0, 0, 0, 0) +
             domain.split('.').flatMap { listOf(it.length.toByte()) + it.toByteArray().toList() } +
