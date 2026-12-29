@@ -39,7 +39,7 @@ data class DnsShieldUiState(
     val alwaysOnVpnEnabled: Boolean? = null,
     val alwaysOnVpnReminderAcknowledged: Boolean = false,
     val blockingPauseUntilElapsedRealtimeMillis: Long? = null,
-    val addressConflictMessageResource: Int? = null
+    val protectionErrorMessageResource: Int? = null
 ) {
     val queryCount: Long get() = diagnostics.received
     val blockedAds: Long get() = diagnostics.blocked

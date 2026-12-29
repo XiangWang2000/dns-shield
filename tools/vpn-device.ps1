@@ -1,5 +1,5 @@
 # Only isolated package IDs are allowed.
-param([Parameter(Mandatory = $true)][ValidateSet("ipv6-pass-through", "vpn-network-recovery", "vpn-tunnel", "upstream-dns")][string]$Suite)
+param([Parameter(Mandatory = $true)][ValidateSet("ipv6-pass-through", "vpn-lifecycle", "vpn-network-recovery", "vpn-tunnel", "upstream-dns")][string]$Suite)
 
 . (Join-Path $PSScriptRoot "android-device.ps1")
 $Root = Split-Path -Parent $PSScriptRoot
@@ -8,6 +8,10 @@ $SuiteConfig = @{
     "ipv6-pass-through" = @{
         BuildType = "ipv6PassThroughTest"
         PackageSuffix = "ipv6passthroughtest"
+    }
+    "vpn-lifecycle" = @{
+        BuildType = "vpnLifecycleTest"
+        PackageSuffix = "vpnlifecycletest"
     }
     "upstream-dns" = @{
         BuildType = "upstreamDnsTest"

@@ -180,8 +180,8 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         )
     }.combine(DnsVpnService.blockingPauseUntilElapsedRealtimeFlow) { state, pauseUntil ->
         state.copy(blockingPauseUntilElapsedRealtimeMillis = pauseUntil)
-    }.combine(DnsVpnService.addressConflictMessageResourceFlow) { state, messageResource ->
-        state.copy(addressConflictMessageResource = messageResource)
+    }.combine(DnsVpnService.protectionErrorMessageResourceFlow) { state, messageResource ->
+        state.copy(protectionErrorMessageResource = messageResource)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -207,7 +207,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
             alwaysOnVpnEnabled = _alwaysOnVpnEnabled.value,
             alwaysOnVpnReminderAcknowledged = _alwaysOnVpnReminderAcknowledged.value,
             blockingPauseUntilElapsedRealtimeMillis = DnsVpnService.blockingPauseUntilElapsedRealtimeFlow.value,
-            addressConflictMessageResource = DnsVpnService.addressConflictMessageResourceFlow.value
+            protectionErrorMessageResource = DnsVpnService.protectionErrorMessageResourceFlow.value
         )
     )
 

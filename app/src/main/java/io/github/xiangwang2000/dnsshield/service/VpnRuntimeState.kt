@@ -41,7 +41,7 @@ internal object VpnRuntimeState {
     }
 
     val lifecycle = MutableStateFlow(VpnLifecycleState.STOPPED)
-    val addressConflict = MutableStateFlow<Int?>(null)
+    val protectionError = MutableStateFlow<Int?>(null)
     val blockingPauseUntil = MutableStateFlow<Long?>(null)
     val alwaysOn = MutableStateFlow<Boolean?>(null)
     val bypassedPackages = MutableStateFlow<Set<String>>(emptySet())

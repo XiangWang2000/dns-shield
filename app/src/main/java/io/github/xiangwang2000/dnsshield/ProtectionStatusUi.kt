@@ -95,7 +95,7 @@ fun ProtectionStatusCard(
     networkConnectivity: UnderlyingNetworkConnectivity = UnderlyingNetworkConnectivity.UNKNOWN,
     onToggleBlockingPause: () -> Unit = {},
     blockingPauseUntilElapsedRealtimeMillis: Long? = null,
-    addressConflictMessageResource: Int? = null
+    protectionErrorMessageResource: Int? = null
 ) {
     val pauseRemainingMillis = rememberBlockingPauseRemainingMillis(blockingPauseUntilElapsedRealtimeMillis)
     val isBlockingPaused = lifecycleState == VpnLifecycleState.RUNNING && pauseRemainingMillis > 0L
@@ -135,7 +135,7 @@ fun ProtectionStatusCard(
                             VpnLifecycleState.STARTING -> stringResource(R.string.dashboard_description_starting)
                             VpnLifecycleState.STOPPING -> stringResource(R.string.dashboard_description_stopping)
                             VpnLifecycleState.FAILED -> stringResource(
-                                addressConflictMessageResource ?: R.string.dashboard_description_error
+                                protectionErrorMessageResource ?: R.string.dashboard_description_error
                             )
                             VpnLifecycleState.STOPPED -> stringResource(R.string.dashboard_description_stopped)
                         },

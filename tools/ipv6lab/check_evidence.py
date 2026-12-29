@@ -53,7 +53,7 @@ def check_network(profile, net, dns):
 
 
 def check_failover(flows, flags):
-    require(" > fd29:1a5d:7c0d::1.53:" not in flows,
+    require(not re.search(r" > fd29:1a5d:7c0d::1\.(?:53|853):", flows),
             "a query to the virtual DNS endpoint escaped the VPN")
     # Ignore background traffic, but match each response to the initiating socket.
     require(re.search(rf"IP6 ([\da-f:]+)\.\d+ > {PRIMARY}\.53: UDP,.*?"

@@ -64,7 +64,7 @@ def listening(port):
 
 def owned(process, token):
     # The console responds even while Android is booting or adbd is restarting.
-    return process.poll() is None and adb("emu", "avd", "name").splitlines()[:1] == [token]
+    return process.poll() is None and adb("emu", "avd", "name", timeout=5).splitlines()[:1] == [token]
 
 
 def wait_ready(process, token, rooted=False):
@@ -148,16 +148,31 @@ def emulator(binary, directory):
                 wait_ready(process, name, rooted=True)
                 yield process, name
             finally:
-                try:
-                    if listening(PORT) and owned(process, name):
-                        adb("emu", "kill")
-                        process.wait(timeout=25)
-                finally:
-                    if process.poll() is None:
-                        process.terminate()
-                        process.wait(timeout=15)
-                if listening(PORT) or listening(PORT + 1):
-                    raise RuntimeError(f"Check the remaining emulator ports for {name}")
+                stop_emulator(process, name)
+
+
+def stop_emulator(process, name):
+    try:
+        for attempt in range(3):
+            try:
+                if not listening(PORT) or not owned(process, name):
+                    break
+                adb("emu", "kill", timeout=5)
+                process.wait(timeout=25)
+                break
+            except (RuntimeError, OSError, subprocess.TimeoutExpired):
+                if attempt == 2:
+                    raise
+                time.sleep(1)
+    finally:
+        try:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=15)
+        finally:
+            # The Windows launcher can exit while QEMU still owns the ports.
+            if listening(PORT) or listening(PORT + 1):
+                raise RuntimeError(f"Check the remaining emulator ports for {name}")
 
 
 def exercise(directory, profile, powershell):

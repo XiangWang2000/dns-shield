@@ -61,8 +61,8 @@ android {
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
     externalNativeBuild { ndkBuild { arguments += "NDK_APPLICATION_MK=${projectDir}/src/main/cpp/Application.mk" } }
     targetSdk = 37
-    versionCode = 22
-    versionName = "1.9.5"
+    versionCode = 23
+    versionName = "1.9.6"
     // The Release probe uses platform instrumentation without keeping test APIs in the app.
     testInstrumentationRunner = if (releaseInstrumentation) {
       "io.github.xiangwang2000.dnsshield.service.ReleaseLogcatPrivacyInstrumentation"

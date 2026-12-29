@@ -13,7 +13,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.GzipSink
+import okio.GzipSource
+import okio.buffer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -199,10 +204,23 @@ class GitHubAppUpdatesInstrumentedTest {
     }
 
     @Test
-    fun oversizedReleaseListIsRejected() {
-        assertThrows(IOException::class.java) {
-            runBlocking { updates("[" + " ".repeat(2 * 1024 * 1024) + "]").check("1.5.0") }
+    fun releaseListLimitCountsUtf8Bytes() = checkReleaseListLimit(gzip = false)
+
+    @Test
+    fun decodedGzipReleaseListWithUnknownLengthHasSameLimit() = checkReleaseListLimit(gzip = true)
+
+    private fun checkReleaseListLimit(gzip: Boolean) {
+        val release = JSONObject(releaseJson()).put("body", "更新說明")
+        val json = releasesJson(release.toString())
+        // Trailing whitespace keeps both responses valid JSON, even if the reader silently truncates.
+        val atLimit = json + " ".repeat(2 * 1024 * 1024 - json.toByteArray(Charsets.UTF_8).size)
+        val update = runBlocking { updates(atLimit, gzip = gzip).check("1.5.0") }
+        assertEquals("1.6.0", update?.versionName)
+
+        val failure = assertThrows(IOException::class.java) {
+            runBlocking { updates(atLimit + " ", gzip = gzip).check("1.5.0") }
         }
+        assertEquals("GitHub release metadata was too large", failure.message)
     }
 
     @Test
@@ -223,7 +241,8 @@ class GitHubAppUpdatesInstrumentedTest {
         releases: String,
         assetBytes: ByteArray = APK_BYTES,
         apkRequests: AtomicInteger = AtomicInteger(),
-        apkTag: String = "v1.6.0"
+        apkTag: String = "v1.6.0",
+        gzip: Boolean = false
     ): GitHubAppUpdates {
         val interceptor = Interceptor { chain ->
             val request = chain.request()
@@ -235,7 +254,14 @@ class GitHubAppUpdatesInstrumentedTest {
                 assertEquals("100", request.url.queryParameter("per_page"))
             }
             val body = when (request.url.encodedPath) {
-                RELEASES_PATH -> releases.toResponseBody(JSON_MEDIA_TYPE)
+                RELEASES_PATH -> if (gzip) {
+                    // OkHttp exposes a decoded stream with no content length to the update checker.
+                    val compressed = Buffer()
+                    GzipSink(compressed).buffer().use { it.writeUtf8(releases) }
+                    GzipSource(compressed).buffer().asResponseBody(JSON_MEDIA_TYPE, -1L)
+                } else {
+                    releases.toResponseBody(JSON_MEDIA_TYPE)
+                }
                 "/XiangWang2000/dns-shield/releases/download/$apkTag/app-release.apk" -> {
                     assertEquals(officialUrl(apkTag), request.url.toString())
                     apkRequests.incrementAndGet()

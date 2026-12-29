@@ -9,8 +9,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.isActive
@@ -50,7 +52,7 @@ class VpnTunnelIoTest {
                     openOutput = { TrackingOutputStream() },
                     isActive = { isActive },
                     handlePacket = { _, _, _ -> error("Unexpected packet") },
-                    onEnded = { assertNull(it) }
+                    onEnded = { message, _ -> assertNull(message) }
                 )
             }
         }
@@ -95,12 +97,32 @@ class VpnTunnelIoTest {
             openOutput = { output },
             isActive = { true },
             handlePacket = { _, _, _ -> error("EOF must not produce a packet") },
-            onEnded = { failures.add(it) }
+            onEnded = { message, _ -> failures.add(message) }
         )
 
         assertEquals(listOf<String?>("Tunnel stream reached EOF unexpectedly"), failures)
         assertTrue(input.closed)
         assertTrue(output.closed)
+    }
+
+    @Test
+    fun tcpSetupPreservesTheOriginalFailureBeforeRunning() = runBlocking {
+        val startup = TunnelTcpStartup()
+        val cause = IOException("TCP setup failed")
+        runVpnTunnelReader(
+            openInput = { ByteArrayInputStream(byteArrayOf()) },
+            openOutput = { TrackingOutputStream() },
+            isActive = { false },
+            onOutputOpened = { throw cause },
+            handlePacket = { _, _, _ -> error("Unexpected packet") },
+            onEnded = { message, error ->
+                assertNull(message)
+                startup.endedBeforeReady(error)
+            }
+        )
+        val failure = assertFailsWith<IOException> { withTimeout(2_000) { startup.awaitReady() } }
+        // Coroutine stack recovery can add another copy of the startup exception.
+        assertSame(cause, generateSequence<Throwable>(failure) { it.cause }.last())
     }
 
     @Test
@@ -117,7 +139,7 @@ class VpnTunnelIoTest {
             onOutputOpened = { events.add("native started") },
             handlePacket = { _, _, _ -> events.add("packet handled") },
             onOutputClosing = { events.add("native closed") },
-            onEnded = { events.add("ended") }
+            onEnded = { _, _ -> events.add("ended") }
         )
         assertEquals(
             listOf("native started", "packet handled", "native closed", "stream closed", "ended"),
@@ -151,7 +173,7 @@ class VpnTunnelIoTest {
             openOutput = { output },
             isActive = active::get,
             handlePacket = { _, _, _ -> error("EOF must not produce a packet") },
-            onEnded = { failures.add(it) }
+            onEnded = { message, _ -> failures.add(message) }
         )
 
         assertEquals(listOf<String?>(null), failures)
@@ -170,7 +192,7 @@ class VpnTunnelIoTest {
             openOutput = { output },
             isActive = { true },
             handlePacket = { _, _, _ -> error("A failed read must not produce a packet") },
-            onEnded = { failures.add(it) }
+            onEnded = { message, _ -> failures.add(message) }
         )
 
         assertEquals(listOf<String?>("Tunnel read error: synthetic read failure"), failures)
@@ -195,8 +217,8 @@ class VpnTunnelIoTest {
                     openOutput = { output },
                     isActive = active::get,
                     handlePacket = { _, _, _ -> error("Blocked read must not produce a packet") },
-                    onEnded = {
-                        synchronized(failures) { failures.add(it) }
+                    onEnded = { message, _ ->
+                        synchronized(failures) { failures.add(message) }
                         ended.countDown()
                     }
                 )

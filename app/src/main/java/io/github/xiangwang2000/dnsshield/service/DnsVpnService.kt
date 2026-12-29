@@ -35,9 +35,8 @@ class DnsVpnService : VpnService() {
         const val VPN_IP = DnsVpnAddresses.IPV4_CLIENT
         const val DUMMY_DNS_IP = DnsVpnAddresses.IPV4_DNS
 
-        // Keep the existing service API while the UI observes process-scoped state.
         val lifecycleStateFlow = VpnRuntimeState.lifecycle.asStateFlow()
-        val addressConflictMessageResourceFlow = VpnRuntimeState.addressConflict.asStateFlow()
+        val protectionErrorMessageResourceFlow = VpnRuntimeState.protectionError.asStateFlow()
         internal val blockingPauseUntilElapsedRealtimeFlow = VpnRuntimeState.blockingPauseUntil.asStateFlow()
         internal val alwaysOnVpnEnabledFlow = VpnRuntimeState.alwaysOn.asStateFlow()
         val appliedBypassedAppPackageNamesFlow = VpnRuntimeState.bypassedPackages.asStateFlow()
@@ -127,9 +126,8 @@ class DnsVpnService : VpnService() {
                 val persisted = command.intentWrite?.let { commands.persistExplicitStart(it) } ?: true
                 if (persisted && commands.isCurrentStartRequest(command.requestGeneration)) {
                     startVpn(command.requestGeneration)
-                } else if (lifecycleStateFlow.value.canStart) {
-                    commands.stopSelfIfIdle(command.startId)
                 }
+                if (lifecycleStateFlow.value.canStart) commands.stopSelfIfIdle(command.startId)
             }
             is LifecycleCommand.Stop -> {
                 commands.persistUserIntent(
@@ -177,6 +175,7 @@ class DnsVpnService : VpnService() {
         logError(TAG, message, exception)
         addLog(getString(R.string.vpn_start_denied))
         commands.lifecycleRequests.nextRequest()
+        VpnRuntimeState.protectionError.value = null
         dns.updateLifecycleState(VpnLifecycleState.FAILED)
         stopService(Intent(this, VpnRecoveryService::class.java))
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -206,7 +205,7 @@ class DnsVpnService : VpnService() {
     private suspend fun startVpn(requestGeneration: Long) {
         if (!commands.isCurrentStartRequest(requestGeneration) || !lifecycleStateFlow.value.canStart) return
 
-        VpnRuntimeState.addressConflict.value = null
+        VpnRuntimeState.protectionError.value = null
         dns.updateLifecycleState(VpnLifecycleState.STARTING)
         var establishedFd: ParcelFileDescriptor? = null
         try {
@@ -229,6 +228,15 @@ class DnsVpnService : VpnService() {
             yield()
             if (!commands.isCurrentStartRequest(requestGeneration)) {
                 abandonSupersededStartup()
+                return
+            }
+            // Wait before establishing the interface so we do not capture DNS with no reader.
+            if (!NativeDnsTcpRuntime.awaitPreviousExit { commands.lifecycleRequests.isCurrent(requestGeneration) }) {
+                if (!commands.isCurrentStartRequest(requestGeneration)) {
+                    abandonSupersededStartup()
+                } else {
+                    failProtection(R.string.vpn_tcp_still_stopping)
+                }
                 return
             }
             val manager = getSystemService(ConnectivityManager::class.java)
@@ -264,14 +272,24 @@ class DnsVpnService : VpnService() {
             }
             val session = VpnTunnelSession(descriptor, dns, serviceJob, commands::enqueue)
             tunnel = session
-            VpnRuntimeState.bypassedPackages.value = configuration.bypassedPackages
-            dns.updateLifecycleState(VpnLifecycleState.RUNNING)
-            val startupNetworkReady = networks.register(startupValidatedNetworkId)
-            addLog(getString(R.string.vpn_protection_started_log))
-
-            notifications.show(VpnLifecycleState.RUNNING)
-            session.start(startupNetworkReady)
-            establishedFd = null
+            establishedFd = null // Only the session may close the descriptor from here on.
+            var reading = false
+            try {
+                session.awaitTcpStartup()
+                if (!commands.isCurrentStartRequest(requestGeneration)) {
+                    abandonSupersededStartup()
+                    return
+                }
+                VpnRuntimeState.bypassedPackages.value = configuration.bypassedPackages
+                dns.updateLifecycleState(VpnLifecycleState.RUNNING)
+                val startupNetworkReady = networks.register(startupValidatedNetworkId)
+                addLog(getString(R.string.vpn_protection_started_log))
+                notifications.show(VpnLifecycleState.RUNNING)
+                session.beginReading(startupNetworkReady)
+                reading = true
+            } finally {
+                if (!reading && tunnel === session) cancelTunnelSession()
+            }
         } catch (exception: CancellationException) {
             networks.unregister()
             establishedFd?.let(::releaseStartupDescriptor)
@@ -292,15 +310,12 @@ class DnsVpnService : VpnService() {
     }
 
     private fun releaseStartupDescriptor(descriptor: ParcelFileDescriptor) {
-        if (tunnel?.descriptor === descriptor) {
-            cancelTunnelSession()
-        } else {
-            runCatching { descriptor.close() }
-                .onFailure { logWarning(TAG, "Could not close the startup tunnel descriptor") }
-        }
+        runCatching { descriptor.close() }
+            .onFailure { logWarning(TAG, "Could not close the startup tunnel descriptor") }
     }
 
     private fun stopForegroundAfterStartupFailure() {
+        stopService(Intent(this, VpnRecoveryService::class.java))
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             .onFailure { logWarning(TAG, "Could not remove the VPN startup notification") }
     }
@@ -339,7 +354,7 @@ class DnsVpnService : VpnService() {
         dns.updateLifecycleState(finalState)
         dns.clearCaches()
         if (finalState != VpnLifecycleState.FAILED) {
-            VpnRuntimeState.addressConflict.value = null
+            VpnRuntimeState.protectionError.value = null
         }
     }
 
@@ -363,7 +378,11 @@ class DnsVpnService : VpnService() {
             VpnAddressConflict.IPV4 -> R.string.vpn_ipv4_address_conflict
             VpnAddressConflict.IPV6 -> R.string.vpn_ipv6_address_conflict
         }
-        VpnRuntimeState.addressConflict.value = messageResource
+        failProtection(messageResource)
+    }
+
+    private suspend fun failProtection(messageResource: Int) {
+        VpnRuntimeState.protectionError.value = messageResource
         stopVpn(VpnLifecycleState.FAILED)
         addLog(getString(R.string.vpn_protection_error_log, getString(messageResource)))
     }
@@ -397,7 +416,7 @@ class DnsVpnService : VpnService() {
         dns.updateLifecycleState(finalState)
         dns.clearCaches()
         if (finalState == VpnLifecycleState.STOPPED) {
-            VpnRuntimeState.addressConflict.value = null
+            VpnRuntimeState.protectionError.value = null
         }
         Log.i(TAG, "VPN stopped completely")
     }

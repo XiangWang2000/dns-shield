@@ -94,7 +94,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Isolated
 
 CI 依[變更分類](../tools/ci.py)分派同一個 verify.ps1。修改 `app/src/main/` 會跑 Full，涵蓋五種隔離建置。僅修改 `app/src/test/` 時可跑 Core。
 
-Full 時，Core 組負責 Debug、lint、JVM 測試和 IPv6 pass-through、VPN network recovery，Isolated 組負責 Upstream DNS、VPN tunnel、VPN lifecycle。Selected 時，Core 組只跑基本檢查，Isolated 組建置受影響的變體。兩組都保留共用前置檢查，可獨立執行。一般建置已包含分派測試，只有純文件變更才在 Linux Core 單獨跑分派測試。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。測試控制項的實作只編入 Upstream DNS 和 VPN tunnel，放在 `app/src/androidTest/device/shared/app/kotlin/`。其餘變體使用 `app/src/standard/kotlin/` 的空實作。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 另在 API 24 和 API 34 模擬器上執行指定的裝置測試。CI 會執行文件檢查：
+Full 時，Core 組負責 Debug、lint、JVM 測試和 IPv6 pass-through、VPN network recovery，Isolated 組負責 Upstream DNS、VPN tunnel、VPN lifecycle。Selected 時，Core 組只跑基本檢查，Isolated 組建置受影響的變體。兩組都保留共用前置檢查，可獨立執行。一般建置已包含分派測試，只有純文件變更才在 Linux Core 單獨跑分派測試。合併後，main 會對合併提交執行對應範圍的驗證，CI 工作流程變更會跑 Full。測試控制項的實作只編入 Upstream DNS 和 VPN tunnel，放在 `app/src/androidTest/device/shared/app/kotlin/`。其餘變體使用 `app/src/standard/kotlin/` 的空實作。Windows tooling job 另檢查工具與 dispatcher；[ci.yml](../.github/workflows/ci.yml) 另在 API 24、34、35 模擬器上執行指定的裝置測試。CI 會執行文件檢查：
 
 ~~~powershell
 python tools/ci.py verify-docs
@@ -104,13 +104,14 @@ python tools/ci.py verify-docs
 
 API 24 的清單定義在 `API24_TEST_CLASSES`，涵蓋目前最低支援版本上的 DAO、資料庫遷移與國際化網域轉換。API 34 的 `DEVICE_TEST_CLASSES` 涵蓋防護頁操作、國際化網域轉換、DAO 與資料庫遷移、使用者網域規則、本機封鎖清單匯入與管理、production blocklist 與 Public Suffix 資產載入、IPv6 resolver 設定、native TCP runtime、App 清單載入、VPN 授權回呼、App 更新下載與 APK 簽章讀取。CI 會核對 Debug 裝置測試清單所列的類別有唯一的宣告。
 
-Debug、VPN 和 Release 各用一台 API 34 模擬器。Debug 使用 AOSP 映像和 540 × 1200、210 dpi 的畫面，保留 Pixel 6 的邏輯尺寸，避免 Google 桌面程式無回應的對話框擋住介面測試。VPN 組先測試未同意授權時的啟動流程，再執行隧道回歸測試。背景診斷案例會核對 Android 15 的行為，因此 Upstream DNS 和 VPN 網路復原另用一台 API 35 AOSP 模擬器。四組並行執行，各自上傳報告。範圍包含 DoH 失敗與退避、UDP 備援、TCP 轉送、快取清除及重複啟停。任一組失敗都會讓彙總檢查 `Windows verification` 失敗，其他組仍會跑完。
+Debug、VPN 和 Release 各用一台 API 34 模擬器。Debug 使用 AOSP 映像和 540 × 1200、210 dpi 的畫面，保留 Pixel 6 的邏輯尺寸，避免 Google 桌面程式無回應的對話框擋住介面測試。VPN 組先撤銷生命週期測試套件的 VPN 授權並執行 7 項測試，再授權執行 6 項，最後切換到隧道測試套件執行 7 項。生命週期測試包含前一個 TCP 實例延遲關閉、等待時取消，以及逾時後重試。背景診斷案例會核對 Android 15 的行為，因此 Upstream DNS 和 VPN 網路復原另用一台 API 35 AOSP 模擬器。四組並行執行，各自上傳報告。範圍包含 DoH 失敗與退避、UDP 備援、TCP 轉送、快取清除及重複啟停。任一組失敗都會讓彙總檢查 `Windows verification` 失敗，其他組仍會跑完。
 
 Debug 讀取 Core 快取，VPN 和 Upstream 讀取 Isolated 快取，只有 Release 組會寫入 API 34 的裝置快取。缺少對應快取時，這些工作會嘗試使用相同作業系統、架構與 Gradle wrapper 的其他快取。手動執行時勾選 `cold_cache` 可停用 JDK 和 Gradle 快取還原。
 
-完成 Full 建置後，可在專用的 API 35 模擬器重跑這三組回歸測試。將序號換成 `adb devices` 列出的目標。腳本會安裝隔離 APK，授予這些測試套件 VPN 與通知權限，核對通過數量，並將原始結果存到 `app/build/outputs/androidTest-results/connected/`。
+完成 Full 建置後，可在專用的 API 35 模擬器分兩次重跑生命週期、隧道、上游 DNS 與網路復原測試。將序號換成 `adb devices` 列出的目標。腳本會安裝隔離 APK，授予這些測試套件 VPN 與通知權限，核對通過數量，並將原始結果存到 `app/build/outputs/androidTest-results/connected/`。
 
 ~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions.ps1 -Serial emulator-5584 -LifecycleOnly
 powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions.ps1 -Serial emulator-5584 -IncludeTunnel
 ~~~
 

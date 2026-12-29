@@ -52,8 +52,9 @@ class LabEvidenceTest(unittest.TestCase):
 
     def test_requires_ordered_rejection_and_matching_backup_socket(self):
         lab.check_failover(FLOWS, FLAGS)
-        with self.assertRaisesRegex(ValueError, "escaped"):
-            lab.check_failover(FLOWS + "IP6 fd00::1.1088 > fd29:1a5d:7c0d::1.53: UDP, length 43", FLAGS)
+        for packet in ("53: UDP, length 43", "853: tcp 0"):
+            with self.subTest(packet=packet), self.assertRaisesRegex(ValueError, "escaped"):
+                lab.check_failover(FLOWS + "IP6 fd00::1.1088 > fd29:1a5d:7c0d::1." + packet, FLAGS)
         for flows, flags in (
             (FLOWS.replace("unreachable port", "other"), FLAGS),
             (FLOWS.replace("> fd00::1.1024:", "> fd00::1.1000:"), FLAGS),

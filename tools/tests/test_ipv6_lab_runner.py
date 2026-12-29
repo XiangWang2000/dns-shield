@@ -1,5 +1,6 @@
 """Exercise device selection and cleanup without starting adb or an emulator."""
 import os
+import subprocess
 import tempfile
 import unittest
 from contextlib import nullcontext
@@ -34,6 +35,27 @@ class LabLauncherTest(unittest.TestCase):
                 lab.wait_ready(process, "lab")
             self.assertEqual(adb.call_count, 2)
 
+    def test_shutdown_rechecks_identity_after_a_timeout(self):
+        process = Mock()
+        process.poll.side_effect = [None, None, 0]
+        with patch.object(lab, "listening", side_effect=[True, True, False, False]), \
+                patch.object(lab.time, "sleep"), patch.object(lab, "adb", side_effect=[
+                    "lab", subprocess.TimeoutExpired("adb", 5), "lab", "OK"]) as adb:
+            lab.stop_emulator(process, "lab")
+            self.assertEqual([c.args for c in adb.call_args_list],
+                             [("emu", "avd", "name"), ("emu", "kill")] * 2)
+            process.terminate.assert_not_called()
+
+    def test_shutdown_reports_leftover_ports_without_killing_another_avd(self):
+        process = Mock()
+        process.poll.return_value = None
+        with patch.object(lab, "listening", return_value=True), patch.object(lab.time, "sleep"), \
+                patch.object(lab, "adb", side_effect=[subprocess.TimeoutExpired("adb", 5), "other"]) as adb:
+            with self.assertRaisesRegex(RuntimeError, "remaining emulator ports"):
+                lab.stop_emulator(process, "lab")
+            self.assertEqual([c.args for c in adb.call_args_list], [("emu", "avd", "name")] * 2)
+            process.terminate.assert_called_once()
+
     def test_test_failure_closes_only_the_temporary_emulator(self):
         with tempfile.TemporaryDirectory() as folder, \
                 patch.object(lab, "adb_server", return_value=nullcontext()), \
@@ -53,5 +75,5 @@ class LabLauncherTest(unittest.TestCase):
                     adb.return_value = name + "\nOK"
                     raise ValueError("bad evidence")
             self.assertFalse(home.exists())
-            self.assertIn(call("emu", "kill"), adb.call_args_list)
+            self.assertIn(("emu", "kill"), [c.args for c in adb.call_args_list])
             process.terminate.assert_not_called()
