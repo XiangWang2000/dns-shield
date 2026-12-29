@@ -5,7 +5,6 @@ import android.net.VpnService
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.xiangwang2000.dnsshield.R
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -41,20 +40,16 @@ class Ipv6VpnPassThroughInstrumentedTest {
         stopped()
         probe("before", includeIpv6)
         try {
-            DnsVpnService.setUiForeground(true)
-            DnsVpnService.clearLogs()
             command(DnsVpnService.ACTION_START)
             withTimeout(30_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING } }
             withTimeout(15_000) {
-                DnsVpnService.liveLogsFlow.first { lines ->
-                    lines.any { it.substringAfter("] ").startsWith(context.getString(R.string.vpn_network_online, "")) }
-                }
+                DnsVpnService.underlyingNetworkConnectivityFlow.first { it == UnderlyingNetworkConnectivity.ONLINE }
             }
             probe("vpn-on", includeIpv6)
             query(DnsVpnAddresses.IPV4_DNS, 28)
             println("IPv6 pass-through virtual IPv4 DNS AAAA response: PASS")
         } finally {
-            try { stopped() } finally { DnsVpnService.setUiForeground(false) }
+            stopped()
         }
         probe("after", includeIpv6)
     }
@@ -84,12 +79,7 @@ class Ipv6VpnPassThroughInstrumentedTest {
             socket.send(DatagramPacket(query, query.size))
             val response = DatagramPacket(ByteArray(4096), 4096)
             socket.receive(response)
-            assertTrue(response.length >= 12)
-            assertEquals(0x12, response.data[0].toInt() and 255)
-            assertEquals(0x34, response.data[1].toInt() and 255)
-            assertEquals(0, response.data[3].toInt() and 15)
-            assertTrue("Expected AAAA answer", (response.data[6].toInt() and 255) +
-                (response.data[7].toInt() and 255) > 0)
+            assertTrue("Expected a complete AAAA answer for example.com", isCompleteAaaaProbeAnswer(query, response))
         }
     }
 
@@ -100,4 +90,24 @@ class Ipv6VpnPassThroughInstrumentedTest {
         }
         throw requireNotNull(failure)
     }
+}
+
+internal fun isCompleteAaaaProbeAnswer(wire: ByteArray, packet: DatagramPacket): Boolean {
+    val query = (DnsMessageValidator.parseQuery(wire) as? DnsQueryParseResult.Valid)?.query ?: return false
+    val response = packet.data.copyOfRange(packet.offset, packet.offset + packet.length)
+    if (query.question.type != 28 || query.question.clazz != 1 ||
+        DnsMessageValidator.validatedResponseCode(response, query) != 0 ||
+        DnsMessageValidator.isTruncatedResponse(response, query)
+    ) return false
+
+    var offset = DnsWireReader.parseQuestion(response, DnsWireReader.HEADER_BYTES)?.nextOffset ?: return false
+    repeat(readUnsignedShort(response, 6)) {
+        val record = DnsWireReader.parseRecord(response, offset) ?: return false
+        // The owner, type and class of a direct answer have the same wire layout as a question.
+        if (record.type == 28 && record.clazz == 1 && record.rdataLength == 16 &&
+            DnsWireReader.parseQuestion(response, offset)?.question?.matches(query.question) == true
+        ) return true
+        offset = record.nextOffset
+    }
+    return false
 }

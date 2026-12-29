@@ -78,6 +78,7 @@ DNS Shield 是 DNS 層工具：VPN 只攔截送往本機虛擬 IPv4／IPv6 DNS �
 | Core | 執行共用前置檢查、Debug 建置、Lint 與 JVM 測試。 |
 | Selected | 執行 Core，再建置指定隔離變體的 APK。 |
 | Isolated | 執行共用前置檢查，只建置指定隔離變體的 APK。 |
+| IPv6Lab | 執行共用前置檢查，建置 IPv6 隔離 APK，在暫時的 API 35 模擬器上執行[受控網路測試](ipv6-pass-through.md)並核對閘道紀錄。 |
 
 只檢查工具與資料時，可以從 Android Studio 的 Gradle verification 群組執行 [verifyTools](../build.gradle.kts)，或直接執行 `./verify.ps1 -Scope Tools`。後者不需要啟動 Gradle。兩種入口都需要 Python 3 和 PowerShell。Windows 使用 Windows PowerShell，其他平台使用 pwsh。開發時可以一起指定 JVM 測試。
 
@@ -137,6 +138,8 @@ VPN 只為本機虛擬 DNS 位址 198.19.0.1/32 與 fd29:1a5d:7c0d::1/128 加入
 封包解析器不重組 IPv6 分片，因此拒絕需要重組的非 atomic 分片；接受 atomic fragment 與數量、長度受限的延伸標頭。IPv6 MTU 1500 時，UDP DNS 回應負載上限為 1,452 bytes；超過上限會以 TC 標記，讓客戶端改用 DNS-over-TCP。DNS-over-TCP 支援完整 DNS 訊息，不受 UDP 負載上限限制。
 
 同一個底層網路的位址、路由、DNS 伺服器或 NAT64 前綴變更，也會清除舊 DNS 快取與重建上游連線。API 30 起可監看 Android 回報的 NAT64 前綴；API 24–29 只能依公開的位址、路由與 DNS 變更判斷，無法直接偵測僅 NAT64 前綴改變的情況。
+
+以 `./verify.ps1 -Scope IPv6Lab` 測試雙棧、IPv6-only 及 464XLAT。執行前請查看[環境需求與公網測試方法](ipv6-pass-through.md)。一般 CI 不會啟動受控網路。
 
 API 35 模擬器已在受控雙棧及 IPv6-only 網路（有、無 464XLAT）驗證 IPv6 DNS 主備、DNS64／NAT64、嚴格 DoH 備援與一般 IPv6 流量。公開 DoH 在這個環境經 NAT64 連線。API 26 已測虛擬 IPv4／IPv6 DNS，未以同一套受控底層網路驗收。App 不提供 DNS64 合成或 NAT64 閘道；這些結果不涵蓋所有 Android 版本、實機廠牌與電信商網路。
 
