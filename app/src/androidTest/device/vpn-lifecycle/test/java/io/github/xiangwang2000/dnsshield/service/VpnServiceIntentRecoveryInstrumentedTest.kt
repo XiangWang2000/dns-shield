@@ -8,6 +8,8 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.xiangwang2000.dnsshield.R
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -99,6 +101,57 @@ class VpnServiceIntentRecoveryInstrumentedTest {
         ContextCompat.startForegroundService(targetContext, serviceIntent(VpnService.SERVICE_INTERFACE))
         waitForLifecycle(VpnLifecycleState.RUNNING)
         assertEquals(true, userIntent.getBoolean(VPN_DESIRED_ENABLED_KEY, false))
+    }
+
+    @Test
+    fun waitsForPreviousTcpStackBeforePublishingRunning() = runBlocking {
+        previousStack().use { previous ->
+            previous.start()
+            startWhileTcpIsBusy()
+        }
+        waitForLifecycle(VpnLifecycleState.RUNNING)
+        assertNull(DnsVpnService.protectionErrorMessageResourceFlow.value)
+    }
+
+    @Test
+    fun stopCancelsPendingTcpStartup() = runBlocking {
+        previousStack().use { previous ->
+            previous.start()
+            startWhileTcpIsBusy()
+            targetContext.startService(serviceIntent(DnsVpnService.ACTION_STOP))
+            withTimeout(2_000) { waitForLifecycle(VpnLifecycleState.STOPPED) }
+            waitForRecoveryService(expectedRunning = false)
+        }
+        assertEquals(VpnLifecycleState.STOPPED, DnsVpnService.lifecycleStateFlow.value)
+    }
+
+    @Test
+    fun busyTcpStackReportsFailureAndAllowsRetryAfterExit() = runBlocking {
+        previousStack().use { previous ->
+            previous.start()
+            startWhileTcpIsBusy()
+            waitForLifecycle(VpnLifecycleState.FAILED)
+            assertEquals(R.string.vpn_tcp_still_stopping, DnsVpnService.protectionErrorMessageResourceFlow.value)
+            waitForRecoveryService(expectedRunning = false)
+        }
+        ContextCompat.startForegroundService(targetContext, serviceIntent(DnsVpnService.ACTION_START))
+        waitForLifecycle(VpnLifecycleState.RUNNING)
+        assertNull(DnsVpnService.protectionErrorMessageResourceFlow.value)
+    }
+
+    private fun previousStack() = NativeDnsTcpRuntime(
+        handler = { _, _ -> error("Unexpected DNS message") },
+        sendPacket = { _, _ -> },
+        onFailure = { error("Unexpected native exit") }
+    )
+
+    private suspend fun startWhileTcpIsBusy() {
+        assertNull(VpnService.prepare(targetContext))
+        ContextCompat.startForegroundService(targetContext, serviceIntent(DnsVpnService.ACTION_START))
+        waitForLifecycle(VpnLifecycleState.STARTING)
+        waitForRecoveryService(expectedRunning = true)
+        delay(250)
+        assertEquals(VpnLifecycleState.STARTING, DnsVpnService.lifecycleStateFlow.value)
     }
 
     // API 26+ still exposes this app's own services; verify the actual FGS record.

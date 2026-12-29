@@ -18,6 +18,7 @@ third_party/licenses/1Hosts-MPL-2.0.txt text eol=lf
 third_party/licenses/AdGuard-DNS-Filter-GPL-3.0.txt text eol=lf
 
 gradlew text eol=lf
+tools/ipv6lab/network.sh text eol=lf
 
 *.jar binary
 *.png binary

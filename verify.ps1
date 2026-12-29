@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$ReuseGradleDaemon,
-    [ValidateSet("Full", "Core", "Selected", "Isolated", "Tools")]
+    [ValidateSet("Full", "Core", "Selected", "Isolated", "Tools", "IPv6Lab")]
     [string]$Scope = "Full",
     [string[]]$Variants = @()
 )
@@ -27,6 +27,7 @@ $Variants = @($Variants | ForEach-Object { $_ -split ',' })
 if (($Scope -in @("Selected", "Isolated")) -ne ($Variants.Count -gt 0)) {
     throw "Only Selected and Isolated require and accept -Variants."
 }
+if ($Scope -eq "IPv6Lab") { $Variants = @("ipv6-pass-through") }
 foreach ($variant in $Variants) {
     if (-not $buildTypes.Contains($variant)) {
         throw "Unknown variant '$variant'. Expected one of: $($buildTypes.Keys -join ', ')."
@@ -98,7 +99,7 @@ if (-not $env:JAVA_HOME -or -not (Test-Path -LiteralPath (Join-Path $env:JAVA_HO
     throw "JAVA_HOME is invalid and Android Studio JBR was not found."
 }
 
-if ($Scope -ne "Isolated") {
+if ($Scope -notin @("Isolated", "IPv6Lab")) {
     Write-Host "==> Gradle build and tests"
     & $GradleWrapper $GradleDaemonOption --console=plain `
         :app:assembleDebug `
@@ -119,6 +120,12 @@ foreach ($id in $buildTypes.Keys) {
     Write-Host "==> Isolated $label device-test APKs (build only)"
     & $GradleWrapper $GradleDaemonOption --console=plain "-PandroidTestBuildType=$buildType" $task "${task}AndroidTest"
     if ($LASTEXITCODE -ne 0) { throw "$label APK build failed: $LASTEXITCODE" }
+}
+
+if ($Scope -eq "IPv6Lab") {
+    Write-Host "==> Controlled IPv6 emulator tests"
+    & python -m tools.ipv6lab.run
+    if ($LASTEXITCODE -ne 0) { throw "Controlled IPv6 verification failed: $LASTEXITCODE" }
 }
 
 Write-Host "Verification passed."

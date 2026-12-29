@@ -150,7 +150,7 @@ fun ControlCenterTab(
                 networkConnectivity = uiState.networkConnectivity,
                 onToggleBlockingPause = onToggleBlockingPause,
                 blockingPauseUntilElapsedRealtimeMillis = uiState.blockingPauseUntilElapsedRealtimeMillis,
-                addressConflictMessageResource = uiState.addressConflictMessageResource
+                protectionErrorMessageResource = uiState.protectionErrorMessageResource
             )
         }
         if (showPermissionNotice) {

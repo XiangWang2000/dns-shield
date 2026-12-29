@@ -37,7 +37,7 @@ class VpnTunnelIoInstrumentedTest {
                 openOutput = { output },
                 isActive = { true },
                 handlePacket = { _, _, _ -> error("EOF must not produce a packet") },
-                onEnded = { failures.add(it) }
+                onEnded = { message, _ -> failures.add(message) }
             )
 
             assertEquals(listOf("Tunnel stream reached EOF unexpectedly"), failures)
@@ -64,7 +64,7 @@ class VpnTunnelIoInstrumentedTest {
                 openOutput = { output },
                 isActive = { true },
                 handlePacket = { _, _, _ -> error("A failed read must not produce a packet") },
-                onEnded = { failures.add(it) }
+                onEnded = { message, _ -> failures.add(message) }
             )
 
             assertEquals(1, failures.size)
@@ -100,8 +100,8 @@ class VpnTunnelIoInstrumentedTest {
                     openOutput = { output },
                     isActive = active::get,
                     handlePacket = { _, _, _ -> error("A blocked read must not produce a packet") },
-                    onEnded = {
-                        failures.add(it)
+                    onEnded = { message, _ ->
+                        failures.add(message)
                         ended.countDown()
                     }
                 )

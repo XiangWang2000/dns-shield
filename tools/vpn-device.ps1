@@ -1,10 +1,18 @@
-# Shared by the network recovery and tunnel runners. Only isolated package IDs are allowed.
-param([Parameter(Mandatory = $true)][ValidateSet("vpn-network-recovery", "vpn-tunnel", "upstream-dns")][string]$Suite)
+# Only isolated package IDs are allowed.
+param([Parameter(Mandatory = $true)][ValidateSet("ipv6-pass-through", "vpn-lifecycle", "vpn-network-recovery", "vpn-tunnel", "upstream-dns")][string]$Suite)
 
 . (Join-Path $PSScriptRoot "android-device.ps1")
 $Root = Split-Path -Parent $PSScriptRoot
 $ProductionPackage = "io.github.xiangwang2000.dnsshield"
 $SuiteConfig = @{
+    "ipv6-pass-through" = @{
+        BuildType = "ipv6PassThroughTest"
+        PackageSuffix = "ipv6passthroughtest"
+    }
+    "vpn-lifecycle" = @{
+        BuildType = "vpnLifecycleTest"
+        PackageSuffix = "vpnlifecycletest"
+    }
     "upstream-dns" = @{
         BuildType = "upstreamDnsTest"
         PackageSuffix = "upstreamdnstest"

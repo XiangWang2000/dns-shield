@@ -18,22 +18,23 @@ internal fun <T : Any> establishVpnTunnel(
 
 // The blocking TUN loop must not occupy the same IO worker pool that starts DNS queries.
 // The session still owns the input channel and closes it to wake a pending read on stop.
-internal suspend fun runOnTunnelReaderThread(read: () -> Unit) {
+internal suspend fun runOnTunnelReaderThread(read: suspend () -> Unit) {
     Executors.newSingleThreadExecutor { Thread(it, "DnsShield-TUN") }.asCoroutineDispatcher().use { reader ->
         withContext(reader) { read() }
     }
 }
 
-internal fun <T : OutputStream> runVpnTunnelReader(
+internal inline fun <T : OutputStream> runVpnTunnelReader(
     openInput: () -> InputStream,
     openOutput: () -> T,
     isActive: () -> Boolean,
     onOutputOpened: (T) -> Unit = {},
     handlePacket: (ByteArray, Int, T) -> Unit,
     onOutputClosing: (T) -> Unit = {},
-    onEnded: (String?) -> Unit
+    onEnded: (String?, Exception?) -> Unit
 ) {
     var failure: String? = null
+    var cause: Exception? = null
     var reportTunnelEnded = true
     try {
         val inputStream = openInput()
@@ -64,6 +65,7 @@ internal fun <T : OutputStream> runVpnTunnelReader(
             inputStream.close()
         }
     } catch (exception: IOException) {
+        cause = exception
         if (isActive()) {
             failure = "Tunnel read error: " + exception.message
         }
@@ -71,11 +73,12 @@ internal fun <T : OutputStream> runVpnTunnelReader(
         reportTunnelEnded = false
         throw exception
     } catch (exception: Exception) {
+        cause = exception
         if (isActive()) {
             failure = "Tunnel reader failed: " + (exception.message ?: exception.javaClass.simpleName)
         }
     } finally {
-        if (reportTunnelEnded) onEnded(failure)
+        if (reportTunnelEnded) onEnded(failure, cause)
     }
 }
 

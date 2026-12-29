@@ -5,6 +5,7 @@ import io.github.xiangwang2000.dnsshield.logError
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService.Companion.TAG
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.channels.Channels
 import kotlinx.coroutines.*
 
@@ -19,6 +20,8 @@ internal class VpnTunnelSession(
     private val generation = dns.beginSession()
     private val job = SupervisorJob(parent)
     private val tunnelScope = CoroutineScope(job + Dispatchers.IO)
+    private val startup = TunnelTcpStartup()
+    private val route = CompletableDeferred<Deferred<Unit>?>()
     private val tcpRuntimeLock = Any()
     private var tcpRuntime: NativeDnsTcpRuntime? = null
     private val packetHandler = VpnDnsPacketHandler { packet, receivedAtNanos, writer ->
@@ -34,17 +37,17 @@ internal class VpnTunnelSession(
         }
     }
 
-    fun start(startupNetworkReady: Deferred<Unit>?) {
+    suspend fun awaitTcpStartup() {
         tunnelScope.launch {
-            // Keep startup packets in the TUN until the first route fence has settled.
-            // Taking DNS snapshots sooner could let initial callbacks cancel those queries.
-            if (startupNetworkReady != null) {
-                withTimeoutOrNull(NETWORK_CHANGE_DEBOUNCE_MS) { startupNetworkReady.await() }
-            }
-            runOnTunnelReaderThread {
-                runTunnel()
-            }
+            runOnTunnelReaderThread { runTunnel() }
+        }.invokeOnCompletion { cause ->
+            startup.endedBeforeReady(cause)
         }
+        startup.awaitReady()
+    }
+
+    fun beginReading(startupNetworkReady: Deferred<Unit>?) {
+        route.complete(startupNetworkReady)
     }
 
     fun cancel(): Job {
@@ -56,26 +59,24 @@ internal class VpnTunnelSession(
         return job
     }
 
-    private fun isCurrent() = job.isActive && dns.isVpnRunning && generation == dns.tunnelGeneration
-
-    private fun runTunnel() {
+    private suspend fun runTunnel() {
         var tcp: NativeDnsTcpRuntime? = null
         runVpnTunnelReader(
             openInput = {
                 inputOwner.open { Channels.newInputStream(FileInputStream(descriptor.fileDescriptor).channel) }
             },
             openOutput = { FileOutputStream(descriptor.fileDescriptor) },
-            isActive = { isCurrent() },
+            isActive = { job.isActive && dns.isVpnRunning && generation == dns.tunnelGeneration },
             onOutputOpened = { outputStream ->
                 synchronized(tcpRuntimeLock) {
-                    if (isCurrent()) {
+                    if (job.isActive && generation == dns.tunnelGeneration) {
                         NativeDnsTcpRuntime(
                             handler = { payload, send -> kotlinx.coroutines.runBlocking { packetHandler.handleTcpQuery(payload, send) } },
                             sendPacket = { packet, length ->
                                 synchronized(outputStream) { outputStream.write(packet, 0, length) }
                             },
                             onFailure = {
-                                // Wake the reader; TunnelEnded owns lifecycle cleanup and the PFD.
+                                startup.nativeFailed()
                                 runCatching { inputOwner.stop() }
                                     .onFailure { logError(TAG, "Error waking failed tunnel input", it) }
                             }
@@ -86,6 +87,13 @@ internal class VpnTunnelSession(
                         }
                     }
                 }
+                currentCoroutineContext().ensureActive()
+                check(tcp != null)
+                startup.ready()
+                // Do not consume queued packets before the initial network fence settles.
+                route.await()?.let { ready ->
+                    withTimeoutOrNull(NETWORK_CHANGE_DEBOUNCE_MS) { ready.await() }
+                }
             },
             handlePacket = { buffer, readBytes, outputStream ->
                 if (tcp?.offer(buffer, readBytes) != true) packetHandler.handlePacket(buffer, readBytes, outputStream)
@@ -95,13 +103,36 @@ internal class VpnTunnelSession(
                 active?.close()
                 tcp = null
             },
-            onEnded = { failure ->
+            onEnded = { failure, cause ->
                 runCatching { inputOwner.stop() }
                     .onFailure { logError(TAG, "Error releasing ended tunnel input", it) }
-                enqueueLifecycleCommand(
-                    LifecycleCommand.TunnelEnded(generation, descriptor, failure)
-                )
+                if (!startup.endedBeforeReady(cause)) {
+                    enqueueLifecycleCommand(LifecycleCommand.TunnelEnded(generation, descriptor, failure))
+                }
             }
         )
+    }
+}
+
+// A native thread may exit before start() returns or while the main dispatcher is resuming.
+internal class TunnelTcpStartup {
+    private val started = CompletableDeferred<Unit>()
+    @Volatile private var failed = false
+
+    fun nativeFailed() {
+        failed = true
+        endedBeforeReady(null)
+    }
+
+    fun endedBeforeReady(cause: Throwable?): Boolean =
+        !started.isCompleted && started.completeExceptionally(IOException("Tunnel ended during TCP startup", cause))
+
+    fun ready() {
+        started.complete(Unit)
+    }
+
+    suspend fun awaitReady() {
+        started.await()
+        if (failed) throw IOException("Native TCP stack exited during startup")
     }
 }

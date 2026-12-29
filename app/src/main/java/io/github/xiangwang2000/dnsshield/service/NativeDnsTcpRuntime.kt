@@ -9,8 +9,11 @@ import io.github.xiangwang2000.dnsshield.logError
 import io.github.xiangwang2000.dnsshield.logWarning
 import java.io.Closeable
 import java.io.FileDescriptor
+import java.io.IOException
 import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal object NativeDnsTcp {
     init { System.loadLibrary("dns-shield-tcp") }
@@ -78,7 +81,7 @@ internal class NativeDnsTcpRuntime(
             stopWriter = writer
             // A stop racing the end of the previous run may have latched in Hev.
             // Do this before start(), so an immediate stop of this run is never lost.
-            NativeDnsTcp.prepare()
+            prepareNativeStack { NativeDnsTcp.prepare() }
             val native = Thread({
                 try {
                     val result = try {
@@ -178,26 +181,53 @@ internal class NativeDnsTcpRuntime(
         } catch (exception: Exception) {
             logWarning("DnsTcp", "Failed to signal TCP output stop", exception)
         }
-        bridge.close()
-        if (nativeThread != null && !nativeExited) NativeDnsTcp.stop()
-    }
-
-    override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        requestStop()
-        nativeThread?.join(10_000)
-        outputThread?.join(10_000)
-        stopReader?.close()
-        if (packetFd.valid()) Os.close(packetFd)
-        if (ownsNative.compareAndSet(true, false)) {
-            check(nativeOwner.release(nativeThread, outputThread)) {
-                "TCP stack did not stop; refusing to start a second native instance"
+        try {
+            bridge.close()
+        } finally {
+            if (nativeThread != null && !nativeExited) {
+                try {
+                    NativeDnsTcp.stop()
+                } catch (failure: LinkageError) {
+                    logError("DnsTcp", "Could not signal the native TCP stack", failure)
+                }
             }
         }
     }
 
-    private companion object {
-        val nativeOwner = NativeTcpOwnership()
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        try {
+            try {
+                requestStop()
+                nativeThread?.join(10_000)
+                outputThread?.join(10_000)
+            } finally {
+                try {
+                    stopReader?.close()
+                } finally {
+                    if (packetFd.valid()) Os.close(packetFd)
+                }
+            }
+        } finally {
+            if (ownsNative.compareAndSet(true, false) && !nativeOwner.release(nativeThread, outputThread)) {
+                logWarning("DnsTcp", "Previous TCP stack is still shutting down")
+            }
+        }
+    }
+
+    companion object {
+        private val nativeOwner = NativeTcpOwnership()
+
+        suspend fun awaitPreviousExit(isCurrent: () -> Boolean) =
+            nativeOwner.awaitAvailable(isCurrent)
+    }
+}
+
+internal inline fun prepareNativeStack(prepare: () -> Unit) {
+    try {
+        prepare()
+    } catch (failure: LinkageError) {
+        throw IOException("Could not initialize the native TCP stack", failure)
     }
 }
 
@@ -207,8 +237,20 @@ internal class NativeTcpOwnership {
     private var draining = emptyList<Thread>()
 
     @Synchronized
+    private fun available() = !active && draining.none { it.isAlive }
+
+    // A queued STOP changes the request generation before the lifecycle actor can consume it.
+    suspend fun awaitAvailable(isCurrent: () -> Boolean, timeoutMillis: Long = 3_000): Boolean {
+        if (available()) return isCurrent()
+        return withTimeoutOrNull(timeoutMillis) {
+            while (isCurrent() && !available()) delay(50)
+            isCurrent()
+        } ?: false
+    }
+
+    @Synchronized
     fun tryAcquire(): Boolean {
-        if (active || draining.any { it.isAlive }) return false
+        if (!available()) return false
         draining = emptyList()
         active = true
         return true

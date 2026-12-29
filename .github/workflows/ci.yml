@@ -257,7 +257,8 @@ jobs:
             api-level: 34
             cache: isolated
             commands: |
-              ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnLifecycleTest :app:connectedVpnLifecycleTestAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.xiangwang2000.dnsshield.service.VpnFailedStartRecoveryInstrumentedTest
+              ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnLifecycleTest :app:assembleVpnLifecycleTest :app:assembleVpnLifecycleTestAndroidTest
+              pwsh -NoProfile -File ./tools/test-vpn-regressions.ps1 -Serial "$ANDROID_SERIAL" -LifecycleOnly
               ./gradlew --daemon --console=plain -PandroidTestBuildType=vpnTunnelTest :app:installVpnTunnelTest
               adb shell cmd appops set --user current io.github.xiangwang2000.dnsshield.vpntunneltest ACTIVATE_VPN allow
               adb shell pm grant io.github.xiangwang2000.dnsshield.vpntunneltest android.permission.POST_NOTIFICATIONS
@@ -280,7 +281,6 @@ jobs:
     timeout-minutes: 45
     env:
       # Consent-free coverage that must pass on a freshly booted emulator.
-      # The VPN suite grants VPN tunnel consent only after VPN lifecycle tests the unapproved state.
       DEVICE_TEST_CLASSES: >-
         io.github.xiangwang2000.dnsshield.blocking.DomainNameNormalizerInstrumentedTest,io.github.xiangwang2000.dnsshield.ui.DashboardUsabilityInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsDaoInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsBackupInstrumentedTest,io.github.xiangwang2000.dnsshield.data.DnsServerMigrationInstrumentedTest,io.github.xiangwang2000.dnsshield.data.UserDomainRuleSaveInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionBlocklistAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.blocking.ProductionPublicSuffixMainAssetInstrumentedTest,io.github.xiangwang2000.dnsshield.service.Ipv6ResolverSettingsInstrumentedTest,io.github.xiangwang2000.dnsshield.service.NativeDnsTcpRuntimeInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.InstalledAppsLoadingInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.VpnStartAuthorizationInstrumentedTest,io.github.xiangwang2000.dnsshield.update.GitHubAppUpdatesInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AndroidUpdateArchiveInstrumentedTest,io.github.xiangwang2000.dnsshield.viewmodel.LocalBlocklistControllerInstrumentedTest,io.github.xiangwang2000.dnsshield.ui.LocalBlocklistManagerInstrumentedTest,io.github.xiangwang2000.dnsshield.update.AppUpdateViewModelInstrumentedTest
     steps:

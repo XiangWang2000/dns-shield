@@ -1,8 +1,9 @@
 # Run the prebuilt isolated APKs on a dedicated emulator. Never grant VPN access to the production app.
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = "Regression")]
 param(
     [Parameter(Mandatory = $true)][ValidatePattern('^emulator-[0-9]+$')][string]$Serial,
-    [switch]$IncludeTunnel
+    [Parameter(ParameterSetName = "Regression")][switch]$IncludeTunnel,
+    [Parameter(ParameterSetName = "Lifecycle")][switch]$LifecycleOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,24 +13,46 @@ function Invoke-RegressionSuite {
     . (Join-Path $PSScriptRoot "vpn-device.ps1") -Suite $SuiteName
     $device = Resolve-AndroidDevice -Adb $Adb -Serial $Serial
     $sdk = Invoke-Adb $device @("shell", "getprop", "ro.build.version.sdk")
-    if ([int]$sdk -ne 35) { throw "Background diagnostics require a dedicated API 35 emulator." }
+    if ($SuiteName -eq "vpn-lifecycle") {
+        if ([int]$sdk -lt 33) { throw "Lifecycle tests require a dedicated API 33+ emulator." }
+    } elseif ([int]$sdk -ne 35) { throw "Background diagnostics require a dedicated API 35 emulator." }
     $apk = Get-VpnTestApk
     $testApk = Get-VpnTestApk -Instrumentation
     Invoke-Adb $device @("install", "-r", "-t", $apk)
     Invoke-Adb $device @("install", "-r", "-t", $testApk)
+
+    function Invoke-RegressionGroup {
+        param([string[]]$Classes, [int]$Count, [string]$Report)
+        $lines = & $Adb -s $device shell am instrument -w -r -e class ($Classes -join ",") $component
+        $rc = $LASTEXITCODE
+        $dir = Join-Path $Root "app/build/outputs/androidTest-results/connected/$BuildType"
+        New-Item -Path $dir -ItemType Directory -Force | Out-Null
+        $lines | Set-Content (Join-Path $dir $Report) -Encoding UTF8
+        if ($rc -ne 0 -or !(Test-InstrumentationPassed -Lines $lines -ExpectedCount $Count)) {
+            $lines | Select-Object -Last 30 | Write-Host
+            throw "Expected $Count passing tests in $SuiteName."
+        }
+        Write-Host "$SuiteName passed ($Count tests)"
+    }
+
+    if ($SuiteName -eq "vpn-lifecycle") {
+        # A previous run on this emulator may already have granted consent.
+        Invoke-Adb $device @("shell", "cmd", "appops", "set", "--user", "current", $TestPackage, "ACTIVATE_VPN", "ignore")
+        Invoke-RegressionGroup @(
+            "$ProductionPackage.service.VpnFailedStartRecoveryInstrumentedTest",
+            "$ProductionPackage.service.VpnUserIntentInstrumentedTest",
+            "$ProductionPackage.viewmodel.ResolverCommandViewModelFailureInstrumentedTest"
+        ) 7 "unapproved.txt"
+    }
     Invoke-Adb $device @("shell", "cmd", "appops", "set", "--user", "current", $TestPackage, "ACTIVATE_VPN", "allow")
     Invoke-Adb $device @("shell", "pm", "grant", $TestPackage, "android.permission.POST_NOTIFICATIONS")
-    $classes = ($Tests | ForEach-Object { "$ProductionPackage.service.$_" }) -join ","
-    $lines = & $Adb -s $device shell am instrument -w -r -e class $classes $component
-    $rc = $LASTEXITCODE
-    $dir = Join-Path $Root "app/build/outputs/androidTest-results/connected/$BuildType"
-    New-Item -Path $dir -ItemType Directory -Force | Out-Null
-    $lines | Set-Content (Join-Path $dir "regressions.txt") -Encoding UTF8
-    if ($rc -ne 0 -or !(Test-InstrumentationPassed -Lines $lines -ExpectedCount $ExpectedCount)) {
-        $lines | Select-Object -Last 30 | Write-Host
-        throw "Expected $ExpectedCount passing tests in $SuiteName."
-    }
-    Write-Host "$SuiteName passed ($ExpectedCount tests)"
+    $classes = $Tests | ForEach-Object { "$ProductionPackage.service.$_" }
+    Invoke-RegressionGroup $classes $ExpectedCount "regressions.txt"
+}
+
+if ($LifecycleOnly) {
+    Invoke-RegressionSuite "vpn-lifecycle" @("VpnServiceIntentRecoveryInstrumentedTest") 6
+    return
 }
 
 if ($IncludeTunnel) {

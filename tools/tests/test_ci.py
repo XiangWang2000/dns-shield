@@ -236,6 +236,20 @@ class CiRoutingTest(unittest.TestCase):
         ):
             self.assertIn(required, workflow)
 
+    def test_lifecycle_regressions_cover_both_consent_states(self):
+        runner = (ci.ROOT / "tools/test-vpn-regressions.ps1").read_text(encoding="utf-8")
+        before, after = runner.split('"ACTIVATE_VPN", "allow"')
+        before = before.split('"ACTIVATE_VPN", "ignore"')[1]
+        lifecycle = ci.ROOT / "app/src/androidTest/device/vpn-lifecycle/test"
+        counts = {p.stem: len(re.findall(r"^\s*@Test\b", p.read_text(encoding="utf-8"), re.M))
+                  for p in lifecycle.rglob("*InstrumentedTest.kt")}
+        approved = "VpnServiceIntentRecoveryInstrumentedTest"
+        self.assertEqual(counts.pop(approved), 6)
+        self.assertIn(f'Invoke-RegressionSuite "vpn-lifecycle" @("{approved}") 6', after)
+        self.assertEqual(sum(counts.values()), 7)
+        self.assertCountEqual(re.findall(r"\.(\w+InstrumentedTest)\"", before), counts.keys())
+        self.assertIn(') 7 "unapproved.txt"', before)
+
     def test_device_partitions_preserve_coverage_and_isolate_reports(self):
         workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         device = workflow.split("\n  device:\n", 1)[1].split("\n  windows:\n", 1)[0]
@@ -257,8 +271,9 @@ class CiRoutingTest(unittest.TestCase):
         self.assertIn("if: matrix.suite == 'release' && steps.device-cache.outcome == 'success'", device)
         vpn = commands["vpn"]
         self.assertEqual(vpn.count("./gradlew --daemon "), 3)
-        self.assertIn("VpnFailedStartRecoveryInstrumentedTest", vpn)
-        sequence = [":app:connectedVpnLifecycleTestAndroidTest", ":app:installVpnTunnelTest",
+        sequence = [":app:assembleVpnLifecycleTest :app:assembleVpnLifecycleTestAndroidTest",
+                    'tools/test-vpn-regressions.ps1 -Serial "$ANDROID_SERIAL" -LifecycleOnly',
+                    ":app:installVpnTunnelTest",
                     "ACTIVATE_VPN allow", "android.permission.POST_NOTIFICATIONS",
                     ":app:connectedVpnTunnelTestAndroidTest"]
         offsets = [vpn.index(step) for step in sequence]

@@ -44,6 +44,9 @@ class Ipv6ControlledNetworkInstrumentedTest {
         val primary = requireNotNull(args.getString("lab_unavailable_v6"))
         val bootstrap = requireNotNull(args.getString("lab_doh_bootstrap_v6"))
         val synthesized = requireNotNull(args.getString("lab_synthesized_v6"))
+        require(ip(primary) != ip(requireNotNull(resolver)) && ip(primary) != ip(bootstrap)) {
+            "The unavailable primary must differ from both backup addresses"
+        }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertTrue(context.packageName.endsWith(".ipv6passthroughtest"))
         assertNull("Approve the isolated VPN before execution", VpnService.prepare(context))

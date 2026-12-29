@@ -556,7 +556,7 @@ class VpnTunnelRegressionInstrumentedTest {
                     DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.FAILED }
                 }
             )
-            assertEquals(R.string.vpn_ipv4_address_conflict, DnsVpnService.addressConflictMessageResourceFlow.value)
+            assertEquals(R.string.vpn_ipv4_address_conflict, DnsVpnService.protectionErrorMessageResourceFlow.value)
         } catch (failure: Throwable) {
             testFailure = failure
             throw failure

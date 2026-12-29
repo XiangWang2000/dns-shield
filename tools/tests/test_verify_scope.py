@@ -73,7 +73,8 @@ class VerifyScopeTest(unittest.TestCase):
                 invocation = textwrap.dedent(step.split("        run: |\n", 1)[1])
             command = (
                 "function global:python { Write-Output ('python ' + ($args -join ' ')); "
-                "$global:LASTEXITCODE = if ($env:DNS_SHIELD_GATE_FAILURE -eq $args[0]) { 9 } else { 0 } }; "
+                "$global:LASTEXITCODE = if ($env:DNS_SHIELD_GATE_FAILURE -eq $args[0] -or "
+                "$env:DNS_SHIELD_GATE_FAILURE -eq ($args -join ' ')) { 9 } else { 0 } }; "
                 + invocation
             )
             result = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass",
@@ -149,6 +150,21 @@ class VerifyScopeTest(unittest.TestCase):
                       "verify_active_blocklist_asset.py"):
             self.assertIn(check, result.stdout)
 
+    def test_ipv6_lab_requires_explicit_opt_in_and_successful_build(self):
+        runner = "-m tools.ipv6lab.run"
+        for options, failure, success, launched in (
+            ("-Scope IPv6Lab", "", True, True),
+            ("-Scope IPv6Lab", runner, False, True),
+            ("-Scope IPv6Lab", "assembleIpv6PassThroughTest", False, False),
+            ("-Scope Isolated -Variants ipv6-pass-through", "", True, False),
+        ):
+            with self.subTest(options=options, failure=failure):
+                result, calls = self.run_verifier(options, failure)
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual(len(calls), 1)
+                self.assertIn(":app:assembleIpv6PassThroughTestAndroidTest", calls[0])
+                self.assertEqual(runner in result.stdout, launched)
+
     def test_preflight_failures_stop_before_gradle(self):
         for args, diagnostic in (({"invalid_script": True}, "sample.ps1"),
                                  ({"failure": "-m"}, "Python verification failed"),
@@ -186,6 +202,7 @@ class VerifyScopeTest(unittest.TestCase):
         isolated, isolated_calls = self.run_verifier(partition=("isolated", "Full", variants))
         for result in (full, core, isolated):
             self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("tools.ipv6lab.run", full.stdout)
         self.assertEqual(len(full_calls), 6)
         self.assertTrue(all("--no-daemon" in call for call in full_calls))
         full_calls = [call.replace("--no-daemon", "--daemon") for call in full_calls]
@@ -225,7 +242,7 @@ class VerifyScopeTest(unittest.TestCase):
 
     def test_invalid_scope_selection_does_not_run_builds(self):
         for options in ("-Scope Isolated", "-Scope Selected", "-Scope Core -Variants upstream-dns", "-Scope Unknown",
-                        "-Scope Tools -Variants upstream-dns", "-Scope Selected -Variants unknown",
+                        "-Scope IPv6Lab -Variants vpn-tunnel", "-Scope Tools -Variants upstream-dns", "-Scope Selected -Variants unknown",
                         "-Scope Selected -Variants 'upstream-dns,bad'", "-Scope Selected -Variants 'upstream-dns,'"):
             with self.subTest(options=options):
                 result, calls = self.run_verifier(options)
