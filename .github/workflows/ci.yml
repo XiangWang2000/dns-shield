@@ -82,6 +82,10 @@ jobs:
           java-version: "21.0.12+101.0.LTS"
           cache-jdk: ${{ !inputs.cold_cache }}
 
+      - name: Prepare Android NDK
+        if: steps.java.outcome == 'success'
+        run: python -m tools.android_ndk
+
       - name: Confirm empty Gradle home for cold measurement
         if: inputs.cold_cache
         run: |
@@ -182,12 +186,17 @@ jobs:
         shell: pwsh
 
       - name: Set up JDK
+        id: java
         if: steps.scope.outputs.docs_only != 'true'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21.0.12+101.0.LTS"
           cache-jdk: ${{ !inputs.cold_cache }}
+
+      - name: Prepare Android NDK
+        if: steps.java.outcome == 'success'
+        run: python -m tools.android_ndk
 
       - name: Restore Gradle dependencies and build cache
         if: steps.scope.outputs.docs_only != 'true' && !inputs.cold_cache
@@ -321,6 +330,10 @@ jobs:
           # Adoptium semver for Temurin 21.0.12.1+1 (patch 1).
           java-version: "21.0.12+101.0.LTS"
           cache-jdk: ${{ !inputs.cold_cache }}
+
+      - name: Prepare Android NDK
+        if: steps.java.outcome == 'success'
+        run: python -m tools.android_ndk
 
       # Debug and VPN reuse the caches already saved by the two Android build jobs.
       - name: Restore Gradle dependencies and build cache

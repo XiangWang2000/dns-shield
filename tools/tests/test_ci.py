@@ -1,5 +1,6 @@
 from collections import Counter
 import importlib.util
+import os
 import re
 import subprocess
 import tempfile
@@ -135,6 +136,81 @@ def _device_test_inventory_errors(configured, declarations, key_name="DEVICE_TES
     return errors
 
 
+class AndroidNdkTest(unittest.TestCase):
+    def setUp(self):
+        from tools import android_ndk
+        self.ndk = android_ndk
+        output = patch.object(android_ndk, "print", create=True)
+        output.start()
+        self.addCleanup(output.stop)
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.sdk = Path(root.name)
+        self.version = self.ndk.ndk_version()
+        self.home = self.sdk / "ndk" / self.version
+        self.home.mkdir(parents=True)
+        self.properties = self.home / "source.properties"
+        self.manager = self.sdk / "cmdline-tools/latest/bin" / ("sdkmanager.bat" if os.name == "nt" else "sdkmanager")
+        self.manager.parent.mkdir(parents=True)
+        self.manager.touch()
+
+    def install(self):
+        self.properties.write_text(f"Pkg.Revision = {self.version}\n", encoding="utf8")
+        self.build_tool = "ndk-build.cmd" if os.name == "nt" else "ndk-build"
+        clang = "windows-x86_64/bin/clang.exe" if os.name == "nt" else "linux-x86_64/bin/clang"
+        for name in (self.build_tool, "toolchains/llvm/prebuilt/" + clang):
+            tool = self.home / name
+            tool.parent.mkdir(parents=True, exist_ok=True)
+            tool.write_bytes(b"tool")
+            tool.chmod(0o755)
+
+    def test_complete_installation_skips_sdkmanager(self):
+        self.install()
+        with patch.object(subprocess, "run") as run:
+            self.ndk.ensure_ndk(self.sdk)
+            run.assert_not_called()
+
+    def test_failed_download_then_valid_installation(self):
+        def install_on_retry(command, **kwargs):
+            self.assertEqual(command[0], str(self.manager))
+            self.assertEqual(command[-1], f"ndk;{self.version}")
+            self.assertTrue(kwargs["check"])
+            self.assertGreater(kwargs["timeout"], 0)
+            if run.call_count == 1:
+                raise subprocess.CalledProcessError(1, command, stderr="Archive is not a ZIP archive")
+            self.install()
+
+        with patch.object(subprocess, "run", side_effect=install_on_retry) as run, patch("time.sleep") as delay:
+            self.ndk.ensure_ndk(self.sdk)
+            self.assertEqual(run.call_count, 2)
+            delay.assert_called_once()
+
+    def test_sdkmanager_on_path_still_targets_requested_sdk(self):
+        self.manager.unlink()
+        with patch("shutil.which", return_value="alternate/sdkmanager"), \
+                patch.object(subprocess, "run", side_effect=lambda *a, **kw: self.install()) as run:
+            self.ndk.ensure_ndk(self.sdk)
+            self.assertEqual(run.call_args.args[0][:2], ["alternate/sdkmanager", f"--sdk_root={self.sdk}"])
+
+    def test_timeout_or_incomplete_installation_cannot_pass(self):
+        for case in ("timeout", "wrong revision", "empty tool"):
+            self.install()
+            failure = None
+            if case == "empty tool":
+                (self.home / self.build_tool).write_bytes(b"")
+            elif case == "wrong revision":
+                self.properties.write_text("Pkg.Revision = 1.0.0\n", encoding="utf8")
+            else:
+                self.properties.unlink()
+                failure = subprocess.TimeoutExpired("sdkmanager", 1)
+            with self.subTest(case=case), patch.object(subprocess, "run", side_effect=failure) as run, \
+                    patch("time.sleep") as delay:
+                with self.assertRaisesRegex(RuntimeError, self.version):
+                    self.ndk.ensure_ndk(self.sdk)
+                self.assertEqual(run.call_count, 3)
+                self.assertEqual(delay.call_count, 2)
+
+
 class CiRoutingTest(unittest.TestCase):
     def test_allowlist_does_not_skip_packaged_data_or_build_logic(self):
         for path in ("README.md", "docs/deep/test.md", "AGENTS.md", "CONTRIBUTING.md"):
@@ -249,6 +325,18 @@ class CiRoutingTest(unittest.TestCase):
         self.assertEqual(sum(counts.values()), 7)
         self.assertCountEqual(re.findall(r"\.(\w+InstrumentedTest)\"", before), counts.keys())
         self.assertIn(') 7 "unapproved.txt"', before)
+
+    def test_ndk_is_ready_before_gradle_or_emulator_in_all_android_jobs(self):
+        workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for job, first_build in (("android", "Verify repository"), ("api24", "Run Room and migration smoke"),
+                                 ("device", "Build upstream test APKs")):
+            section = re.split(
+                r"^  \w+:$", workflow.split(f"\n  {job}:\n", 1)[1], maxsplit=1, flags=re.M)[0]
+            with self.subTest(job=job):
+                self.assertIn("name: Set up JDK\n        id: java", section)
+                setup = "if: steps.java.outcome == 'success'\n        run: python -m tools.android_ndk"
+                self.assertLess(section.index("id: java"), section.index(setup))
+                self.assertLess(section.index(setup), section.index("name: " + first_build))
 
     def test_device_partitions_preserve_coverage_and_isolate_reports(self):
         workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

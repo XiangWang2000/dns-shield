@@ -12,6 +12,7 @@ import tempfile
 import time
 from contextlib import contextmanager
 
+from tools.android_ndk import ndk_version
 from tools.ipv6lab.check_evidence import PROFILES, check_profile
 
 HERE = Path(__file__).resolve().parent
@@ -39,10 +40,7 @@ def build_fixture(directory):
     if not adb_path:
         raise RuntimeError("Add the SDK platform-tools directory to PATH")
     sdk = Path(adb_path).resolve().parents[1]
-    version = re.search(r'ndkVersion\s*=\s*"([\d.]+)"', (ROOT / "app/build.gradle.kts").read_text("utf8"))
-    if not version:
-        raise RuntimeError("Cannot determine the project's Android NDK version")
-    base = sdk / "ndk" / version[1] / "toolchains/llvm/prebuilt"
+    base = sdk / "ndk" / ndk_version() / "toolchains/llvm/prebuilt"
     host = {"win32": "windows", "linux": "linux"}.get(sys.platform)
     if not host:
         raise RuntimeError("The lab needs a Windows or Linux x86_64 SDK")
