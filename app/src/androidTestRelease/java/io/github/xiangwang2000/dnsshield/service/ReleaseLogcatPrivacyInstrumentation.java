@@ -23,9 +23,11 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.UUID;
@@ -34,6 +36,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 public final class ReleaseLogcatPrivacyInstrumentation extends Instrumentation {
+    private static final InetSocketAddress VPN_DNS = new InetSocketAddress("198.19.0.1", 53);
+    private static final String VPN_CLIENT = "198.19.0.2";
     private static final String RESOLVER_TABLE = "dns_servers";
     private static final String[] RESOLVER_COLUMNS = {
         "id", "primaryIp", "secondaryIp", "allowPlaintextFallback", "primaryDohUrl",
@@ -123,8 +127,9 @@ public final class ReleaseLogcatPrivacyInstrumentation extends Instrumentation {
                 check(waitUntil(20_000, () -> {
                     NetworkCapabilities capabilities =
                         connectivity.getNetworkCapabilities(connectivity.getActiveNetwork());
-                    return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
-                }), "Release VPN did not establish its local DNS interface");
+                    return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                        && routesToVpnDns();
+                }), "Release VPN did not route virtual DNS through the VPN interface");
 
                 int transactionId = 0x6a31;
                 byte[] response = tcpDnsQuery(queryName, transactionId);
@@ -205,10 +210,22 @@ public final class ReleaseLogcatPrivacyInstrumentation extends Instrumentation {
         return receiver;
     }
 
+    // TRANSPORT_VPN can appear before the UID route. UDP connect selects a source without sending data.
+    private static boolean routesToVpnDns() {
+        try (DatagramSocket probe = new DatagramSocket()) {
+            probe.connect(VPN_DNS);
+            return VPN_CLIENT.equals(probe.getLocalAddress().getHostAddress());
+        } catch (SocketException unavailable) {
+            return false;
+        }
+    }
+
     private static byte[] tcpDnsQuery(String domain, int transactionId) throws IOException {
         try (Socket socket = new Socket()) {
             socket.setSoTimeout(15_000);
-            socket.connect(new InetSocketAddress("198.19.0.1", 53), 5_000);
+            socket.connect(VPN_DNS, 5_000);
+            check(VPN_CLIENT.equals(socket.getLocalAddress().getHostAddress()),
+                "TCP selected a non-VPN source for the virtual DNS query");
             DataOutputStream output = new DataOutputStream(socket.getOutputStream());
             output.writeShort(12 + domain.length() + 2 + 4);
             output.writeShort(transactionId);
