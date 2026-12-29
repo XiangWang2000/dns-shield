@@ -280,11 +280,18 @@ class CiRoutingTest(unittest.TestCase):
         self.assertEqual(offsets, sorted(offsets))
         self.assertIn("VpnTunnelRegressionInstrumentedTest", vpn)
         self.assertNotIn("VpnTunnelRegressionInstrumentedTest#", vpn)
-        self.assertIn("upstream-dns,vpn-network-recovery", commands["upstream"])
+        setup = device.split("      - name: Run instrumented tests", 1)[0]
+        build = setup.split("      - name: Build upstream test APKs", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("matrix.suite == 'upstream' && steps.scope.outputs.docs_only != 'true'", build)
+        self.assertLess(build.index("upstream-dns,vpn-network-recovery"), build.index("./gradlew --stop"))
+        self.assertNotIn("verify.ps1", commands["upstream"])
+        self.assertIn("screen_off_timeout", commands["upstream"])
         self.assertIn("tools/test-vpn-regressions.ps1", commands["upstream"])
         self.assertIn("ui.DashboardUsabilityInstrumentedTest", workflow)
         script = (ci.ROOT / "tools/test-vpn-regressions.ps1").read_text(encoding="utf-8")
         self.assertIn("[int]$sdk -ne 35", script)
+        self.assertIn("$env:GITHUB_ACTIONS -eq 'true'", script)
+        self.assertLess(script.index("Restore-CiLauncher $device"), script.index("Invoke-RegressionGroup $classes"))
         for name in ("DohFailureBackoffTunInstrumentedTest", "UdpPrimaryFailoverInstrumentedTest",
                      "DnsResponseCacheEvictionInstrumentedTest", "DnsTcpTunInstrumentedTest",
                      "Test-InstrumentationPassed"):

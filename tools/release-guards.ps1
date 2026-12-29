@@ -53,7 +53,10 @@ function Get-ApkSignerDigests {
     $previousErrorActionPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        $verification = (& $ApkSignerPath verify --verbose --print-certs $ApkPath 2>&1 | Out-String)
+        # The SDK forwards -J options to Java. cmd.exe splits an unquoted '=' in batch arguments.
+        $nativeAccess = '-J-enable-native-access=ALL-UNNAMED'
+        if ($ApkSignerPath -match '\.(bat|cmd)$') { $nativeAccess = '"' + $nativeAccess + '"' }
+        $verification = (& $ApkSignerPath $nativeAccess verify --verbose --print-certs $ApkPath 2>&1 | Out-String)
         $signerExitCode = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $previousErrorActionPreference

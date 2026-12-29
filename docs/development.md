@@ -115,6 +115,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions
 powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions.ps1 -Serial emulator-5584 -IncludeTunnel
 ~~~
 
+CI 的 upstream 工作會先建好兩組 APK 並停止 Gradle daemon，再啟動 API 35 模擬器。網路復原測試前，只有唯一焦點為 Launcher3 無回應視窗時才會重啟桌面一次。若桌面未恢復或有其他無回應視窗，請查看 CI 的 `mCurrentFocus` 紀錄。測試失敗不會自動重跑。
+
 手動執行 VPN network recovery 的 `VpnLifecycleInstrumentedTest` 請用 [test-vpn-network-recovery.ps1](../tools/test-vpn-network-recovery.ps1)。VPN tunnel 的隧道測試請用 [test-vpn-tunnel.ps1](../tools/test-vpn-tunnel.ps1)。兩者共用 [VPN 測試套件管理](../tools/vpn-device.ps1)，安裝前會先比對 App 和測試 APK 的識別碼及變體。VPN network recovery 會重新安裝隔離套件以重設 VPN 授權，VPN tunnel 使用覆蓋安裝保留既有授權。測試套件與建置變體依用途命名。歷次結果見[歷史報告](README.md#歷史驗證)。
 
 [Release Logcat 檢查](../tools/verify-release-logcat.sh) 會在 API 34 專用模擬器安裝以臨時金鑰簽署的縮減版 Release APK。CI 只建置一次這份 APK，並用同一份檔案驗證封裝資產、Logcat 隱私和簽章。測試確認本機 DoH 上游接到連線、DNS 查詢回傳 `SERVFAIL`，並檢查 App UID 的 Logcat 是否留下測試網域、解析器主機名、端點路徑或未安裝的排除 App 套件名稱。僅變更文件時，CI 會略過裝置測試。
@@ -194,6 +196,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/setup-release-signing.
 ~~~powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/release.ps1 -BaselineApk "C:\release\previous\app-release.apk"
 ~~~
+
+發版腳本和 CI 共用 [Get-ApkSignerDigests](../tools/release-guards.ps1)。在 PowerShell 手動驗證簽章時也可載入這份腳本，呼叫 `Get-ApkSignerDigests -ApkSignerPath $apksigner -ApkPath $apk`。原生存取權只授予該次 `apksigner` 的 JVM，不需調整全域 Java 設定。
 
 `BaselineApk` 必須指向可信任的既有正式 APK，建議使用目前最新公開版本。腳本會先驗證基準 APK 簽章與中繼資料，再執行 Full verify.ps1、建置 Release APK，並要求新版的 applicationId 相同、versionCode 較高且簽章憑證相同。相容性檢查前會清除上次產生的 SHA-256 sidecar。寫入新版 sidecar 前，還會透過 [APK 資產檢查](../tools/verify_release_apk_assets.py) 對照 APK 內的 `active.bin` 與 `public_suffix.bin` 和各自的 production manifest。CI 另用短期測試金鑰建置並驗證 Release APK，該金鑰只用於建置檢查，不能用來發布或升級正式安裝。
 
