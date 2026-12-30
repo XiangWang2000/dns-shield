@@ -34,44 +34,8 @@ class DnsTcpTunInstrumentedTest {
             Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START))
         try {
             awaitVpnRoute(context)
-            Socket().use { socket ->
-                socket.soTimeout = 10_000
-                socket.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 5_000)
-                val input = socket.getInputStream()
-                val output = socket.getOutputStream()
-                repeat(3) { index ->
-                    val query = query(index + 1)
-                    DnsTcpFrameCodec.writeFrame(output, query)
-                    val response = requireNotNull(DnsTcpFrameCodec.readFrame(input))
-                    assertEquals(index + 1, response[1].toInt() and 255)
-                    assertEquals("Shared block policy must return NXDOMAIN", 3, response[3].toInt() and 15)
-                }
-                DnsTcpFrameCodec.writeFrame(output, query(4))
-                socket.shutdownOutput()
-                val response = requireNotNull(DnsTcpFrameCodec.readFrame(input))
-                assertEquals(4, response[1].toInt() and 255)
-                assertEquals(3, response[3].toInt() and 15)
-                assertNull(DnsTcpFrameCodec.readFrame(input))
-            }
-            Socket().use { socket ->
-                socket.soTimeout = 10_000
-                socket.connect(InetSocketAddress(java.net.InetAddress.getByName(DnsVpnAddresses.IPV6_DNS), 53), 5_000)
-                val input = socket.getInputStream()
-                val output = socket.getOutputStream()
-                repeat(3) { index ->
-                    val query = query(11 + index)
-                    DnsTcpFrameCodec.writeFrame(output, query)
-                    val response = requireNotNull(DnsTcpFrameCodec.readFrame(input))
-                    assertEquals(11 + index, response[1].toInt() and 255)
-                    assertEquals(3, response[3].toInt() and 15)
-                }
-                DnsTcpFrameCodec.writeFrame(output, query(14))
-                socket.shutdownOutput()
-                val response = requireNotNull(DnsTcpFrameCodec.readFrame(input))
-                assertEquals(14, response[1].toInt() and 255)
-                assertEquals(3, response[3].toInt() and 15)
-                assertNull(DnsTcpFrameCodec.readFrame(input))
-            }
+            checkFramesAndHalfClose(DnsVpnAddresses.IPV4_DNS, 1)
+            checkFramesAndHalfClose(DnsVpnAddresses.IPV6_DNS, 11)
             Socket().use { pendingIpv4 ->
                 pendingIpv4.soTimeout = 10_000
                 pendingIpv4.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 5_000)
@@ -89,6 +53,24 @@ class DnsTcpTunInstrumentedTest {
         } finally {
             context.startService(Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
             withTimeout(15_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.STOPPED } }
+        }
+    }
+
+    private fun checkFramesAndHalfClose(address: String, firstId: Int) {
+        Socket().use { socket ->
+            socket.soTimeout = 10_000
+            socket.connect(InetSocketAddress(address, 53), 5_000)
+            val input = socket.getInputStream()
+            val output = socket.getOutputStream()
+            repeat(4) { index ->
+                val id = firstId + index
+                DnsTcpFrameCodec.writeFrame(output, query(id))
+                if (index == 3) socket.shutdownOutput()
+                val response = requireNotNull(DnsTcpFrameCodec.readFrame(input))
+                assertEquals(id, response[1].toInt() and 255)
+                assertEquals("Shared block policy must return NXDOMAIN", 3, response[3].toInt() and 15)
+            }
+            assertNull(DnsTcpFrameCodec.readFrame(input))
         }
     }
 
@@ -406,11 +388,16 @@ class DnsTcpTunInstrumentedTest {
         try {
             awaitVpnRoute(context)
             // Each client must finish its handshake before the next connects, without losing early clients.
-            held.forEachIndexed { i, socket ->
+            val firstReplyMs = held.mapIndexed { i, socket ->
                 socket.soTimeout = 3_000
+                val start = System.nanoTime()
                 socket.connect(dns, 2_000)
                 assertTrue("Client ${i + 1} was not admitted", answersBlockedQuery(socket, i + 1))
-            }
+                (System.nanoTime() - start) / 1_000_000
+            }.sorted()
+            // This local block has no network RTT. Serial SOCKS auth added two ~200 ms stalls.
+            val median = (firstReplyMs[15] + firstReplyMs[16]) / 2
+            assertTrue("TCP first reply median ${median}ms, samples (ms)=$firstReplyMs", median < 200)
             // Exercise a different activity order from the connection order.
             assertTrue("Client 2 closed before overflow", answersBlockedQuery(held[1], 71))
             assertTrue("Client 1 closed before overflow", answersBlockedQuery(held.first(), 72))

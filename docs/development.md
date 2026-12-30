@@ -78,6 +78,7 @@ DNS Shield 是 DNS 層工具：VPN 只攔截送往本機虛擬 IPv4／IPv6 DNS �
 | Core | 執行共用前置檢查、Debug 建置、Lint 與 JVM 測試。 |
 | Selected | 執行 Core，再建置指定隔離變體的 APK。 |
 | Isolated | 執行共用前置檢查，只建置指定隔離變體的 APK。 |
+| DnsAB | 執行共用前置檢查，再用 `-BaselineApk` 與 `-CandidateApk` 指定的本機 APK 跑[正式 APK 的 DNS A/B 對照](benchmarks.md)。只使用新建的模擬器。 |
 | IPv6Lab | 執行共用前置檢查，建置 IPv6 隔離 APK，在暫時的 API 35 模擬器上執行[受控網路測試](ipv6-pass-through.md)並核對閘道紀錄。 |
 
 只檢查工具與資料時，可以從 Android Studio 的 Gradle verification 群組執行 [verifyTools](../build.gradle.kts)，或直接執行 `./verify.ps1 -Scope Tools`。後者不需要啟動 Gradle。兩種入口都需要 Python 3 和 PowerShell。Windows 使用 Windows PowerShell，其他平台使用 pwsh。開發時可以一起指定 JVM 測試。

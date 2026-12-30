@@ -7,7 +7,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch, call
 
-from tools.ipv6lab import run as lab
+from tools import emulator_lab as lab
 
 
 class LabLauncherTest(unittest.TestCase):

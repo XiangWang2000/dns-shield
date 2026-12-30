@@ -18,6 +18,13 @@ object RuntimeDomainPolicy {
     fun activeBlocklistFile(filesDirectory: File): File =
         File(File(filesDirectory, BLOCKLIST_DIRECTORY_NAME), ACTIVE_BLOCKLIST_FILE_NAME)
 
+    internal fun builtInWithLocal(domains: Collection<String>): DomainMatcher {
+        val builtIn = BuiltInDomainMatcher()
+        if (domains.isEmpty()) return builtIn
+        val local = domains.toHashSet()
+        return DomainMatcher { domain -> domain in local || builtIn.shouldBlock(domain) }
+    }
+
     fun assemble(
         filesDirectory: File,
         userRules: Iterable<UserDomainRule> = emptyList(),
@@ -25,21 +32,13 @@ object RuntimeDomainPolicy {
         loadCompiledBlocklist: (File) -> CompiledBlocklist = CompiledBlocklistLoader::fromFile,
         loadBundledBlocklist: (() -> CompiledBlocklist)? = null,
         bundledSourceMetadata: RuleSourceMetadata? = null,
-        localBlocklistDomains: Collection<String> = emptyList(),
         registrableDomainResolverProvider: () -> RegistrableDomainResolver? = { null }
     ): DomainPolicyAssembly {
         val activeFile = activeBlocklistFile(filesDirectory)
         val privateBlocklistFile = activeFile.takeIf { it.exists() }
-        val builtInAndLocalMatcher = if (localBlocklistDomains.isEmpty()) {
-            builtInMatcher
-        } else {
-            val localDomains = localBlocklistDomains.toHashSet()
-            DomainMatcher { domain -> domain in localDomains || builtInMatcher.shouldBlock(domain) }
-        }
-
         fun assembleBundled(): DomainPolicyAssembly = DomainPolicyAssembler.assemble(
             userRules = userRules,
-            builtInMatcher = builtInAndLocalMatcher,
+            builtInMatcher = builtInMatcher,
             compiledBlocklistProvider = loadBundledBlocklist,
             registrableDomainResolverProvider = registrableDomainResolverProvider
         )
@@ -70,7 +69,7 @@ object RuntimeDomainPolicy {
             DomainPolicyAssembler.assemble(
                 compiledBlocklistProvider = { loadCompiledBlocklist(file) },
                 userRules = userRules,
-                builtInMatcher = builtInAndLocalMatcher,
+                builtInMatcher = builtInMatcher,
                 registrableDomainResolverProvider = registrableDomainResolverProvider
             )
         }
@@ -128,7 +127,7 @@ object RuntimeDomainPolicy {
 
         return DomainPolicyAssembler.assemble(
             userRules = userRules,
-            builtInMatcher = builtInAndLocalMatcher
+            builtInMatcher = builtInMatcher
         )
     }
 }

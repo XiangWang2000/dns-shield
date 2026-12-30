@@ -1,9 +1,11 @@
 [CmdletBinding()]
 param(
     [switch]$ReuseGradleDaemon,
-    [ValidateSet("Full", "Core", "Selected", "Isolated", "Tools", "IPv6Lab")]
+    [ValidateSet("Full", "Core", "Selected", "Isolated", "Tools", "IPv6Lab", "DnsAB")]
     [string]$Scope = "Full",
-    [string[]]$Variants = @()
+    [string[]]$Variants = @(),
+    [string]$BaselineApk,
+    [string]$CandidateApk
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,6 +28,15 @@ $labels = @{
 $Variants = @($Variants | ForEach-Object { $_ -split ',' })
 if (($Scope -in @("Selected", "Isolated")) -ne ($Variants.Count -gt 0)) {
     throw "Only Selected and Isolated require and accept -Variants."
+}
+if ($Scope -eq "DnsAB") {
+    if (-not $BaselineApk -or -not $CandidateApk) {
+        throw "DnsAB requires -BaselineApk and -CandidateApk."
+    }
+    $BaselineApk = (Resolve-Path -LiteralPath $BaselineApk).Path
+    $CandidateApk = (Resolve-Path -LiteralPath $CandidateApk).Path
+} elseif ($BaselineApk -or $CandidateApk) {
+    throw "Only DnsAB accepts APK paths."
 }
 if ($Scope -eq "IPv6Lab") { $Variants = @("ipv6-pass-through") }
 foreach ($variant in $Variants) {
@@ -82,6 +93,15 @@ if ($LASTEXITCODE -ne 0) {
 
 # The Gradle verifyTools task stops here. Never start another Gradle build from it.
 if ($Scope -eq "Tools") { return }
+
+if ($Scope -eq "DnsAB") {
+    . (Join-Path $Root "tools/android-device.ps1")
+    Invoke-WithEmulatorAwake {
+        & python -m tools.dns_ab.run $BaselineApk $CandidateApk
+        if ($LASTEXITCODE -ne 0) { throw "DNS A/B comparison failed: $LASTEXITCODE" }
+    }
+    return
+}
 
 # CI reuses one JVM across the isolated builds; local verification stays one-shot.
 $GradleDaemonOption = if ($ReuseGradleDaemon) { "--daemon" } else { "--no-daemon" }

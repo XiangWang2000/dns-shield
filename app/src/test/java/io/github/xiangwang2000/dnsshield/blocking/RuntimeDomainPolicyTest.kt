@@ -78,7 +78,7 @@ class RuntimeDomainPolicyTest {
         val domains = mutableListOf("listed.fixture.test", "allowed.fixture.test")
         val assembly = RuntimeDomainPolicy.assemble(
             filesDirectory = createFilesDirectory(),
-            localBlocklistDomains = domains,
+            builtInMatcher = RuntimeDomainPolicy.builtInWithLocal(domains),
             userRules = listOf(UserDomainRule("allowed.fixture.test", DomainRuleAction.ALLOW, false)),
             loadBundledBlocklist = ::loadSharedFixture
         )

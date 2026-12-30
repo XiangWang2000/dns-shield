@@ -152,7 +152,8 @@ internal class DnsPlaintextFallbackFence {
         ) ?: return false
         try {
             permit.policy.activeTcpSockets[socket] = permit.revision
-            if (!permit.policy.state.get().allowPlaintextFallback ||
+            // Cancellation can finish pool cleanup while the IO worker is acquiring its permit.
+            if (socket.isClosed || !permit.policy.state.get().allowPlaintextFallback ||
                 !currentPolicyAllowsPlaintext()
             ) {
                 permit.policy.activeTcpSockets.remove(socket, permit.revision)

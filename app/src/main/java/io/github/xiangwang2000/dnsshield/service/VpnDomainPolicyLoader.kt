@@ -3,6 +3,7 @@ package io.github.xiangwang2000.dnsshield.service
 import android.content.Context
 import androidx.room.withTransaction
 import io.github.xiangwang2000.dnsshield.BuildConfig
+import io.github.xiangwang2000.dnsshield.blocking.DomainMatcher
 import io.github.xiangwang2000.dnsshield.blocking.DomainPolicyAssembly
 import io.github.xiangwang2000.dnsshield.blocking.DomainRuleAction
 import io.github.xiangwang2000.dnsshield.blocking.ProductionBlocklistAssetLoader
@@ -14,6 +15,23 @@ import io.github.xiangwang2000.dnsshield.blocking.UserDomainRuleValidator
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+// One start reads Room before and after establish(). Imports create immutable lists with
+// auto-incremented IDs, so the same enabled IDs identify the same domains in both transactions.
+internal class StartupLocalBlocklists {
+    private var ids = emptyList<Long>()
+    private var matcher = lazy { RuntimeDomainPolicy.builtInWithLocal(emptyList()) }
+
+    suspend fun read(enabledIds: List<Long>, fetch: suspend () -> List<String>): Lazy<DomainMatcher> {
+        if (enabledIds != ids) {
+            val domains = if (enabledIds.isEmpty()) emptyList() else fetch()
+            // Build the index after leaving Room, only once for the two startup snapshots.
+            matcher = lazy { RuntimeDomainPolicy.builtInWithLocal(domains) }
+            ids = enabledIds
+        }
+        return matcher
+    }
+}
 
 /** Builds one consistent Room snapshot. The service owns serialization and publication. */
 internal class VpnDomainPolicyLoader(
@@ -40,14 +58,15 @@ internal class VpnDomainPolicyLoader(
     val publicSuffixStatus: PublicSuffixResolverStatus
         get() = publicSuffixResolverOwner.status()
 
-    suspend fun load(): Snapshot = withContext(Dispatchers.IO) {
+    suspend fun load(startupLists: StartupLocalBlocklists): Snapshot = withContext(Dispatchers.IO) {
         val database = AppDatabase.getDatabase(context)
         val localBlocklists = database.localBlocklistDao()
-        val (storedRules, localBlocklistDomains, enabledIds) = database.withTransaction {
+        val (storedRules, builtInAndLocal, enabledIds) = database.withTransaction {
+            val ids = localBlocklists.getEnabledListIds()
             Triple(
                 database.dnsDao().getUserDomainRulesList(),
-                localBlocklists.getEnabledDomains(),
-                localBlocklists.getEnabledListIds()
+                startupLists.read(ids) { localBlocklists.getEnabledDomains() },
+                ids
             )
         }
         val ruleResolver = if (storedRules.any { it.includeSubdomains }) {
@@ -83,7 +102,7 @@ internal class VpnDomainPolicyLoader(
             userRules = userRules,
             loadBundledBlocklist = productionBlocklistLoader::load,
             bundledSourceMetadata = productionBlocklistLoader.sourceMetadata,
-            localBlocklistDomains = localBlocklistDomains,
+            builtInMatcher = builtInAndLocal.value,
             registrableDomainResolverProvider = {
                 publicSuffixResolverOwner.resolverOrNull()
             }

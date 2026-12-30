@@ -42,6 +42,10 @@ class VerifyScopeTest(unittest.TestCase):
             tools = root / "tools"
             tools.mkdir()
             (tools / "sample.ps1").write_text("if (" if invalid_script else "", encoding="utf-8")
+            (tools / "android-device.ps1").write_text(
+                'function Invoke-WithEmulatorAwake([scriptblock]$Run) { & $Run }', encoding="utf-8")
+            for apk in ("base.apk", "test build.apk"):
+                (root / apk).touch()
             assets = root / "app/src/main/assets"
             assets.mkdir(parents=True)
             for name in ("active.bin", "public_suffix.bin"):
@@ -165,6 +169,18 @@ class VerifyScopeTest(unittest.TestCase):
                 self.assertIn(":app:assembleIpv6PassThroughTestAndroidTest", calls[0])
                 self.assertEqual(runner in result.stdout, launched)
 
+    def test_dns_comparison_is_opt_in_and_never_rebuilds_its_inputs(self):
+        options = "-BaselineApk base.apk -CandidateApk 'test build.apk'"
+        for args, ok in (("-Scope DnsAB " + options, True), ("-Scope DnsAB", False),
+                         ("-Scope DnsAB -BaselineApk base.apk", False), (options, False)):
+            with self.subTest(args=args):
+                result, calls = self.run_verifier(args)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                self.assertFalse(calls)
+                self.assertEqual("-m tools.dns_ab.run" in result.stdout, ok)
+                if ok:
+                    self.assertIn("test build.apk", result.stdout)
+
     def test_preflight_failures_stop_before_gradle(self):
         for args, diagnostic in (({"invalid_script": True}, "sample.ps1"),
                                  ({"failure": "-m"}, "Python verification failed"),
@@ -203,6 +219,7 @@ class VerifyScopeTest(unittest.TestCase):
         for result in (full, core, isolated):
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("tools.ipv6lab.run", full.stdout)
+        self.assertNotIn("tools.dns_ab.run", full.stdout)
         self.assertEqual(len(full_calls), 6)
         self.assertTrue(all("--no-daemon" in call for call in full_calls))
         full_calls = [call.replace("--no-daemon", "--daemon") for call in full_calls]

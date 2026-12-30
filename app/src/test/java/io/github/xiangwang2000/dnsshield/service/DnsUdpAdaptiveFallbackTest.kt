@@ -3,6 +3,8 @@ package io.github.xiangwang2000.dnsshield.service
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.net.SocketException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -68,6 +70,48 @@ class DnsUdpAdaptiveFallbackTest {
 
         private companion object {
             const val NO_RESPONSE = Int.MIN_VALUE
+        }
+    }
+
+    @Test
+    fun stalledTcpAfterTruncationLeavesTimeForAnotherResolver() = runBlocking {
+        val query = assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(DnsTestMessages.query())).query
+        LoopbackDnsResponder("truncated-primary").use { primary ->
+            LoopbackDnsResponder("available-secondary").use { secondary ->
+                primary.responseFlags.set(0x8380)
+                // Let the kernel accept the connection, but never reply to the TCP query.
+                val outcome = ServerSocket(0, 1, primary.endpoint.address).use { stalled ->
+                    Socket().use { tcp ->
+                        val deadline = DnsRequestDeadline.fromReceivedAt(System.nanoTime(), timeoutMillis = 1_000)
+                        val result = DatagramSocket().use { socket ->
+                            DnsUdpUpstreamClient.queryWithFallback(
+                                socket, query, listOf(primary.endpoint, secondary.endpoint), deadline,
+                                tcpQuery = {
+                                    assertEquals(primary.endpoint, it)
+                                    DnsTcpUpstreamClient.query(tcp, query, it.address, stalled.localPort, deadline)
+                                }
+                            )
+                        }
+                        assertTrue(tcp.isClosed, "TCP budget must cancel the pending read")
+                        stalled.soTimeout = 1_000
+                        stalled.accept().use { peer ->
+                            peer.soTimeout = 1_000
+                            val frame = requireNotNull(DnsTcpFrameCodec.readFrame(peer.getInputStream()))
+                            assertTrue(
+                                query.wire.copyOfRange(2, query.wire.size).contentEquals(frame.copyOfRange(2, frame.size))
+                            )
+                        }
+                        result
+                    }
+                }
+                assertEquals(1, secondary.requests.get())
+                assertEquals(DnsTransport.PLAINTEXT_UDP, outcome?.transport)
+                val response = requireNotNull(outcome?.response)
+                assertFalse(DnsMessageValidator.isTruncatedResponse(response, query))
+                assertEquals(0, DnsMessageValidator.validatedResponseCode(response, query))
+                primary.assertNoFailure()
+                secondary.assertNoFailure()
+            }
         }
     }
 

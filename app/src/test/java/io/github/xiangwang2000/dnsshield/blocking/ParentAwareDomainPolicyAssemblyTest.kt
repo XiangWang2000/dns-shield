@@ -52,18 +52,6 @@ class ParentAwareDomainPolicyAssemblyTest {
     }
 
     @Test
-    fun unavailableResolverKeepsValidatedCompiledMatcherExactOnly() {
-        val assembly = DomainPolicyAssembler.assemble(
-            compiledBlocklistProvider = { CompiledBlocklistLoader.fromFile(writeSharedFixtureToTemporaryFile()) },
-            registrableDomainResolverProvider = { null }
-        )
-
-        assertEquals(CompiledBlocklistStatus.Loaded(entryCount = 4), assembly.compiledBlocklistStatus)
-        assertTrue(assembly.matcher.shouldBlock("github.com"))
-        assertFalse(assembly.matcher.shouldBlock("cdn.github.com"))
-    }
-
-    @Test
     fun resolverProviderFailureKeepsValidatedCompiledMatcherExactOnly() {
         val assembly = DomainPolicyAssembler.assemble(
             compiledBlocklistProvider = { CompiledBlocklistLoader.fromFile(writeSharedFixtureToTemporaryFile()) },

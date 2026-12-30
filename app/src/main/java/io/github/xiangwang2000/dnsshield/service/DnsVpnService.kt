@@ -213,7 +213,8 @@ class DnsVpnService : VpnService() {
             // The VPN is already foreground; the keeper promotes itself only while authorized.
             startService(Intent(this, VpnRecoveryService::class.java))
 
-            policy.reloadDomainPolicy(requestGeneration)
+            val startupLists = StartupLocalBlocklists()
+            policy.reloadDomainPolicy(requestGeneration, startupLists)
             if (!commands.isCurrentStartRequest(requestGeneration)) {
                 abandonSupersededStartup()
                 return
@@ -263,7 +264,7 @@ class DnsVpnService : VpnService() {
             establishedFd = descriptor
             testHooks.recordVpnTunnelChange()
             // Include rules saved while the VPN interface was being established.
-            policy.reloadDomainPolicy(requestGeneration)
+            policy.reloadDomainPolicy(requestGeneration, startupLists)
             if (!commands.isCurrentStartRequest(requestGeneration)) {
                 releaseStartupDescriptor(descriptor)
                 establishedFd = null

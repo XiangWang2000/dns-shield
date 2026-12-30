@@ -20,21 +20,15 @@ import io.github.xiangwang2000.dnsshield.BuildConfig
 import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import io.github.xiangwang2000.dnsshield.data.DnsServer
 import io.github.xiangwang2000.dnsshield.viewmodel.DnsVpnViewModel
-import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.SocketTimeoutException
-import java.security.KeyStore
-import java.security.cert.X509Certificate
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -43,8 +37,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,10 +105,10 @@ class DohFailureBackoffTunInstrumentedTest {
     }
 
     private suspend fun assertIdleDohClosedBy(shutdown: suspend () -> Unit) {
-        LocalTlsDohServer(SECONDARY_IP, 0, ::buildDnsResponse, waitForClientClose = true).use { server ->
+        LocalTlsDohServer(SECONDARY_IP, 0, ::buildLocalDohResponse, waitForClientClose = true).use { server ->
             val base = pinnedUpstreamDnsHttpClient()
             DnsVpnService.testHooks.setUpstreamDnsTestHttpClient(base)
-            val endpoint = DnsDohEndpoint(dohUrl(server.port), TEST_HOSTNAME, listOf(SECONDARY_IP), true)
+            val endpoint = DnsDohEndpoint(localDohUrl(server.port), LOCAL_DOH_HOST, listOf(SECONDARY_IP), true)
             val clients = checkNotNull(VpnRuntimeState.activeDohClients)
             val client = clients.clientFor(listOf(endpoint), endpoint)
             val bytes = buildDnsQuery("shutdown.example.test", 0x715)
@@ -156,7 +148,7 @@ class DohFailureBackoffTunInstrumentedTest {
         val resolverName = "Upstream DNS held upstream capacity $suffix"
         val domain = "upstream-dns-held-capacity-$suffix.example.test"
         val primary = LocalTlsDohServer(BACKOFF_PRIMARY_IP, 0, answer = null, holdFirstResponse = true)
-        val doh = LocalTlsDohServer(SECONDARY_IP, primary.port, answer = ::buildDnsResponse, holdFirstResponse = true)
+        val doh = LocalTlsDohServer(SECONDARY_IP, primary.port, answer = ::buildLocalDohResponse, holdFirstResponse = true)
         val plaintext = PlaintextUdpCounter()
         var resolverId: Int? = null
         var queryTask: kotlinx.coroutines.Deferred<ByteArray>? = null
@@ -170,9 +162,9 @@ class DohFailureBackoffTunInstrumentedTest {
                     secondaryIp = SECONDARY_IP,
                     isCustom = true,
                     allowPlaintextFallback = false,
-                    primaryDohUrl = dohUrl(primary.port),
+                    primaryDohUrl = localDohUrl(primary.port),
                     primaryDohBootstrapIps = BACKOFF_PRIMARY_IP,
-                    secondaryDohUrl = dohUrl(primary.port),
+                    secondaryDohUrl = localDohUrl(primary.port),
                     secondaryDohBootstrapIps = SECONDARY_IP
                 )
             )
@@ -296,7 +288,7 @@ class DohFailureBackoffTunInstrumentedTest {
         val domain = "upstream-dns-same-allow-$suffix.example.test"
         val initialStrictDomain = "upstream-dns-same-allow-initial-strict-$suffix.example.test"
         val doh = LocalTlsDohServer(BACKOFF_PRIMARY_IP, 0, answer = null)
-        val plaintext = PlaintextUdpCounter(expectedDomains = setOf(domain, initialStrictDomain), answer = ::buildDnsResponse)
+        val plaintext = PlaintextUdpCounter(expectedDomains = setOf(domain, initialStrictDomain), answer = ::buildLocalDohResponse)
         val testStore = ViewModelStore()
         val owner = object : ViewModelStoreOwner {
             override val viewModelStore = testStore
@@ -321,7 +313,7 @@ class DohFailureBackoffTunInstrumentedTest {
                     secondaryIp = null,
                     isCustom = true,
                     allowPlaintextFallback = initialStoredAllowed,
-                    primaryDohUrl = dohUrl(doh.port),
+                    primaryDohUrl = localDohUrl(doh.port),
                     primaryDohBootstrapIps = BACKOFF_PRIMARY_IP
                 )
             )
@@ -421,7 +413,7 @@ class DohFailureBackoffTunInstrumentedTest {
         val restartDomain = "upstream-dns-roundtrip-restart-$suffix.example.test"
         val domains = setOf(allowDomain, strictDomain, restartDomain)
         val doh = LocalTlsDohServer(BACKOFF_PRIMARY_IP, 0, answer = null)
-        val plaintext = PlaintextUdpCounter(expectedDomains = domains, answer = ::buildDnsResponse)
+        val plaintext = PlaintextUdpCounter(expectedDomains = domains, answer = ::buildLocalDohResponse)
         val tcp = PlaintextTcpCounter(expectedDomains = domains)
         val testStore = ViewModelStore()
         val owner = object : ViewModelStoreOwner {
@@ -450,7 +442,7 @@ class DohFailureBackoffTunInstrumentedTest {
                     secondaryIp = null,
                     isCustom = true,
                     allowPlaintextFallback = false,
-                    primaryDohUrl = dohUrl(doh.port),
+                    primaryDohUrl = localDohUrl(doh.port),
                     primaryDohBootstrapIps = BACKOFF_PRIMARY_IP
                 )
             )
@@ -813,7 +805,7 @@ class DohFailureBackoffTunInstrumentedTest {
         val secondary = LocalTlsDohServer(
             SECONDARY_IP,
             primary.port,
-            answer = ::buildDnsResponse
+            answer = ::buildLocalDohResponse
         )
         val plaintext = PlaintextUdpCounter()
         var resolverId: Int? = null
@@ -827,9 +819,9 @@ class DohFailureBackoffTunInstrumentedTest {
                     secondaryIp = SECONDARY_IP,
                     isCustom = true,
                     allowPlaintextFallback = false,
-                    primaryDohUrl = dohUrl(primary.port),
+                    primaryDohUrl = localDohUrl(primary.port),
                     primaryDohBootstrapIps = BACKOFF_PRIMARY_IP,
-                    secondaryDohUrl = dohUrl(primary.port),
+                    secondaryDohUrl = localDohUrl(primary.port),
                     secondaryDohBootstrapIps = SECONDARY_IP
                 )
             )
@@ -915,7 +907,7 @@ class DohFailureBackoffTunInstrumentedTest {
                     secondaryIp = null,
                     isCustom = true,
                     allowPlaintextFallback = false,
-                    primaryDohUrl = dohUrl(primary.port),
+                    primaryDohUrl = localDohUrl(primary.port),
                     primaryDohBootstrapIps = BACKOFF_PRIMARY_IP
                 )
             )
@@ -1004,33 +996,6 @@ class DohFailureBackoffTunInstrumentedTest {
             putExtra("resolverId", resolverId)
             putExtra(DnsVpnService.EXTRA_RESOLVER_COMMAND_REVISION, revision)
         }
-    private fun pinnedUpstreamDnsHttpClient(): OkHttpClient {
-        val fixtureStore = upstreamTestKeyStore(InstrumentationRegistry.getInstrumentation().context)
-        val fixtureAlias = fixtureStore.aliases().nextElement()
-        val fixtureCertificate = fixtureStore.getCertificate(fixtureAlias) as X509Certificate
-        val trustStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-            load(null, null)
-            setCertificateEntry("upstream-dns-local-doh-fixture", fixtureCertificate)
-        }
-        val trustFactory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
-            init(trustStore)
-        }
-        val trustManager = trustFactory.trustManagers.filterIsInstance<X509TrustManager>().single()
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, arrayOf(trustManager), null)
-        }
-        return DnsVpnService.getOkHttpClient().newBuilder()
-            .sslSocketFactory(sslContext.socketFactory, trustManager)
-            .hostnameVerifier { hostname, session ->
-                hostname == TEST_HOSTNAME &&
-                    session.peerCertificates.firstOrNull()?.encoded?.contentEquals(fixtureCertificate.encoded) == true
-            }
-            .protocols(listOf(Protocol.HTTP_1_1))
-            .build()
-    }
-
-    private fun dohUrl(port: Int): String = "https://$TEST_HOSTNAME:$port/dns-query"
-
     private suspend fun ensureVpnConsent(context: Context) {
         val consentIntent = VpnService.prepare(context) ?: return
         context.startActivity(consentIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -1086,16 +1051,6 @@ class DohFailureBackoffTunInstrumentedTest {
         response.data.copyOf(response.length)
     }
 
-    private fun buildDnsResponse(query: ByteArray): ByteArray {
-        val output = ByteArrayOutputStream()
-        output.write(query.copyOfRange(0, 2))
-        output.write(byteArrayOf(0x81.toByte(), 0x80.toByte(), 0, 1, 0, 1, 0, 0, 0, 0))
-        output.write(query.copyOfRange(12, query.size))
-        output.write(byteArrayOf(0xc0.toByte(), 0x0c, 0, 1, 0, 1))
-        output.write(byteArrayOf(0, 0, 0, 60, 0, 4, 192.toByte(), 0, 2, 53))
-        return output.toByteArray()
-    }
-
     private fun assertDnsResponseCode(response: ByteArray, expected: Int, transactionId: Int) {
         assertTrue("DNS response is too short", response.size >= 12)
         val actualId = ((response[0].toInt() and 0xff) shl 8) or (response[1].toInt() and 0xff)
@@ -1107,7 +1062,6 @@ class DohFailureBackoffTunInstrumentedTest {
 
     companion object {
         private const val SECONDARY_IP = "127.0.0.1"
-        private const val TEST_HOSTNAME = "doh.example.test"
         private const val QUERY_TIMEOUT_MILLIS = 12_000
         private const val QUERY_RETRY_MILLIS = 500
         private const val COMMAND_TIMEOUT_MILLIS = 10_000L

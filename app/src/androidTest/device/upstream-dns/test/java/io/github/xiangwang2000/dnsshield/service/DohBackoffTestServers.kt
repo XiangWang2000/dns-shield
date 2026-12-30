@@ -26,7 +26,7 @@ import javax.net.ssl.SSLSocket
 
 internal const val BACKOFF_PRIMARY_IP = "127.0.0.2"
 internal const val BACKOFF_SERVER_TIMEOUT_MILLIS = 10_000
-private const val SERVER_BACKLOG = 16
+private const val SERVER_BACKLOG = MAX_CONCURRENT_DNS_QUERIES
 private const val MAX_HTTP_HEADER_BYTES = 16 * 1024
 
 internal class LocalTlsDohServer(
@@ -34,8 +34,10 @@ internal class LocalTlsDohServer(
     requestedPort: Int,
     private val answer: ((ByteArray) -> ByteArray)?,
     private val holdFirstResponse: Boolean = false,
-    private val waitForClientClose: Boolean = false
+    private val waitForClientClose: Boolean = false,
+    private val keepAlive: Boolean = false
 ) : Closeable {
+    val connectionCount = AtomicInteger()
     val requestCount = AtomicInteger()
     val firstRequest = CountDownLatch(1)
     val firstResponseHeld = CountDownLatch(1)
@@ -75,12 +77,13 @@ internal class LocalTlsDohServer(
         }
     }
 
-    private fun readHttpRequestBody(input: InputStream): ByteArray {
+    private fun readHttpRequestBody(input: InputStream): ByteArray? {
         val headerBytes = ByteArrayOutputStream()
         val delimiter = byteArrayOf(13, 10, 13, 10)
         var matched = 0
         while (matched < delimiter.size) {
             val value = input.read()
+            if (value < 0 && keepAlive && headerBytes.size() == 0) return null
             if (value < 0) throw IOException("EOF before the HTTP request headers ended")
             headerBytes.write(value)
             matched = when {
@@ -113,30 +116,33 @@ internal class LocalTlsDohServer(
         try {
             connection.use {
                 it.soTimeout = BACKOFF_SERVER_TIMEOUT_MILLIS
+                connectionCount.incrementAndGet()
                 it.startHandshake()
-                val query = readHttpRequestBody(it.inputStream)
-                val requestNumber = requestCount.incrementAndGet()
-                firstRequest.countDown()
-                if (holdFirstResponse && requestNumber == 1) {
-                    firstResponseHeld.countDown()
-                    if (!releaseFirst.await(BACKOFF_SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)) {
-                        throw SocketTimeoutException("Test did not release the held DoH response")
+                do {
+                    val query = readHttpRequestBody(it.inputStream) ?: return
+                    val requestNumber = requestCount.incrementAndGet()
+                    firstRequest.countDown()
+                    if (holdFirstResponse && requestNumber == 1) {
+                        firstResponseHeld.countDown()
+                        if (!releaseFirst.await(BACKOFF_SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)) {
+                            throw SocketTimeoutException("Test did not release the held DoH response")
+                        }
                     }
-                }
-                val responseBody = answer?.invoke(query)
-                val status = if (responseBody == null) 503 else 200
-                val statusText = if (status == 200) "OK" else "Service Unavailable"
-                val header = "HTTP/1.1 $status $statusText\r\n" +
-                    "Content-Length: ${responseBody?.size ?: 0}\r\n" +
-                    "Content-Type: application/dns-message\r\n" +
-                    if (waitForClientClose) "\r\n" else "Connection: close\r\n\r\n"
-                it.outputStream.write(header.toByteArray(Charsets.US_ASCII))
-                if (responseBody != null) it.outputStream.write(responseBody)
-                it.outputStream.flush()
-                if (waitForClientClose) {
-                    check(it.inputStream.read() == -1) { "Expected TLS close after the response" }
-                    clientClosed.countDown()
-                }
+                    val responseBody = answer?.invoke(query)
+                    val status = if (responseBody == null) 503 else 200
+                    val statusText = if (status == 200) "OK" else "Service Unavailable"
+                    val header = "HTTP/1.1 $status $statusText\r\n" +
+                        "Content-Length: ${responseBody?.size ?: 0}\r\n" +
+                        "Content-Type: application/dns-message\r\n" +
+                        if (waitForClientClose || keepAlive) "\r\n" else "Connection: close\r\n\r\n"
+                    val headers = header.toByteArray(Charsets.US_ASCII)
+                    it.outputStream.write(if (responseBody == null) headers else headers + responseBody)
+                    it.outputStream.flush()
+                    if (waitForClientClose) {
+                        check(it.inputStream.read() == -1) { "Expected TLS close after the response" }
+                        clientClosed.countDown()
+                    }
+                } while (keepAlive)
             }
         } catch (exception: Exception) {
             if (running.get()) failure.compareAndSet(null, exception)
