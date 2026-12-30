@@ -297,7 +297,6 @@ class DohTlsFallbackInstrumentedTest {
         val context = instrumentation.targetContext
         assertTrue("This suite must run in the isolated .upstreamdnstest app", context.packageName.endsWith(".upstreamdnstest"))
 
-
         val sourceTransport = if (direction == "wifi-to-cellular") "wifi" else "cellular"
         val targetTransport = if (direction == "wifi-to-cellular") "cellular" else "wifi"
         val dao = AppDatabase.getDatabase(context).dnsDao()
@@ -333,6 +332,7 @@ class DohTlsFallbackInstrumentedTest {
             resolverId = dao.getDnsServersList().first { it.name == resolverName }.id
             assertTrue(dao.setActiveDnsServer(requireNotNull(resolverId)))
 
+            DnsVpnService.testHooks.setUpstreamDnsStartupBenchmarkIsolation(true)
             startVpn(context)
             awaitActiveVpnNetwork(context)
             delay(1_000)
@@ -370,7 +370,7 @@ class DohTlsFallbackInstrumentedTest {
             assertEquals("VPN did not select the target physical transport", targetTransport, activeVpnPhysicalTransport(context))
             awaitNetworkFenceLog(baselineFenceLogs)
             val oldQueryPendingAtFence = !inflightQuery.isCompleted
-            val selectedNetwork = switchedNetworks.first { it.transport == targetTransport }
+            val selectedNetwork = switchedNetworks.first { it.transport == targetTransport && it.isValidated }
             val handoffEvidence =
                 "UPSTREAM_DNS_HANDOFF_OBSERVED direction=$direction target=$targetTransport networkId=${selectedNetwork.id} oldQueryPendingAtFence=$oldQueryPendingAtFence"
             println(handoffEvidence)
@@ -385,6 +385,7 @@ class DohTlsFallbackInstrumentedTest {
                 assertEquals("The in-flight strict query returned an answer", 0, dnsAnswerCount(inflightResponse))
             }
 
+            tlsServer.assertAwaitingLastConnection()
             val freshId = (inflightId + 1) and 0xffff
             val freshResponse = sendQueryThroughTunOnce(buildDnsQuery(domain, freshId, queryType = 28))
             assertNotNull("The post-handoff strict query timed out", freshResponse)
@@ -400,6 +401,7 @@ class DohTlsFallbackInstrumentedTest {
             try {
                 stopVpnIfRunning(context)
             } finally {
+                DnsVpnService.testHooks.setUpstreamDnsStartupBenchmarkIsolation(false)
                 DnsVpnService.setUiForeground(false)
                 try {
                     resolverId?.let { dao.deleteDnsServerById(it) }
@@ -653,9 +655,10 @@ class DohTlsFallbackInstrumentedTest {
         val response: ByteArray?
     )
 
-    private suspend fun awaitActivePhysicalNetwork(context: Context): PhysicalNetwork = withTimeout(SERVICE_TIMEOUT_MILLIS) {
+    private suspend fun awaitActivePhysicalNetwork(context: Context): PhysicalNetwork {
         val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        while (true) {
+        val deadline = SystemClock.elapsedRealtime() + SERVICE_TIMEOUT_MILLIS
+        while (SystemClock.elapsedRealtime() < deadline) {
             val network = connectivity.activeNetwork
             val capabilities = network?.let(connectivity::getNetworkCapabilities)
             val transport = when {
@@ -667,10 +670,10 @@ class DohTlsFallbackInstrumentedTest {
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            ) return@withTimeout PhysicalNetwork(network.networkHandle, transport, isValidated = true)
+            ) return PhysicalNetwork(network.networkHandle, transport, isValidated = true)
             delay(100)
         }
-        throw AssertionError("No active validated physical network was available before VPN startup")
+        throw AssertionError("No validated default before VPN startup: physical=${physicalNetworks(context)}")
     }
 
     private fun activeVpnPhysicalTransport(context: Context): String? {
@@ -713,8 +716,8 @@ class DohTlsFallbackInstrumentedTest {
     ): List<PhysicalNetwork> {
         val sourceTransport = if (direction == "wifi-to-cellular") "wifi" else "cellular"
         val targetTransport = if (direction == "wifi-to-cellular") "cellular" else "wifi"
-        val deadline = android.os.SystemClock.elapsedRealtime() + HANDOFF_TIMEOUT_MILLIS
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+        val deadline = SystemClock.elapsedRealtime() + HANDOFF_TIMEOUT_MILLIS
+        while (SystemClock.elapsedRealtime() < deadline) {
             val current = physicalNetworks(context)
             val targetAvailable = current.any { it.transport == targetTransport && it.isValidated }
             val sourceDeparted = when (direction) {
@@ -733,7 +736,11 @@ class DohTlsFallbackInstrumentedTest {
             }
             delay(100)
         }
-        throw AssertionError("The validated physical network did not switch from $sourceTransport to $targetTransport")
+        throw AssertionError(
+            "No stable physical switch from $sourceTransport to $targetTransport: " +
+                "initialSourceIds=$initialSourceIds initialTargetIds=$initialTargetIds " +
+                "physical=${physicalNetworks(context)} vpn=${activeVpnPhysicalTransport(context)}"
+        )
     }
 
     private fun networkFenceLogCount(): Int {

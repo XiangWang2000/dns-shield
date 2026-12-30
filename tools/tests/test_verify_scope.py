@@ -154,20 +154,23 @@ class VerifyScopeTest(unittest.TestCase):
                       "verify_active_blocklist_asset.py"):
             self.assertIn(check, result.stdout)
 
-    def test_ipv6_lab_requires_explicit_opt_in_and_successful_build(self):
-        runner = "-m tools.ipv6lab.run"
-        for options, failure, success, launched in (
-            ("-Scope IPv6Lab", "", True, True),
-            ("-Scope IPv6Lab", runner, False, True),
-            ("-Scope IPv6Lab", "assembleIpv6PassThroughTest", False, False),
-            ("-Scope Isolated -Variants ipv6-pass-through", "", True, False),
+    def test_network_labs_require_explicit_opt_in_and_successful_builds(self):
+        for scope, variant, task, runner in (
+            ("IPv6Lab", "ipv6-pass-through", "assembleIpv6PassThroughTest", "-m tools.ipv6lab.run"),
+            ("DohHandoff", "upstream-dns", "assembleUpstreamDnsTest", "-m tools.doh_handoff"),
         ):
-            with self.subTest(options=options, failure=failure):
-                result, calls = self.run_verifier(options, failure)
-                self.assertEqual(result.returncode == 0, success, result.stderr)
-                self.assertEqual(len(calls), 1)
-                self.assertIn(":app:assembleIpv6PassThroughTestAndroidTest", calls[0])
-                self.assertEqual(runner in result.stdout, launched)
+            for options, failure, success, launched in (
+                (f"-Scope {scope}", "", True, True),
+                (f"-Scope {scope}", runner, False, True),
+                (f"-Scope {scope}", task, False, False),
+                (f"-Scope Isolated -Variants {variant}", "", True, False),
+            ):
+                with self.subTest(options=options, failure=failure):
+                    result, calls = self.run_verifier(options, failure)
+                    self.assertEqual(result.returncode == 0, success, result.stderr)
+                    self.assertEqual(len(calls), 1)
+                    self.assertIn(f":app:{task}AndroidTest", calls[0])
+                    self.assertEqual(runner in result.stdout, launched)
 
     def test_dns_comparison_is_opt_in_and_never_rebuilds_its_inputs(self):
         options = "-BaselineApk base.apk -CandidateApk 'test build.apk'"

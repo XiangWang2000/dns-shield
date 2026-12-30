@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$ReuseGradleDaemon,
-    [ValidateSet("Full", "Core", "Selected", "Isolated", "Tools", "IPv6Lab", "DnsAB")]
+    [ValidateSet("Full", "Core", "Selected", "Isolated", "Tools", "IPv6Lab", "DohHandoff", "DnsAB")]
     [string]$Scope = "Full",
     [string[]]$Variants = @(),
     [string]$BaselineApk,
@@ -39,6 +39,7 @@ if ($Scope -eq "DnsAB") {
     throw "Only DnsAB accepts APK paths."
 }
 if ($Scope -eq "IPv6Lab") { $Variants = @("ipv6-pass-through") }
+if ($Scope -eq "DohHandoff") { $Variants = @("upstream-dns") }
 foreach ($variant in $Variants) {
     if (-not $buildTypes.Contains($variant)) {
         throw "Unknown variant '$variant'. Expected one of: $($buildTypes.Keys -join ', ')."
@@ -119,7 +120,7 @@ if (-not $env:JAVA_HOME -or -not (Test-Path -LiteralPath (Join-Path $env:JAVA_HO
     throw "JAVA_HOME is invalid and Android Studio JBR was not found."
 }
 
-if ($Scope -notin @("Isolated", "IPv6Lab")) {
+if ($Scope -notin @("Isolated", "IPv6Lab", "DohHandoff")) {
     Write-Host "==> Gradle build and tests"
     & $GradleWrapper $GradleDaemonOption --console=plain `
         :app:assembleDebug `
@@ -146,6 +147,14 @@ if ($Scope -eq "IPv6Lab") {
     Write-Host "==> Controlled IPv6 emulator tests"
     & python -m tools.ipv6lab.run
     if ($LASTEXITCODE -ne 0) { throw "Controlled IPv6 verification failed: $LASTEXITCODE" }
+}
+
+if ($Scope -eq "DohHandoff") {
+    . (Join-Path $Root "tools/android-device.ps1")
+    Invoke-WithEmulatorAwake {
+        & python -m tools.doh_handoff
+        if ($LASTEXITCODE -ne 0) { throw "Strict DoH handoff verification failed: $LASTEXITCODE" }
+    }
 }
 
 Write-Host "Verification passed."
