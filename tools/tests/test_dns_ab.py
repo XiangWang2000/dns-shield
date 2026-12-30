@@ -37,6 +37,25 @@ class DnsComparisonTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "upstream"):
             lab.measure("\n".join(rows), "android1", (100, 0, 100, 0))
 
+    def test_android_sizes_pool_samples_once_per_round_even_in_reverse_order(self):
+        runs = {("B", "new"): [(2, [5], 10, 100, [])]}
+        for label, groups in (("android-large", [[400] * 2, [100] * 10]),
+                              ("android-small", [[10] * 200, [20] * 198, [40] * 190])):
+            runs["A", label] = [(i, times, None, None, []) for i, order in
+                                ((1, groups), (4, reversed(groups))) for times in order]
+        with tempfile.TemporaryDirectory() as tmp, patch("builtins.print"):
+            lab.summarize(Path(tmp), runs)
+            with (Path(tmp) / "summary.csv").open(encoding="utf8") as stream:
+                rows = [row for row in csv.DictReader(stream) if row["apk"] == "A"]
+        self.assertEqual(len(rows), 6)
+        by_key = {(row["case"], row["round"]): row for row in rows}
+        for i, factor in (("1", 1), ("4", 1), ("all", 2)):
+            for case, count, median in (("android-large", 12, 100), ("android-small", 588, 20)):
+                row = by_key[case, i]
+                self.assertEqual(int(row["count"]), count * factor)
+                self.assertEqual(float(row["median_ms"]), median)
+                self.assertEqual(row["app_cpu_ms"], "")
+
     def test_serial_handshake_fails_only_for_candidate_and_keeps_evidence(self):
         with tempfile.TemporaryDirectory() as tmp, patch("builtins.print"):
             directory = Path(tmp)
