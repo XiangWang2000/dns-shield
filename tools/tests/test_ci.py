@@ -312,6 +312,12 @@ class CiRoutingTest(unittest.TestCase):
         ):
             self.assertIn(required, workflow)
 
+    def test_windows_tool_checks_use_pwsh(self):
+        workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        windows = workflow.split("\n  windows:\n", 1)[1].split("\n  verify:\n", 1)[0]
+        self.assertIn("shell: pwsh", windows)
+        self.assertNotIn("shell: powershell", windows)
+
     def test_lifecycle_regressions_cover_both_consent_states(self):
         runner = (ci.ROOT / "tools/test-vpn-regressions.ps1").read_text(encoding="utf-8")
         before, after = runner.split('"ACTIVATE_VPN", "allow"')

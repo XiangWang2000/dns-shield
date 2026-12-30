@@ -1,6 +1,5 @@
 """Run the controlled IPv6 profiles on a disposable Android device."""
 
-import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -15,7 +14,7 @@ GUEST = "/data/local/tmp/net196"
 LOGS = ("flows", "flags", "dns", "nat")
 
 
-def exercise(directory, profile, powershell):
+def exercise(directory, profile):
     print(f"Preparing {profile}", flush=True)
     network = adb("shell", "sh", f"{GUEST}/network.sh", profile, timeout=90)
     (directory / f"{profile}-net.txt").write_text(network, encoding="utf8")
@@ -23,7 +22,7 @@ def exercise(directory, profile, powershell):
         (directory / "CLAT-probe.txt").write_text(network, encoding="utf8")
     offsets = {log: int(adb("shell", f"wc -l <{GUEST}/{log}.log")) for log in LOGS}
     try:
-        print(run(powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+        print(run("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                   ROOT / "tools/test-ipv6-pass-through.ps1", "-Serial", SERIAL, "-GrantVpn",
                   "-Profile", profile, "-ReportDirectory", directory,
                   "-DnsV6", "2001:db8:73:1::53", "-UnavailableV6", "2001:db8:73:1::99",
@@ -38,7 +37,6 @@ def exercise(directory, profile, powershell):
 
 
 def main():
-    powershell = "powershell.exe" if os.name == "nt" else "pwsh"
     directory = ROOT / "build/ipv6lab" / (time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3))
     directory.mkdir(parents=True)
     print(f"IPv6 lab results: {directory}", flush=True)
@@ -50,7 +48,7 @@ def main():
         for profile in PROFILES:
             if not owned(process, token):
                 raise RuntimeError("Lab emulator changed")
-            exercise(directory, profile, powershell)
+            exercise(directory, profile)
 
 
 if __name__ == "__main__":

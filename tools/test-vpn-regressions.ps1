@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 # Run the prebuilt isolated APKs on a dedicated emulator. Never grant VPN access to the production app.
 [CmdletBinding(DefaultParameterSetName = "Regression")]
 param(

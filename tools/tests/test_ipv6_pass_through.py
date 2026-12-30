@@ -1,5 +1,4 @@
 """Exercise IPv6 profile selection and result handling without contacting a device."""
-import os
 import shutil
 import subprocess
 import tempfile
@@ -7,10 +6,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-POWERSHELL = shutil.which("powershell.exe" if os.name == "nt" else "pwsh")
 
 
-@unittest.skipUnless(POWERSHELL, "PowerShell executable is not installed")
 class Ipv6RunnerTest(unittest.TestCase):
     def test_profiles_and_incomplete_results(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -40,7 +37,7 @@ class Ipv6RunnerTest(unittest.TestCase):
                 }
             """, encoding="utf-8")
             result = subprocess.run(
-                [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", r"""
+                ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", r"""
                 $ErrorActionPreference = "Stop"
                 $runner = "./tools/test-ipv6-pass-through.ps1"
                 $lab = @{ DnsV6="fd00::1"; UnavailableV6="fd00::2"; DohBootstrapV6="fd00::3"; SynthesizedV6="fd00::4" }

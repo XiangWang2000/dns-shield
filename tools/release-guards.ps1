@@ -1,3 +1,5 @@
+. (Join-Path $PSScriptRoot "file-sha256.ps1")
+
 # Use one complete stable SDK revision, independent of install or extraction time.
 function Get-ReleaseBuildTools {
     param([Parameter(Mandatory = $true)][string]$SdkRoot)
@@ -107,4 +109,16 @@ function Assert-ReleaseCompatibility {
     if ((($CandidateSignerDigests | Sort-Object) -join ',') -ne (($BaselineSignerDigests | Sort-Object) -join ',')) {
         throw "Release signer certificate does not match the trusted baseline APK."
     }
+}
+
+function Write-ReleaseApkChecksum {
+    param([Parameter(Mandatory = $true)][string]$ApkPath)
+
+    $hash = Get-FileSha256 -LiteralPath $ApkPath
+    [System.IO.File]::WriteAllText(
+        "$ApkPath.sha256",
+        "$hash  app-release.apk`r`n",
+        (New-Object System.Text.UTF8Encoding($false))
+    )
+    return $hash
 }

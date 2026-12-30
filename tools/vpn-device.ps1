@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 # Only isolated package IDs are allowed.
 param([Parameter(Mandatory = $true)][ValidateSet("ipv6-pass-through", "vpn-lifecycle", "vpn-network-recovery", "vpn-tunnel", "upstream-dns")][string]$Suite)
 

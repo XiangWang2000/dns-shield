@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 param(
     [string]$Python = "python",
     [string]$Source = "",

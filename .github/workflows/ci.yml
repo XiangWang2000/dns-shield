@@ -459,7 +459,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/ci.py verify-docs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        shell: powershell
+        shell: pwsh
 
   verify:
     # Keep the existing branch-protection check name; it now gates all jobs.

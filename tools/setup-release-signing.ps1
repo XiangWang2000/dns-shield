@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 [CmdletBinding()]
 param(
     [string]$DistinguishedName = "CN=DNS Shield, OU=Open Source, O=DNS Shield, L=Taipei, ST=Taiwan, C=TW"

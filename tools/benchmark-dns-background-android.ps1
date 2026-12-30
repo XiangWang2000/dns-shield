@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 [CmdletBinding()]
 param(
     [string]$BenchmarkReport = "build/dns-background-cost.android-benchmark.json",

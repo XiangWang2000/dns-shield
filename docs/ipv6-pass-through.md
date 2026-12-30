@@ -5,10 +5,10 @@
 在 Windows 或 Linux x86_64 的專案根目錄執行。這個流程需要可上網的 IPv4 連線，不要求主機有公網 IPv6。
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\verify.ps1 -Scope IPv6Lab
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope IPv6Lab
 ```
 
-Linux 使用 `pwsh -NoProfile -File ./verify.ps1 -Scope IPv6Lab`。先確認下列條件。
+先確認下列條件。
 
 - `adb` 在 PATH 內，且同一份 Android SDK 已安裝 Emulator、[專案指定的 NDK](../app/build.gradle.kts) 和 `system-images;android-35;default;x86_64`。使用支援 `adb root` 的 AOSP 映像並啟用硬體加速。
 - 本機連接埠 5037、5588、5589 未占用。若已有 ADB 伺服器或模擬器使用這些連接埠，工具會停止，避免中斷其他裝置工作。
@@ -29,9 +29,9 @@ Android 15 的「私人 DNS」預設會嘗試連線到虛擬 DNS 的 853 埠。�
 從專案根目錄執行。若已完成 Full 驗證，可省略第一行。將序號換成 `adb devices` 列出的目標。
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\verify.ps1 -Scope Isolated -Variants ipv6-pass-through
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-ipv6-pass-through.ps1 -Serial emulator-5588 -Profile PublicIPv4 -GrantVpn
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-ipv6-pass-through.ps1 -Serial emulator-5588 -Profile PublicDualStack -GrantVpn
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Isolated -Variants ipv6-pass-through
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./tools/test-ipv6-pass-through.ps1 -Serial emulator-5588 -Profile PublicIPv4 -GrantVpn
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./tools/test-ipv6-pass-through.ps1 -Serial emulator-5588 -Profile PublicDualStack -GrantVpn
 ```
 
 `-GrantVpn` 僅限專用模擬器。實機請省略，先安裝隔離 APK，手動啟用防護並同意 VPN，再停止防護。確認系統將底層網路判為可上網，且隔離 App 設定的上游解析器可用。
@@ -67,7 +67,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-ipv6-pass-throu
 | LAB_SYNTHESIZED_V6 | 上述 AAAA 的預期值。透過 NAT64 連到的 IPv4 HTTP 18080 須回傳 DNS_SHIELD_NAT64_IPV4_OK。 |
 
 ```powershell
-.\tools\test-ipv6-pass-through.ps1 -Serial emulator-5588 -Profile LabIPv6Only -GrantVpn `
+.\tools/test-ipv6-pass-through.ps1 -Serial emulator-5588 -Profile LabIPv6Only -GrantVpn `
     -DnsV6 $env:LAB_DNS_V6 -UnavailableV6 $env:LAB_UNAVAILABLE_V6 `
     -DohBootstrapV6 $env:LAB_DOH_BOOTSTRAP_V6 -SynthesizedV6 $env:LAB_SYNTHESIZED_V6
 ```

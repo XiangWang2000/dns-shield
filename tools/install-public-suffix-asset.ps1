@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 param(
     [string]$Python = "python",
     [string]$Source = "",
@@ -8,6 +10,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "file-sha256.ps1")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
@@ -44,21 +47,7 @@ if (
     -not (Test-Path -LiteralPath $artifactPath -PathType Leaf)
 ) {
     Write-Host "Production Public Suffix build outputs are missing; rebuilding the pinned artifact..."
-    $prepareArguments = @(
-        "-NoProfile",
-        "-ExecutionPolicy", "Bypass",
-        "-File", $prepareProduction,
-        "-Python", $Python,
-        "-Normalized", $Normalized,
-        "-Artifact", $Artifact
-    )
-    if (-not [string]::IsNullOrWhiteSpace($Source)) {
-        $prepareArguments += @("-Source", $Source)
-    }
-    & powershell @prepareArguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Pinned Public Suffix rebuild failed with exit code $LASTEXITCODE"
-    }
+    & $prepareProduction -Python $Python -Source $Source -Normalized $Normalized -Artifact $Artifact
 }
 
 foreach ($requiredOutput in @($normalizedPath, $artifactPath)) {
@@ -113,8 +102,8 @@ try {
     }
 
     if ([System.IO.File]::Exists($destinationPath)) {
-        $candidateHash = (Get-FileHash -LiteralPath $temporaryPath -Algorithm SHA256).Hash
-        $installedHash = (Get-FileHash -LiteralPath $destinationPath -Algorithm SHA256).Hash
+        $candidateHash = Get-FileSha256 -LiteralPath $temporaryPath
+        $installedHash = Get-FileSha256 -LiteralPath $destinationPath
         if ($candidateHash -eq $installedHash) {
             $alreadyInstalled = $true
         }
