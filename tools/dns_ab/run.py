@@ -81,11 +81,15 @@ def summarize(directory, runs):
         out.writerow(("apk", "case", "round", "count", "mean_ms", "median_ms", "p99_ms",
                       "over_100ms", "app_cpu_ms", "elapsed_ms", "send_lag_p99_ms"))
         for (apk, case), samples in sorted(runs.items()):
-            pooled = ("all", [t for _, times, *_ in samples for t in times],
-                      sum(r[2] for r in samples) if samples[0][2] is not None else None,
-                      sum(r[3] for r in samples) if samples[0][3] is not None else None,
-                      [t for r in samples for t in r[4]])
-            for i, delays, cpu, elapsed, lag in [*samples, pooled]:
+            # Android response sizes share labels across the 0%, 1% and 5% cases.
+            by_round = {}
+            for sample in samples:
+                by_round.setdefault(sample[0], []).append(sample)
+            for i, parts in [*by_round.items(), ("all", samples)]:
+                delays = [t for _, times, *_ in parts for t in times]
+                cpu = sum(r[2] for r in parts) if parts[0][2] is not None else None
+                elapsed = sum(r[3] for r in parts) if parts[0][3] is not None else None
+                lag = [t for r in parts for t in r[4]]
                 mean = statistics.mean(delays) if delays else ""
                 median = statistics.median(delays) if delays else ""
                 if case == "new" and i == "all":
