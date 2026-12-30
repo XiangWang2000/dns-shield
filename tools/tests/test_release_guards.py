@@ -1,7 +1,6 @@
 """Exercise compatibility checks used before publishing a Release APK."""
 import hashlib
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -9,10 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARD_SCRIPT = ROOT / "tools" / "release-guards.ps1"
-POWERSHELL = shutil.which("powershell.exe" if os.name == "nt" else "pwsh")
 
 
-@unittest.skipUnless(POWERSHELL, "PowerShell executable is not installed")
 class ReleaseGuardsTest(unittest.TestCase):
     def test_release_checksum_without_get_file_hash(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -27,7 +24,7 @@ class ReleaseGuardsTest(unittest.TestCase):
                 "Write-ReleaseApkChecksum -ApkPath $env:TEST_APK"
             )
             result = subprocess.run(
-                [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
                 cwd=ROOT, env=dict(os.environ, TEST_APK=str(apk)),
                 capture_output=True, text=True, errors="replace", timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -39,7 +36,7 @@ class ReleaseGuardsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             apk = Path(directory) / "app-release.apk"
             result = subprocess.run(
-                [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
                  "$ErrorActionPreference='Stop'; . ./tools/release-guards.ps1; "
                  "Write-ReleaseApkChecksum -ApkPath $env:TEST_APK"],
                 cwd=ROOT, env=dict(os.environ, TEST_APK=str(apk)),
@@ -60,7 +57,7 @@ class ReleaseGuardsTest(unittest.TestCase):
             f"if (($digests -join ',') -ne '{legacy_digest},{v2_digest}') {{ throw 'Digest parsing failed.' }}"
         )
         result = subprocess.run(
-            [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+            ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
             cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -96,7 +93,7 @@ class ReleaseGuardsTest(unittest.TestCase):
                 "if ($ErrorActionPreference -ne 'Stop') { throw 'Preference was not restored after failure.' }"
             )
             result = subprocess.run(
-                [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
                 cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -114,7 +111,7 @@ class ReleaseGuardsTest(unittest.TestCase):
             "catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"
         )
         return subprocess.run(
-            [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+            ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
             cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=20)
 
     def test_matching_identity_and_higher_version_pass(self):

@@ -11,7 +11,6 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-POWERSHELL = shutil.which("powershell.exe" if os.name == "nt" else "pwsh")
 
 
 @contextmanager
@@ -32,7 +31,6 @@ def temporary_directory_with_cleanup_retry():
                 break
 
 
-@unittest.skipUnless(POWERSHELL, "PowerShell executable is not installed")
 class VerifyScopeTest(unittest.TestCase):
     def run_verifier(self, options="", failure="", *, invalid_script=False, partition=None):
         with temporary_directory_with_cleanup_retry() as directory:
@@ -81,7 +79,7 @@ class VerifyScopeTest(unittest.TestCase):
                 "$env:DNS_SHIELD_GATE_FAILURE -eq ($args -join ' ')) { 9 } else { 0 } }; "
                 + invocation
             )
-            result = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass",
+            result = subprocess.run(["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass",
                                      "-Command", command], cwd=root, env=environment,
                                     capture_output=True, text=True, errors="replace", timeout=30)
             calls = root / "calls.txt"

@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 param(
     [string]$Python = "python",
     [string]$Source = "",
@@ -45,21 +47,7 @@ if (
     -not (Test-Path -LiteralPath $artifactPath -PathType Leaf)
 ) {
     Write-Host "Production Public Suffix build outputs are missing; rebuilding the pinned artifact..."
-    $prepareArguments = @(
-        "-NoProfile",
-        "-ExecutionPolicy", "Bypass",
-        "-File", $prepareProduction,
-        "-Python", $Python,
-        "-Normalized", $Normalized,
-        "-Artifact", $Artifact
-    )
-    if (-not [string]::IsNullOrWhiteSpace($Source)) {
-        $prepareArguments += @("-Source", $Source)
-    }
-    & powershell @prepareArguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Pinned Public Suffix rebuild failed with exit code $LASTEXITCODE"
-    }
+    & $prepareProduction -Python $Python -Source $Source -Normalized $Normalized -Artifact $Artifact
 }
 
 foreach ($requiredOutput in @($normalizedPath, $artifactPath)) {

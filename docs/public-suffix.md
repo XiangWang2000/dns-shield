@@ -41,9 +41,9 @@ ICANN 與 PRIVATE 規則都參與解析，因此 private suffix 也會限制可�
 
 ~~~powershell
 python -m pip install --require-hashes -r tools/requirements-public-suffix.txt
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/prepare-public-suffix-production.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/prepare-public-suffix-production.ps1
 python tools/verify_public_suffix_production.py --manifest tools/public_suffix_production.json --source-manifest tools/public_suffix_source.json --normalized build/public-suffix.normalized.dat --artifact build/public-suffix.bin
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/install-public-suffix-asset.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/install-public-suffix-asset.ps1
 python tools/verify_public_suffix_asset.py --manifest tools/public_suffix_production.json --asset app/src/main/assets/public_suffix.bin
 ~~~
 

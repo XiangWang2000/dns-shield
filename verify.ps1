@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 [CmdletBinding()]
 param(
     [switch]$ReuseGradleDaemon,
@@ -24,7 +26,7 @@ $labels = @{
     "upstream-dns" = "Upstream DNS"
     "vpn-lifecycle" = "VPN lifecycle"
 }
-# Windows PowerShell -File passes comma-separated values as one string.
+# pwsh -File passes comma-separated values as one string.
 $Variants = @($Variants | ForEach-Object { $_ -split ',' })
 if (($Scope -in @("Selected", "Isolated")) -ne ($Variants.Count -gt 0)) {
     throw "Only Selected and Isolated require and accept -Variants."

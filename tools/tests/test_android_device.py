@@ -1,21 +1,18 @@
 """Host-only coverage for the ADB and VPN test runners. No device is contacted."""
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-POWERSHELL = shutil.which("powershell.exe" if os.name == "nt" else "pwsh")
 
 
-@unittest.skipUnless(POWERSHELL, "PowerShell executable is not installed")
 class AndroidDeviceTest(unittest.TestCase):
     def run_script(self, script, **env):
         result = subprocess.run(
-            [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+            ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
              "$ErrorActionPreference = 'Stop'\n. ./tools/android-device.ps1\n" + script + "\nexit 0"],
             cwd=ROOT, env={**os.environ, **env}, capture_output=True, text=True,
             errors="replace", timeout=20)

@@ -9,6 +9,5 @@ plugins {
 tasks.register<Exec>("verifyTools") {
   group = "verification"
   description = "Check repository scripts, Python tools and packaged DNS assets."
-  val shell = if (System.getProperty("os.name").startsWith("Windows")) "powershell.exe" else "pwsh"
-  commandLine(shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "verify.ps1", "-Scope", "Tools")
+  commandLine("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "verify.ps1", "-Scope", "Tools")
 }

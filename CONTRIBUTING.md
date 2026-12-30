@@ -10,16 +10,16 @@ For a bug report, include the Android and DNS Shield versions, steps to reproduc
 
 ## Build and verify
 
-Install Git, JDK 21, Android SDK Platform 37.1, NDK 27.2.12479018, PowerShell and Python 3. The verification script calls `python` from your PATH. Initialize the native TCP submodules from the repository root.
+Install Git, JDK 21, Android SDK Platform 37.1, NDK 27.2.12479018, PowerShell 7 and Python 3. Make sure `pwsh` and `python` are on your PATH. Initialize the native TCP submodules from the repository root.
 
 ~~~powershell
 git submodule update --init --recursive
 ~~~
 
-On Windows, run the full check from the repository root. On macOS and Linux, use `pwsh -NoProfile -File ./verify.ps1`.
+Run the full check from the repository root on Windows, macOS or Linux.
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\verify.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1
 ~~~
 
 This checks Python tooling, Android lint and JVM tests, and builds Debug and isolated instrumentation APKs. Building a test APK does not run it on a device. Describe any device or network testing you actually performed and identify untested conditions.

@@ -19,7 +19,7 @@ Windows 請使用 Android Studio JBR。Android runner 另需 Android SDK build t
 修改本機 TCP、快取或上游傳輸後，可用兩份可信的本機 APK 跑 [DnsAB](../tools/dns_ab/run.py)。兩份 APK 都要使用正式套件名稱和相容的解析器資料表。工具記錄 SHA-256 供核對，請先自行確認檔案來源。這個模式不重新建置 APK。
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope DnsAB -BaselineApk ./baseline.apk -CandidateApk ./candidate.apk
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope DnsAB -BaselineApk ./baseline.apk -CandidateApk ./candidate.apk
 ~~~
 
 - 使用 Windows 或 Linux x86_64，將 SDK 的 platform-tools 加入 PATH，安裝專案指定的 NDK、Emulator 與 `system-images;android-35;default;x86_64`。5037、5588、5589 必須空閒。已有 ADB 伺服器時會停止測試，不會關閉其他工作階段。
@@ -71,7 +71,7 @@ adb -s emulator-5584 shell am instrument -w -r -e class io.github.xiangwang2000.
 `tools/benchmark_dns_hotpath.ps1` 會用 `--rerun-tasks` 執行第一個測試並印出結果標記；其餘兩個可直接指定測試類別：
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/benchmark_dns_hotpath.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/benchmark_dns_hotpath.ps1
 .\gradlew.bat :app:testDebugUnitTest --tests "*DnsResponseParseBenchmarkTest" --rerun-tasks
 .\gradlew.bat :app:testDebugUnitTest --tests "*DnsLogFormattingBenchmarkTest" --rerun-tasks
 ~~~
@@ -94,7 +94,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/benchmark_dns_hotpath.
 [裝置基準](../app/src/androidTest/java/io/github/xiangwang2000/dnsshield/service/DnsBackgroundCostInstrumentedBenchmarkTest.kt) 使用[背景成本腳本](../tools/benchmark-dns-background-android.ps1)和共用 Android runner。請在專用測試裝置上執行，並替換裝置序號。
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\benchmark-dns-background-android.ps1 -Serial emulator-5584
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\benchmark-dns-background-android.ps1 -Serial emulator-5584
 ~~~
 
 預設報告為 `build/dns-background-cost.android-benchmark.json`，可用 `-BenchmarkReport` 指定其他路徑。腳本會安裝測試 APK、執行測試並核對結果。每個情境取 5 輪中位數。比較不同版本時請在同一裝置交錯執行，使用相同輸入及暖機設定。
@@ -168,8 +168,8 @@ adb -s $serial logcat -d -s System.out:I | Select-String 'POLICY_(COST|LOAD) ' |
 在獨立目錄建置固定提交、本輪修改前和本輪修改後的版本。三者使用相同的 [VPN tunnel 量測程式](../app/src/androidTest/device/vpn-tunnel/test/java/io/github/xiangwang2000/dnsshield/service/VpnTunnelEndToEndInstrumentedBenchmarkTest.kt) 與本機測試上游。在專用測試裝置上從各版本根目錄安裝配對的 App 及測試 APK。測試要求 VPN 權限時，請核准隔離套件。請把範例序號和標籤換成實際裝置及輪次。以下使用目前的腳本名稱。若在 v1.9.1 固定提交執行，請改用該提交原有的舊版隧道測試腳本。
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-vpn-tunnel.ps1 -Action Install -Serial emulator-5580
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-vpn-tunnel.ps1 -Action Run -Serial emulator-5580 -BenchmarkLabel fixed-o1
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\test-vpn-tunnel.ps1 -Action Install -Serial emulator-5580
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\test-vpn-tunnel.ps1 -Action Run -Serial emulator-5580 -BenchmarkLabel fixed-o1
 ~~~
 
 從 `captures/vpn-tunnel/` 讀取各輪 JSON。確認測試成功、無逾時、無過載、無未結案查詢。命中網域包含初次填入只應有一次上游查詢。未命中含 200 筆預熱共 1,200 次上游請求，答案快取命中增量應為零。故障情境刻意產生一次失敗。每種情境各取 1,000 筆正式樣本。
@@ -219,10 +219,10 @@ DoH 使用專案的 OkHttp 查詢並限制為 HTTP/1.1。DoT 僅為循序查詢�
 Host runner 先完成，或獨立產生 Public Suffix production build outputs。三個 Android runner 依上列條件使用現有 packaged assets 或測試輸入。
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/benchmark-public-suffix.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/benchmark-public-suffix-android.ps1 -Serial <adb-serial>
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/benchmark-production-blocklist-android.ps1 -Serial <adb-serial>
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/benchmark-runtime-domain-policy-android.ps1 -Serial <adb-serial>
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/benchmark-public-suffix.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/benchmark-public-suffix-android.ps1 -Serial <adb-serial>
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/benchmark-production-blocklist-android.ps1 -Serial <adb-serial>
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/benchmark-runtime-domain-policy-android.ps1 -Serial <adb-serial>
 ~~~
 
 若只有一台裝置，Android 命令可省略 -Serial。PSL runners 另支援指定 Normalized、Artifact 與 report paths；其他 runner 可用 BenchmarkReport 改變輸出檔路徑。

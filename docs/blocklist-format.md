@@ -35,9 +35,9 @@ The Kotlin reader validates magic, format version, hash algorithm, entry count, 
 ```powershell
 python -m unittest discover tools/tests
 python tools/build_blocklist.py --input tools/tests/fixtures/blocklist.txt --output build/test-blocklist.bin
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\prepare-active-blocklist-production.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install-active-blocklist-asset.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\verify.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\prepare-active-blocklist-production.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\install-active-blocklist-asset.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\verify.ps1
 ```
 
 `tools/active_blocklist_source.json` pins both upstream repositories, commits, paths, byte sizes, Git blob SHA-1 digests, SHA-256 digests, and licenses. It also pins the canonical merged domain text. `tools/active_blocklist_production.json` pins the deterministic artifact size, SHA-256, and entry count. Preparation downloads and verifies both pinned inputs, then derives and verifies the merged domain text before compilation. Routine verification is offline and rejects a missing, tampered, malformed, or unsorted packaged artifact.

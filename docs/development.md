@@ -4,7 +4,7 @@
 
 ## 開發環境與建置
 
-使用 JDK 21；Windows 優先採用 Android Studio 內附 JBR。專案另需 Android SDK Platform 37.1、NDK 27.2.12479018、Python 3 與 Git。Gradle Wrapper 和 Android／Python 依賴版本由 repository 固定。
+使用 JDK 21；Windows 優先採用 Android Studio 內附 JBR。專案另需 Android SDK Platform 37.1、NDK 27.2.12479018、Python 3、PowerShell 7 與 Git。Gradle Wrapper 和 Android／Python 依賴版本由 repository 固定。
 
 新 checkout 請初始化遞迴子模組：
 
@@ -12,16 +12,16 @@
 git submodule update --init --recursive
 ~~~
 
-設定 Android SDK 路徑於環境變數或本機的 local.properties。此檔含機器路徑，不要提交。Windows PowerShell 可明確選用 JBR：
+設定 Android SDK 路徑於環境變數或本機的 local.properties。此檔含機器路徑，不要提交。在 Windows 上可用 PowerShell 7 指定 JBR。
 
 ~~~powershell
 $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 ~~~
 
-完整本機驗證使用唯一入口：
+Windows 內建的 `powershell.exe` 是 5.1。安裝 PowerShell 7 後，請重新開啟終端機和 Android Studio，確認兩者的 PATH 都找得到 `pwsh` 和 `python`。在專案根目錄執行下列指令即可完整驗證。
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1
 ~~~
 
 verify.ps1 會檢查 PowerShell 腳本語法、Python 工具、production blocklist 與 Public Suffix assets，執行 Android lint、JVM 測試及 Kotlin 編譯，並建置 Debug 與隔離 instrumentation variants。建置 androidTest APK 不等於執行裝置測試；此入口不會自動執行 adb instrumentation，consent-free 的裝置案例改由 CI 的 emulator job 執行。
@@ -69,7 +69,7 @@ DNS Shield 是 DNS 層工具：VPN 只攔截送往本機虛擬 IPv4／IPv6 DNS �
 
 ## 驗證範圍與 CI
 
-[verify.ps1](../verify.ps1) 統一管理檢查項目。只有 Selected 與 Isolated 需要且接受 `-Variants`，可用 `ipv6-pass-through`、`vpn-network-recovery`、`upstream-dns`、`vpn-tunnel`、`vpn-lifecycle`。從 PowerShell 直接呼叫可傳陣列，透過 `powershell -File` 則使用半形逗號分隔。
+[verify.ps1](../verify.ps1) 統一管理檢查項目。只有 Selected 與 Isolated 需要且接受 `-Variants`，可用 `ipv6-pass-through`、`vpn-network-recovery`、`upstream-dns`、`vpn-tunnel`、`vpn-lifecycle`。從 PowerShell 直接呼叫可傳陣列，透過 `pwsh -File` 則使用半形逗號分隔。
 
 | Scope | 執行內容 |
 | --- | --- |
@@ -86,14 +86,14 @@ DNS Shield 是 DNS 層工具：VPN 只攔截送往本機虛擬 IPv4／IPv6 DNS �
 
 [切換工具](../tools/doh_handoff.py) 會等到 Wi-Fi 是預設網路且行動網路已驗證，才啟動 VPN。收到本次查詢的切換訊號後關閉 Wi-Fi，驗證通過且行動網路成為預設網路後，再反向測試。任一階段失敗即停止。紀錄位於 `build/doh-handoff/`。這個流程驗證模擬器雙向切換，無法涵蓋真實電信網路的斷線與重連。
 
-只檢查工具與資料時，可以從 Android Studio 的 Gradle verification 群組執行 [verifyTools](../build.gradle.kts)，或直接執行 `./verify.ps1 -Scope Tools`。後者不需要啟動 Gradle。兩種入口都需要 Python 3 和 PowerShell。Windows 使用 Windows PowerShell，其他平台使用 pwsh。開發時可以一起指定 JVM 測試。
+只檢查工具與資料時，可以從 Android Studio 的 Gradle verification 群組執行 [verifyTools](../build.gradle.kts)，或直接執行 `./verify.ps1 -Scope Tools`。後者不需要啟動 Gradle。開發時可以一起指定 JVM 測試。
 
 ~~~powershell
 .\gradlew.bat verifyTools
 .\gradlew.bat verifyTools :app:testDebugUnitTest
-powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Core
-powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Selected -Variants vpn-network-recovery,vpn-tunnel
-powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Isolated -Variants vpn-lifecycle
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Core
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Selected -Variants vpn-network-recovery,vpn-tunnel
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope Isolated -Variants vpn-lifecycle
 ~~~
 
 [Android 建置設定](../app/build.gradle.kts) 每次只選擇一個 instrumentation build type，預設為 `debug`。直接執行隔離或 Release 裝置測試時須指定 `-PandroidTestBuildType=變體名稱`，例如 `-PandroidTestBuildType=vpnTunnelTest`。Gradle 不從任務名稱推測變體。Full 先建置 Debug，再分五次建置各隔離變體。Gradle 的 verifyTools 只呼叫 Tools 範圍，避免在 Gradle 任務內重啟同一專案的 Gradle。完整驗證和正式發版仍使用 verify.ps1。
@@ -117,8 +117,8 @@ Debug 讀取 Core 快取，VPN 和 Upstream 讀取 Isolated 快取，只有 Rele
 完成 Full 建置後，可在專用的 API 35 模擬器分兩次重跑生命週期、隧道、上游 DNS 與網路復原測試。將序號換成 `adb devices` 列出的目標。腳本會安裝隔離 APK，授予這些測試套件 VPN 與通知權限，核對通過數量，並將原始結果存到 `app/build/outputs/androidTest-results/connected/`。
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions.ps1 -Serial emulator-5584 -LifecycleOnly
-powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions.ps1 -Serial emulator-5584 -IncludeTunnel
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions.ps1 -Serial emulator-5584 -LifecycleOnly
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions.ps1 -Serial emulator-5584 -IncludeTunnel
 ~~~
 
 Windows 執行上述回歸測試或指定 `-DeviceSerial` 的發版前驗證時會暫時防止主機自動睡眠，不會讓螢幕保持常亮。如果主機曾在測試中休眠，喚醒後連單一 TCP 連線都無法完成握手，請先保留失敗紀錄，再重啟專用模擬器，用同一份 APK 重測。
@@ -177,8 +177,8 @@ DNS Shield 保留客戶端 EDNS UDP payload size，並將上游值限制在 512 
 Active blocklist 的兩份固定來源、合併後來源及 production contract 分別記錄在 [active_blocklist_source.json](../tools/active_blocklist_source.json) 和 [active_blocklist_production.json](../tools/active_blocklist_production.json)。更新或重建時使用：
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/prepare-active-blocklist-production.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/install-active-blocklist-asset.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/prepare-active-blocklist-production.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/install-active-blocklist-asset.ps1
 ~~~
 
 Installer 會在安裝前驗證候選資產；不要手動覆寫 app/src/main/assets/active.bin。App 執行時不下載 blocklist；更新只隨已驗證的 APK 發布。格式與 runtime fallback 見 [blocklist-format.md](blocklist-format.md)。
@@ -198,7 +198,7 @@ Release 建置已啟用 R8 程式碼縮減與資源縮減（`isMinifyEnabled`、
 首次建立上傳金鑰時執行：
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/setup-release-signing.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/setup-release-signing.ps1
 ~~~
 
 腳本會產生 release/dns-shield-upload.p12 與根目錄 keystore.properties；repository 的 .gitignore 排除 *.p12 和 keystore.properties。兩者都是簽章機密：安全備份，不要提交、放入 captures、貼入日誌或傳送到公開位置。不要將密碼寫進文件或指令歷史。正式升級必須沿用相同簽章金鑰，遺失會使既有安裝無法由新 APK 直接升級。
@@ -206,7 +206,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/setup-release-signing.
 完成本次程式與資產驗證後，從根目錄執行：
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release.ps1 -BaselineApk "C:\release\previous\app-release.apk"
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/release.ps1 -BaselineApk "C:\release\previous\app-release.apk"
 ~~~
 
 發版腳本和 CI 共用 [Get-ApkSignerDigests](../tools/release-guards.ps1)。在 PowerShell 手動驗證簽章時也可載入這份腳本，呼叫 `Get-ApkSignerDigests -ApkSignerPath $apksigner -ApkPath $apk`。原生存取權只授予該次 `apksigner` 的 JVM，不需調整全域 Java 設定。
