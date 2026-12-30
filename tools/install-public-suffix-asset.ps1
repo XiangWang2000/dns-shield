@@ -8,6 +8,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "file-sha256.ps1")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
@@ -113,8 +114,8 @@ try {
     }
 
     if ([System.IO.File]::Exists($destinationPath)) {
-        $candidateHash = (Get-FileHash -LiteralPath $temporaryPath -Algorithm SHA256).Hash
-        $installedHash = (Get-FileHash -LiteralPath $destinationPath -Algorithm SHA256).Hash
+        $candidateHash = Get-FileSha256 -LiteralPath $temporaryPath
+        $installedHash = Get-FileSha256 -LiteralPath $destinationPath
         if ($candidateHash -eq $installedHash) {
             $alreadyInstalled = $true
         }

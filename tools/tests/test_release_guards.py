@@ -1,4 +1,5 @@
 """Exercise compatibility checks used before publishing a Release APK."""
+import hashlib
 import os
 import shutil
 import subprocess
@@ -13,6 +14,39 @@ POWERSHELL = shutil.which("powershell.exe" if os.name == "nt" else "pwsh")
 
 @unittest.skipUnless(POWERSHELL, "PowerShell executable is not installed")
 class ReleaseGuardsTest(unittest.TestCase):
+    def test_release_checksum_without_get_file_hash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "release [test]" / "app-release.apk"
+            apk.parent.mkdir()
+            apk.write_bytes(bytes(range(256)) * 1024)
+            digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+            command = (
+                "$ErrorActionPreference='Stop'; "
+                "function Get-FileHash { throw 'Get-FileHash unavailable' }; "
+                ". ./tools/release-guards.ps1; "
+                "Write-ReleaseApkChecksum -ApkPath $env:TEST_APK"
+            )
+            result = subprocess.run(
+                [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                cwd=ROOT, env=dict(os.environ, TEST_APK=str(apk)),
+                capture_output=True, text=True, errors="replace", timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.stdout.strip(), digest)
+            sidecar = apk.with_suffix(".apk.sha256")
+            self.assertEqual(sidecar.read_bytes(), f"{digest}  app-release.apk\r\n".encode("ascii"))
+
+    def test_missing_apk_does_not_create_checksum(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "app-release.apk"
+            result = subprocess.run(
+                [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                 "$ErrorActionPreference='Stop'; . ./tools/release-guards.ps1; "
+                 "Write-ReleaseApkChecksum -ApkPath $env:TEST_APK"],
+                cwd=ROOT, env=dict(os.environ, TEST_APK=str(apk)),
+                capture_output=True, text=True, errors="replace", timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(apk.with_suffix(".apk.sha256").exists())
+
     def test_signer_digest_parser_accepts_legacy_and_scheme_specific_output(self):
         script_path = str(GUARD_SCRIPT).replace("'", "''")
         legacy_digest = "c" * 64

@@ -109,12 +109,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Release APK asset verification failed with exit code $LASTEXITCODE."
 }
 
-$hash = (Get-FileHash -LiteralPath $ApkPath -Algorithm SHA256).Hash.ToLowerInvariant()
-[System.IO.File]::WriteAllText(
-    $hashPath,
-    "$hash  app-release.apk`r`n",
-    (New-Object System.Text.UTF8Encoding($false))
-)
+$hash = Write-ReleaseApkChecksum -ApkPath $ApkPath
 
 Write-Host "Release APK: $ApkPath"
 Write-Host "SHA-256: $hash"
