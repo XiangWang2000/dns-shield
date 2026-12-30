@@ -9,11 +9,13 @@ import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.R
+import java.net.ConnectException
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.Socket
 import java.net.InetSocketAddress
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -399,47 +401,72 @@ class DnsTcpTunInstrumentedTest {
         assertNull(VpnService.prepare(context))
         ContextCompat.startForegroundService(context,
             Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_START))
-        val held = mutableListOf<Socket>()
+        val dns = InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53)
+        val held = List(32) { Socket() }
         try {
             awaitVpnRoute(context)
-            repeat(32) {
-                held += Socket().apply {
-                    soTimeout = 3_000
-                    connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 2_000)
-                }
+            // Each client must finish its handshake before the next connects, without losing early clients.
+            held.forEachIndexed { i, socket ->
+                socket.soTimeout = 3_000
+                socket.connect(dns, 2_000)
+                assertTrue("Client ${i + 1} was not admitted", answersBlockedQuery(socket, i + 1))
             }
-            DnsTcpFrameCodec.writeFrame(held.first().getOutputStream(), query(72))
-            val first = requireNotNull(DnsTcpFrameCodec.readFrame(held.first().getInputStream()))
-            assertEquals(3, first[3].toInt() and 15)
+            // Exercise a different activity order from the connection order.
+            assertTrue("Client 2 closed before overflow", answersBlockedQuery(held[1], 71))
+            assertTrue("Client 1 closed before overflow", answersBlockedQuery(held.first(), 72))
             Socket().use { excess ->
                 excess.soTimeout = 2_000
-                val overflowAnswered = try {
-                    excess.connect(InetSocketAddress(DnsVpnAddresses.IPV4_DNS, 53), 1_000)
-                    DnsTcpFrameCodec.writeFrame(excess.getOutputStream(), query(73))
-                    DnsTcpFrameCodec.readFrame(excess.getInputStream()) != null
-                } catch (_: java.io.IOException) {
+                val admitted = try {
+                    excess.connect(dns, 1_000)
+                    answersBlockedQuery(excess, 73)
+                } catch (_: ConnectException) {
                     false
                 }
-                if (overflowAnswered) {
-                    val oldestClosed = try {
-                        DnsTcpFrameCodec.writeFrame(held[1].getOutputStream(), query(75))
-                        DnsTcpFrameCodec.readFrame(held[1].getInputStream()) == null
-                    } catch (_: java.io.IOException) {
-                        true
+
+                // HEV updates recency on I/O. Keep the extra socket open while counting survivors.
+                val closed = held.indices.filterNot { answersBlockedQuery(held[it], 100 + it) }.map { it + 1 }
+                val detail = "Overflow admitted=$admitted, closed clients=$closed"
+                assertFalse("Most recently used client was evicted. $detail", 1 in closed)
+                if (admitted) {
+                    assertEquals(detail, 1, closed.size)
+                    assertTrue("Overflow client did not survive. $detail", answersBlockedQuery(excess, 74))
+                } else if (closed.isNotEmpty()) {
+                    // HEV may start eviction before the SOCKS server releases a slot for the new client.
+                    assertEquals(detail, 1, closed.size)
+                    Socket().use { replacement ->
+                        replacement.soTimeout = 2_000
+                        replacement.connect(dns, 2_000)
+                        assertTrue("Could not refill the freed slot. $detail", answersBlockedQuery(replacement, 75))
+                        held.forEachIndexed { i, socket ->
+                            if (i + 1 !in closed) {
+                                assertTrue("Client ${i + 1} lost after refill. $detail", answersBlockedQuery(socket, 200 + i))
+                            }
+                        }
                     }
-                    assertTrue("Overflow was admitted without evicting an older session", oldestClosed)
                 }
             }
-            DnsTcpFrameCodec.writeFrame(held.first().getOutputStream(), query(74))
-            val surviving = requireNotNull(DnsTcpFrameCodec.readFrame(held.first().getInputStream()))
-            assertEquals(74, surviving[1].toInt() and 255)
-            assertEquals(3, surviving[3].toInt() and 15)
         } finally {
             held.forEach { it.close() }
             context.startService(Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
             withTimeout(15_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.STOPPED } }
         }
     }
+
+    private fun answersBlockedQuery(socket: Socket, id: Int): Boolean {
+        val wire = query(id)
+        val response = try {
+            DnsTcpFrameCodec.writeFrame(socket.getOutputStream(), wire)
+            DnsTcpFrameCodec.readFrame(socket.getInputStream()) ?: return false
+        } catch (timeout: SocketTimeoutException) {
+            throw AssertionError("No TCP DNS response for query $id on local port ${socket.localPort}", timeout)
+        } catch (_: SocketException) {
+            return false
+        }
+        assertEquals("Expected NXDOMAIN for query $id", 3,
+            DnsMessageValidator.validatedResponseCode(response, parseQuery(wire)))
+        return true
+    }
+
     private suspend fun awaitVpnRoute(context: Context) {
         withTimeout(30_000) { DnsVpnService.lifecycleStateFlow.first { it == VpnLifecycleState.RUNNING } }
         val manager = context.getSystemService(ConnectivityManager::class.java)

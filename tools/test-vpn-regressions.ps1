@@ -53,25 +53,28 @@ function Invoke-RegressionSuite {
     Invoke-RegressionGroup $classes $ExpectedCount "regressions.txt"
 }
 
-if ($LifecycleOnly) {
-    Invoke-RegressionSuite "vpn-lifecycle" @("VpnServiceIntentRecoveryInstrumentedTest") 6
-    return
-}
+. (Join-Path $PSScriptRoot "android-device.ps1")
+Invoke-WithEmulatorAwake {
+    if ($LifecycleOnly) {
+        Invoke-RegressionSuite "vpn-lifecycle" @("VpnServiceIntentRecoveryInstrumentedTest") 6
+        return
+    }
 
-if ($IncludeTunnel) {
-    Invoke-RegressionSuite "vpn-tunnel" @("VpnTunnelRegressionInstrumentedTest") 7
+    if ($IncludeTunnel) {
+        Invoke-RegressionSuite "vpn-tunnel" @("VpnTunnelRegressionInstrumentedTest") 7
+    }
+    Invoke-RegressionSuite "upstream-dns" @(
+        "BackgroundDiagnosticsInstrumentedTest",
+        "DohFailureBackoffTunInstrumentedTest",
+        "DnsUpstreamTcpTunInstrumentedTest",
+        "ResolverSelectionTunInstrumentedTest",
+        "UdpPrimaryFailoverInstrumentedTest"
+    ) 15
+    Invoke-RegressionSuite "vpn-network-recovery" @(
+        "DnsResponseCacheEvictionInstrumentedTest",
+        "DnsTcpTunInstrumentedTest",
+        "VpnTunnelIoInstrumentedTest",
+        "DnsDiagnosticsInstrumentedTest",
+        "VpnLifecycleInstrumentedTest#test03RepeatedRestartsAndStopsReturnToStableStates"
+    ) 10
 }
-Invoke-RegressionSuite "upstream-dns" @(
-    "BackgroundDiagnosticsInstrumentedTest",
-    "DohFailureBackoffTunInstrumentedTest",
-    "DnsUpstreamTcpTunInstrumentedTest",
-    "ResolverSelectionTunInstrumentedTest",
-    "UdpPrimaryFailoverInstrumentedTest"
-) 15
-Invoke-RegressionSuite "vpn-network-recovery" @(
-    "DnsResponseCacheEvictionInstrumentedTest",
-    "DnsTcpTunInstrumentedTest",
-    "VpnTunnelIoInstrumentedTest",
-    "DnsDiagnosticsInstrumentedTest",
-    "VpnLifecycleInstrumentedTest#test03RepeatedRestartsAndStopsReturnToStableStates"
-) 10

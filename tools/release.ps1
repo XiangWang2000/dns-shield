@@ -58,15 +58,22 @@ Write-Host "Baseline application ID: $($BaselineMetadata.ApplicationId)"
 Write-Host "Baseline versionCode: $($BaselineMetadata.VersionCode)"
 
 Set-Location $Root
-Write-Host "==> Running repository verification"
-& .\verify.ps1
-if ($LASTEXITCODE -ne 0) {
-    throw "Repository verification failed with exit code $LASTEXITCODE."
+function Invoke-ReleaseVerification {
+    Write-Host "==> Running repository verification"
+    & (Join-Path $Root "verify.ps1")
+    if ($LASTEXITCODE -ne 0) {
+        throw "Repository verification failed with exit code $LASTEXITCODE."
+    }
 }
 
 if ($DeviceSerial) {
-    & (Join-Path $PSScriptRoot "test-vpn-regressions.ps1") -Serial $DeviceSerial -IncludeTunnel
+    . (Join-Path $PSScriptRoot "android-device.ps1")
+    Invoke-WithEmulatorAwake {
+        Invoke-ReleaseVerification
+        & (Join-Path $PSScriptRoot "test-vpn-regressions.ps1") -Serial $DeviceSerial -IncludeTunnel
+    }
 } else {
+    Invoke-ReleaseVerification
     Write-Warning "No -DeviceSerial specified. This build does not verify VPN behavior on a device."
 }
 
