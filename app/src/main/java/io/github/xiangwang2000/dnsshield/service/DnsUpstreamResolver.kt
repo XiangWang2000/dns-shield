@@ -58,8 +58,13 @@ internal class DnsUpstreamResolver(
     private val tcpPool = DnsPlaintextSocketPool<Socket>(
         closed = { it.isClosed },
         dispose = { resolverId, socket ->
-            plaintextFallbackFence.unregisterTcpSocket(resolverId, socket)
-            try { socket.close() } catch (_: IOException) { /* Already retired. */ }
+            try {
+                socket.close()
+            } catch (_: IOException) {
+                // Already retired.
+            } finally {
+                plaintextFallbackFence.unregisterTcpSocket(resolverId, socket)
+            }
         }
     )
 

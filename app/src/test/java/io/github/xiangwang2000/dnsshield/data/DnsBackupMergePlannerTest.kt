@@ -5,49 +5,36 @@ import kotlin.test.assertEquals
 
 class DnsBackupMergePlannerTest {
     @Test
-    fun earliestNameCollisionWinsOverLaterExactResolver() {
-        val earlierNameCollision = resolver("Shared", "192.0.2.2")
-        val laterExactResolver = resolver("Shared", "192.0.2.1")
+    fun firstResolverMatchingNameOrPrimaryDeterminesConflictOrDuplicate() {
+        val incoming = resolver("Shared", "192.0.2.1")
         val payload = DnsBackupPayload(
             domainRules = emptyList(),
-            customResolvers = listOf(laterExactResolver),
+            customResolvers = listOf(incoming),
             excludedPackageNames = emptyList()
         )
 
-        val plan = DnsBackupMergePlanner.plan(
+        fun counts(first: DnsServer, second: DnsServer) = DnsBackupMergePlanner.plan(
             DnsBackupSnapshot(
                 domainRules = emptyList(),
-                dnsServers = listOf(earlierNameCollision, laterExactResolver),
+                dnsServers = listOf(first, second),
                 bypassedApps = emptyList()
             ),
             payload
+        ).counts.customResolvers
+
+        val collisions = listOf(
+            resolver("Shared", "192.0.2.2"),
+            resolver("Other", "192.0.2.1")
         )
+        for (collision in collisions) {
+            val conflict = counts(collision, incoming)
+            assertEquals(0, conflict.duplicates, collision.name)
+            assertEquals(1, conflict.conflicts, collision.name)
 
-        assertEquals(0, plan.counts.customResolvers.duplicates)
-        assertEquals(1, plan.counts.customResolvers.conflicts)
-    }
-
-    @Test
-    fun earliestPrimaryCollisionWinsOverLaterExactResolver() {
-        val earlierPrimaryCollision = resolver("Other", "192.0.2.1")
-        val laterExactResolver = resolver("Shared", "192.0.2.1")
-        val payload = DnsBackupPayload(
-            domainRules = emptyList(),
-            customResolvers = listOf(laterExactResolver),
-            excludedPackageNames = emptyList()
-        )
-
-        val plan = DnsBackupMergePlanner.plan(
-            DnsBackupSnapshot(
-                domainRules = emptyList(),
-                dnsServers = listOf(earlierPrimaryCollision, laterExactResolver),
-                bypassedApps = emptyList()
-            ),
-            payload
-        )
-
-        assertEquals(0, plan.counts.customResolvers.duplicates)
-        assertEquals(1, plan.counts.customResolvers.conflicts)
+            val duplicate = counts(incoming, collision)
+            assertEquals(1, duplicate.duplicates, collision.name)
+            assertEquals(0, duplicate.conflicts, collision.name)
+        }
     }
 
     private fun resolver(name: String, primaryIp: String) = DnsServer(

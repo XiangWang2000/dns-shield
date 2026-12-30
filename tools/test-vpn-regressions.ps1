@@ -66,10 +66,11 @@ Invoke-WithEmulatorAwake {
     Invoke-RegressionSuite "upstream-dns" @(
         "BackgroundDiagnosticsInstrumentedTest",
         "DohFailureBackoffTunInstrumentedTest",
+        "DohLoopbackInstrumentedBenchmarkTest",
         "DnsUpstreamTcpTunInstrumentedTest",
         "ResolverSelectionTunInstrumentedTest",
         "UdpPrimaryFailoverInstrumentedTest"
-    ) 15
+    ) 16
     Invoke-RegressionSuite "vpn-network-recovery" @(
         "DnsResponseCacheEvictionInstrumentedTest",
         "DnsTcpTunInstrumentedTest",

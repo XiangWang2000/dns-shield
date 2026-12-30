@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class DnsUdpUpstreamEndpoint(
     val address: InetAddress,
@@ -160,8 +161,14 @@ internal object DnsUdpUpstreamClient {
                             if (DnsMessageValidator.isValidResponse(response, query)) {
                                 lastTruncatedResponse = response
                             }
-                            if (deadline.remainingMillis() > 0L) {
-                                val tcpResponse = tcpQuery(upstream)
+                            val tcpBudgetMillis = deadline.remainingMillis() / remainingAttempts
+                            if (tcpBudgetMillis > 0L) {
+                                // A stalled TCP retry must leave time for the next resolver after DoH fallback.
+                                val tcpResponse = if (remainingAttempts == 1) {
+                                    tcpQuery(upstream)
+                                } else {
+                                    withTimeoutOrNull(tcpBudgetMillis) { tcpQuery(upstream) }
+                                }
                                 if (tcpResponse != null) {
                                     val tcpResponseCode = DnsMessageValidator.validatedResponseCode(tcpResponse, query)
                                     if (tcpResponseCode >= 0) {

@@ -14,6 +14,38 @@ Windows 請使用 Android Studio JBR。Android runner 另需 Android SDK build t
 
 這些 runner 使用一般 Debug applicationId（不是 IPv6 pass-through／VPN network recovery／Upstream DNS 等隔離套件）；請在專用測試裝置執行，避免覆蓋同簽章的既有安裝。
 
+## 正式 APK 的 DNS A/B 對照
+
+修改本機 TCP、快取或上游傳輸後，可用兩份可信的本機 APK 跑 [DnsAB](../tools/dns_ab/run.py)。兩份 APK 都要使用正式套件名稱和相容的解析器資料表。工具記錄 SHA-256 供核對，請先自行確認檔案來源。這個模式不重新建置 APK。
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope DnsAB -BaselineApk ./baseline.apk -CandidateApk ./candidate.apk
+~~~
+
+- 使用 Windows 或 Linux x86_64，將 SDK 的 platform-tools 加入 PATH，安裝專案指定的 NDK、Emulator 與 `system-images;android-35;default;x86_64`。5037、5588、5589 必須空閒。已有 ADB 伺服器時會停止測試，不會關閉其他工作階段。
+- [模擬器管理程式](../tools/emulator_lab.py)以暫時的 AOSP 映像啟動 adb root。只在新建的 AVD 安裝 APK，將測試副本的解析器改為 127.0.0.1，確認 VPN 路由，結束時回收。這會測到正式版的 DNS 資料處理，但不涵蓋預設解析器、公網 RTT 或實機續航。
+- 依 A、B、B、A 順序全新安裝。後兩輪反轉負載順序。每輪量啟動後 30 秒閒置，再暖機、執行各組查詢，最後等待 4 秒並量 45 秒閒置。請預留約 15 到 20 分鐘，期間避免同機建置。
+- [測試程式](../tools/dns_ab/probe.c)獨立於 App 程序。直接送至 VPN 的查詢包含 30% 攔截、60% 快取命中與 10% 本機上游未命中。分測 UDP、1% 與 5% 新建 TCP、重用 TCP，以及每 500 毫秒新建 TCP。混合組的新連線可以重疊，應同時看發送排程延遲。
+- 系統組透過 `android_getaddrinfofornetwork` 指定該 VPN，逐筆查詢新名稱。每次上游回覆前等待 20 毫秒。一般回覆提供 1 個位址，大型回覆先以 UDP 設 TC，再透過 TCP 提供 40 個位址。0%、1%、5% 為指定的大型回應比例，無法推算個人使用占比。
+
+每次結果在 `build/dns-ab/<run>/`。先核對 `apk.sha256`，再看 `summary.csv` 的 `round=all`。延遲合併各筆樣本，CPU 與時間則跨輪加總。分組列如 `android-large`、`mix1-tcp` 已包含於整體數字，沒有獨立 CPU 計數。大型回應占 1% 時，整體 P99 可能看不到它們，請一起核對分組和 `over_100ms`。
+
+原始 CSV 的 S 列依序為經過時間（ns）、App CPU（ms）、上游 UDP 與 TCP 次數。Q 列為序號、種類（攔截、命中、未命中、一般、大型，從 0 起算）、傳輸（UDP、新 TCP、重用 TCP、Android，從 0 起算）、耗時與排程延遲（ns）。另記錄閒置前後 TUN 收發封包數差值。CPU 讀取自 App 的 `/proc/PID/stat`，不含測試端、上游或系統解析程序。
+
+## 自動效能回歸與本機名單
+
+[VPN 裝置回歸](../tools/test-vpn-regressions.ps1)沿用 32 條連線的容量測試，量每條新連線從 connect 到收到首筆本機 NXDOMAIN 的時間。舊的循序 SOCKS 握手會多等兩次約 200 毫秒。以中位數低於 200 毫秒檢查這類退化，容許個別排程延誤。DnsAB 也對候選 APK 的新 TCP 組套用相同上限，基準 APK 允許保留舊行為。這個上限不適用於公網查詢。
+
+同一套回歸會以本機 HTTP/1.1 TLS 伺服器核對 DoH。首筆加後續 21 筆循序請求須共用一條 TLS 連線，再核對 24 筆並行回應。報告的 `DNS_SHIELD_DOH_LOOPBACK` 包含首次、重用及整批併發時間。跨裝置比較以行為和次數為準，不用固定毫秒值判斷 TLS 效能。
+
+要評估名單上限，請在已安裝 `vpnTunnelTest` 與測試 APK、已授權 VPN、沒有本機名單且 VPN 已停止的專用模擬器執行下列命令。此案例會新增並在結束時刪除自己的 5 萬筆測試名單。
+
+~~~powershell
+adb -s emulator-5584 shell am instrument -w -r -e class io.github.xiangwang2000.dnsshield.service.LocalBlocklistStartupInstrumentedBenchmarkTest io.github.xiangwang2000.dnsshield.vpntunneltest.test/androidx.test.runner.AndroidJUnitRunner
+~~~
+
+`DNS_SHIELD_LOCAL_START` 的 A 與 B 都會讀兩次 Room 並組裝政策，只有 B 在同一次啟動沿用未變動名單的索引。比較 `pair_us` 可估算政策載入的差異。`start_to_block_us` 只量當前程式從啟動服務到取得第一個攔截回覆的時間。
+
 ## Host JVM：Public Suffix resolver
 
 工具：tools/benchmark-public-suffix.ps1。

@@ -111,48 +111,26 @@ class ParentDomainMatcherTest {
     }
 
     @Test
-    fun missingBoundaryKeepsMatchingExactOnly() {
-        val candidates = mutableListOf<String>()
-        val matcher = ParentDomainMatcher(
-            exactMatcher = DomainMatcher { candidate ->
-                candidates += candidate
-                candidate == "example.com"
-            },
-            registrableDomainResolver = RegistrableDomainResolver { null }
-        )
+    fun invalidBoundariesKeepMatchingExactOnly() {
+        fun checkExactOnly(query: String, boundary: String?) {
+            val candidates = mutableListOf<String>()
+            val matcher = ParentDomainMatcher(
+                exactMatcher = DomainMatcher { candidate ->
+                    candidates += candidate
+                    candidate != query
+                },
+                registrableDomainResolver = RegistrableDomainResolver { boundary }
+            )
 
-        assertFalse(matcher.shouldBlock("ads.example.com"))
-        assertEquals(listOf("ads.example.com"), candidates)
-    }
+            val case = "query=$query, boundary=$boundary"
+            assertFalse(matcher.shouldBlock(query), case)
+            assertEquals(listOf(query), candidates, case)
+        }
 
-    @Test
-    fun unrelatedBoundaryKeepsMatchingExactOnly() {
-        val candidates = mutableListOf<String>()
-        val matcher = ParentDomainMatcher(
-            exactMatcher = DomainMatcher { candidate ->
-                candidates += candidate
-                candidate == "example.com"
-            },
-            registrableDomainResolver = RegistrableDomainResolver { "other.com" }
-        )
-
-        assertFalse(matcher.shouldBlock("ads.example.com"))
-        assertEquals(listOf("ads.example.com"), candidates)
-    }
-
-    @Test
-    fun lookalikeDomainCannotUseSuffixWithoutLabelBoundary() {
-        val candidates = mutableListOf<String>()
-        val matcher = ParentDomainMatcher(
-            exactMatcher = DomainMatcher { candidate ->
-                candidates += candidate
-                candidate == "example.com"
-            },
-            registrableDomainResolver = RegistrableDomainResolver { "example.com" }
-        )
-
-        assertFalse(matcher.shouldBlock("lookalike-example.com"))
-        assertEquals(listOf("lookalike-example.com"), candidates)
+        checkExactOnly("ads.example.com", null)
+        checkExactOnly("ads.example.com", "other.com")
+        checkExactOnly("ads.example.com", "com")
+        checkExactOnly("lookalike-example.com", "example.com")
     }
 
     @Test
@@ -188,21 +166,6 @@ class ParentDomainMatcherTest {
 
         assertFalse(matcher.shouldBlock("example.com"))
         assertEquals(listOf("example.com"), candidates)
-    }
-
-    @Test
-    fun singleLabelBoundaryKeepsMatchingExactOnly() {
-        val candidates = mutableListOf<String>()
-        val matcher = ParentDomainMatcher(
-            exactMatcher = DomainMatcher { candidate ->
-                candidates += candidate
-                candidate == "com"
-            },
-            registrableDomainResolver = RegistrableDomainResolver { "com" }
-        )
-
-        assertFalse(matcher.shouldBlock("ads.example.com"))
-        assertEquals(listOf("ads.example.com"), candidates)
     }
 
     @Test

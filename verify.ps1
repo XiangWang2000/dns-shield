@@ -1,9 +1,11 @@
 [CmdletBinding()]
 param(
     [switch]$ReuseGradleDaemon,
-    [ValidateSet("Full", "Core", "Selected", "Isolated", "Tools", "IPv6Lab")]
+    [ValidateSet("Full", "Core", "Selected", "Isolated", "Tools", "IPv6Lab", "DohHandoff", "DnsAB")]
     [string]$Scope = "Full",
-    [string[]]$Variants = @()
+    [string[]]$Variants = @(),
+    [string]$BaselineApk,
+    [string]$CandidateApk
 )
 
 $ErrorActionPreference = "Stop"
@@ -27,7 +29,17 @@ $Variants = @($Variants | ForEach-Object { $_ -split ',' })
 if (($Scope -in @("Selected", "Isolated")) -ne ($Variants.Count -gt 0)) {
     throw "Only Selected and Isolated require and accept -Variants."
 }
+if ($Scope -eq "DnsAB") {
+    if (-not $BaselineApk -or -not $CandidateApk) {
+        throw "DnsAB requires -BaselineApk and -CandidateApk."
+    }
+    $BaselineApk = (Resolve-Path -LiteralPath $BaselineApk).Path
+    $CandidateApk = (Resolve-Path -LiteralPath $CandidateApk).Path
+} elseif ($BaselineApk -or $CandidateApk) {
+    throw "Only DnsAB accepts APK paths."
+}
 if ($Scope -eq "IPv6Lab") { $Variants = @("ipv6-pass-through") }
+if ($Scope -eq "DohHandoff") { $Variants = @("upstream-dns") }
 foreach ($variant in $Variants) {
     if (-not $buildTypes.Contains($variant)) {
         throw "Unknown variant '$variant'. Expected one of: $($buildTypes.Keys -join ', ')."
@@ -83,6 +95,15 @@ if ($LASTEXITCODE -ne 0) {
 # The Gradle verifyTools task stops here. Never start another Gradle build from it.
 if ($Scope -eq "Tools") { return }
 
+if ($Scope -eq "DnsAB") {
+    . (Join-Path $Root "tools/android-device.ps1")
+    Invoke-WithEmulatorAwake {
+        & python -m tools.dns_ab.run $BaselineApk $CandidateApk
+        if ($LASTEXITCODE -ne 0) { throw "DNS A/B comparison failed: $LASTEXITCODE" }
+    }
+    return
+}
+
 # CI reuses one JVM across the isolated builds; local verification stays one-shot.
 $GradleDaemonOption = if ($ReuseGradleDaemon) { "--daemon" } else { "--no-daemon" }
 $OnWindows = $env:OS -eq "Windows_NT"
@@ -99,7 +120,7 @@ if (-not $env:JAVA_HOME -or -not (Test-Path -LiteralPath (Join-Path $env:JAVA_HO
     throw "JAVA_HOME is invalid and Android Studio JBR was not found."
 }
 
-if ($Scope -notin @("Isolated", "IPv6Lab")) {
+if ($Scope -notin @("Isolated", "IPv6Lab", "DohHandoff")) {
     Write-Host "==> Gradle build and tests"
     & $GradleWrapper $GradleDaemonOption --console=plain `
         :app:assembleDebug `
@@ -126,6 +147,14 @@ if ($Scope -eq "IPv6Lab") {
     Write-Host "==> Controlled IPv6 emulator tests"
     & python -m tools.ipv6lab.run
     if ($LASTEXITCODE -ne 0) { throw "Controlled IPv6 verification failed: $LASTEXITCODE" }
+}
+
+if ($Scope -eq "DohHandoff") {
+    . (Join-Path $Root "tools/android-device.ps1")
+    Invoke-WithEmulatorAwake {
+        & python -m tools.doh_handoff
+        if ($LASTEXITCODE -ne 0) { throw "Strict DoH handoff verification failed: $LASTEXITCODE" }
+    }
 }
 
 Write-Host "Verification passed."

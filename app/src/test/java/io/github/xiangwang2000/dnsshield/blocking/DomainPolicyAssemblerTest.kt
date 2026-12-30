@@ -33,6 +33,7 @@ class DomainPolicyAssemblerTest {
         assertEquals(CompiledBlocklistStatus.Loaded(entryCount = 4), assembly.compiledBlocklistStatus)
         assertTrue(assembly.matcher.shouldBlock("admob.com"))
         assertTrue(assembly.matcher.shouldBlock("github.com"))
+        assertFalse(assembly.matcher.shouldBlock("cdn.github.com"))
         assertFalse(assembly.matcher.shouldBlock("example.com"))
     }
 

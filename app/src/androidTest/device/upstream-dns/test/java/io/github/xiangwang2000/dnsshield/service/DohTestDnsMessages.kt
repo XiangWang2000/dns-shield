@@ -21,3 +21,13 @@ internal fun buildDnsQuery(domain: String, transactionId: Int, queryType: Int = 
     output.write(byteArrayOf(0x00, 0x01))
     return output.toByteArray()
 }
+
+internal fun buildLocalDohResponse(query: ByteArray): ByteArray {
+    val output = ByteArrayOutputStream()
+    output.write(query.copyOfRange(0, 2))
+    output.write(byteArrayOf(0x81.toByte(), 0x80.toByte(), 0, 1, 0, 1, 0, 0, 0, 0))
+    output.write(query.copyOfRange(12, query.size))
+    output.write(byteArrayOf(0xc0.toByte(), 0x0c, 0, 1, 0, 1))
+    output.write(byteArrayOf(0, 0, 0, 60, 0, 4, 192.toByte(), 0, 2, 53))
+    return output.toByteArray()
+}

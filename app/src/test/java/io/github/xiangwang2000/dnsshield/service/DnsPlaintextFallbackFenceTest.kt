@@ -74,6 +74,34 @@ class DnsPlaintextFallbackFenceTest {
     }
 
     @Test
+    fun cancelledLeaseCannotRegisterAfterSocketCleanup() {
+        val fence = DnsPlaintextFallbackFence()
+        assertTrue(fence.applyStoredPolicy(1, 0, true))
+        var closeCalls = 0
+        val socket = object : Socket() {
+            override fun close() {
+                closeCalls++
+                super.close()
+            }
+        }
+        socket.use {
+            val registered = fence.registerTcpSocketIfAllowed(1, true, {
+                // Run cancellation and pool cleanup between the permit check and insertion.
+                if (!socket.isClosed) {
+                    socket.close()
+                    fence.unregisterTcpSocket(1, socket)
+                }
+                true
+            }, socket)
+            assertFalse(registered)
+            val closedBeforeStrict = closeCalls
+            assertTrue(fence.requestPolicy(1, 1, false))
+            fence.closeSocketsIfStillStrict(1, 1)
+            assertTrue(closeCalls == closedBeforeStrict, "Strict cleanup found a retired socket")
+        }
+    }
+
+    @Test
     fun strictSelectionClosesRegisteredTcpSocketBeforeConnect() {
         val resolverId = 42
         val fence = DnsPlaintextFallbackFence()

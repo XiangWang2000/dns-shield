@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -93,6 +94,10 @@ internal class RejectingTlsServer(
             allHandshakesFinished.await(SERVER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS))
         assertFalse("The client accepted the untrusted test certificate", handshakeSucceeded.get())
         assertNotNull("Expected the client to reject the self-signed test certificate", handshakeFailure.get())
+    }
+
+    fun assertAwaitingLastConnection() {
+        assertEquals("Unexpected TLS connection before the post-handoff query", 1L, allAccepted.count)
     }
 
     fun assertExpectedConnectionsCompleted() {

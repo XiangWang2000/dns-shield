@@ -78,7 +78,13 @@ DNS Shield 是 DNS 層工具：VPN 只攔截送往本機虛擬 IPv4／IPv6 DNS �
 | Core | 執行共用前置檢查、Debug 建置、Lint 與 JVM 測試。 |
 | Selected | 執行 Core，再建置指定隔離變體的 APK。 |
 | Isolated | 執行共用前置檢查，只建置指定隔離變體的 APK。 |
+| DnsAB | 執行共用前置檢查，再用 `-BaselineApk` 與 `-CandidateApk` 指定的本機 APK 跑[正式 APK 的 DNS A/B 對照](benchmarks.md)。只使用新建的模擬器。 |
+| DohHandoff | 建置 upstream-dns 隔離 APK，在暫時的 API 35 模擬器上測試嚴格 DoH 雙向切換。 |
 | IPv6Lab | 執行共用前置檢查，建置 IPv6 隔離 APK，在暫時的 API 35 模擬器上執行[受控網路測試](ipv6-pass-through.md)並核對閘道紀錄。 |
+
+執行 `./verify.ps1 -Scope DohHandoff` 前，請安裝 `system-images;android-35;default;x86_64`，將同一份 SDK 的 `platform-tools` 加入 PATH，並確認 5037、5588、5589 連接埠未使用。測試只控制新建的 AVD。Android 須能上網驗證 Wi-Fi 與行動網路，嚴格 DoH 查詢使用本機 TLS 測試伺服器。
+
+[切換工具](../tools/doh_handoff.py) 會等到 Wi-Fi 是預設網路且行動網路已驗證，才啟動 VPN。收到本次查詢的切換訊號後關閉 Wi-Fi，驗證通過且行動網路成為預設網路後，再反向測試。任一階段失敗即停止。紀錄位於 `build/doh-handoff/`。這個流程驗證模擬器雙向切換，無法涵蓋真實電信網路的斷線與重連。
 
 只檢查工具與資料時，可以從 Android Studio 的 Gradle verification 群組執行 [verifyTools](../build.gradle.kts)，或直接執行 `./verify.ps1 -Scope Tools`。後者不需要啟動 Gradle。兩種入口都需要 Python 3 和 PowerShell。Windows 使用 Windows PowerShell，其他平台使用 pwsh。開發時可以一起指定 JVM 測試。
 

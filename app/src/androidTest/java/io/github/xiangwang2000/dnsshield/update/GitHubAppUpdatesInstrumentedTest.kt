@@ -70,21 +70,15 @@ class GitHubAppUpdatesInstrumentedTest {
     }
 
     @Test
-    fun highestSemanticVersionWinsOverMostRecentlyCreatedRelease() = runBlocking {
-        val result = updates(
-            releasesJson(releaseJson(tag = "v1.9.5"), releaseJson(tag = "v1.10.0"))
-        ).check("1.9.4")
-
-        assertEquals("1.10.0", result?.versionName)
-    }
-
-    @Test
-    fun backfilledOlderReleaseDoesNotHideNewerSemanticVersion() = runBlocking {
-        val result = updates(
-            releasesJson(releaseJson(tag = "v1.10.0"), releaseJson(tag = "v1.9.5"))
-        ).check("1.9.5")
-
-        assertEquals("1.10.0", result?.versionName)
+    fun highestSemanticVersionWinsRegardlessOfReleaseOrder() = runBlocking {
+        val older = releaseJson(tag = "v1.9.5")
+        val newer = releaseJson(tag = "v1.10.0")
+        val backfilled = releasesJson(older, newer)
+        val newestFirst = releasesJson(newer, older)
+        for (current in listOf("1.9.4", "1.9.5")) {
+            assertEquals("backfilled, current=$current", "1.10.0", updates(backfilled).check(current)?.versionName)
+            assertEquals("newest first, current=$current", "1.10.0", updates(newestFirst).check(current)?.versionName)
+        }
     }
 
     @Test
@@ -100,36 +94,21 @@ class GitHubAppUpdatesInstrumentedTest {
     }
 
     @Test
-    fun newerReleaseWithoutApkAssetFails() {
-        assertThrows(IOException::class.java) {
-            runBlocking {
-                updates(releasesJson(releaseJson(assetName = "other.apk"))).check("1.5.0")
-            }
-        }
-    }
-
-    @Test
-    fun nonOfficialOrHttpAssetUrlFails() {
-        val invalidUrls = listOf(
-            "http://github.com/XiangWang2000/dns-shield/releases/download/v1.6.0/app-release.apk",
-            "https://example.com/XiangWang2000/dns-shield/releases/download/v1.6.0/app-release.apk",
-            "https://github.com/XiangWang2000/dns-shield/releases/download/v1.6.0/other.apk"
+    fun invalidReleaseAssetsFailBeforeDownload() {
+        val invalidAssets = listOf(
+            "missing APK" to releaseJson(assetName = "other.apk"),
+            "bad digest" to releaseJson(digest = "sha256:xyz"),
+            "HTTP" to releaseJson(assetUrl = officialUrl("v1.6.0").replace("https:", "http:")),
+            "wrong host" to releaseJson(assetUrl = officialUrl("v1.6.0").replace("github.com", "example.com")),
+            "wrong file" to releaseJson(assetUrl = officialUrl("v1.6.0").replace("app-release.apk", "other.apk"))
         )
-        for (url in invalidUrls) {
-            assertThrows(IOException::class.java) {
-                runBlocking {
-                    updates(releasesJson(releaseJson(assetUrl = url))).check("1.5.0")
-                }
+        for ((case, release) in invalidAssets) {
+            val requests = AtomicInteger()
+            val service = updates(releasesJson(release), apkRequests = requests)
+            assertThrows(case, IOException::class.java) {
+                runBlocking { service.check("1.5.0") }
             }
-        }
-    }
-
-    @Test
-    fun malformedSha256FailsBeforeDownload() {
-        assertThrows(IOException::class.java) {
-            runBlocking {
-                updates(releasesJson(releaseJson(digest = "sha256:xyz"))).check("1.5.0")
-            }
+            assertEquals(case, 0, requests.get())
         }
     }
 
@@ -146,14 +125,21 @@ class GitHubAppUpdatesInstrumentedTest {
     }
 
     @Test
-    fun sha256MismatchDeletesPartialDownload() = runBlocking {
-        val service = updates(releasesJson(releaseJson(digest = "sha256:" + "0".repeat(64))))
-        val update = service.check("1.5.0")!!
-
-        assertThrows(IOException::class.java) {
-            runBlocking { service.download(update, cacheDir) }
+    fun invalidDownloadIsRejectedAndRemovedFromCache() {
+        val invalidDownloads = listOf(
+            "digest mismatch" to releaseJson(digest = "sha256:" + "0".repeat(64)),
+            "oversized" to releaseJson(size = (APK_BYTES.size - 1).toLong())
+        )
+        for ((case, release) in invalidDownloads) {
+            val requests = AtomicInteger()
+            val service = updates(releasesJson(release), apkRequests = requests)
+            val update = runBlocking { service.check("1.5.0") }!!
+            assertThrows(case, IOException::class.java) {
+                runBlocking { service.download(update, cacheDir) }
+            }
+            assertEquals(case, 1, requests.get())
+            assertTrue(case, cacheDir.listFiles()!!.isEmpty())
         }
-        assertTrue(cacheDir.listFiles().orEmpty().isEmpty())
     }
 
     @Test
@@ -221,20 +207,6 @@ class GitHubAppUpdatesInstrumentedTest {
             runBlocking { updates(atLimit + " ", gzip = gzip).check("1.5.0") }
         }
         assertEquals("GitHub release metadata was too large", failure.message)
-    }
-
-    @Test
-    fun oversizedDownloadIsStoppedAndDeleted() = runBlocking {
-        val service = updates(
-            releasesJson(releaseJson(size = (APK_BYTES.size - 1).toLong())),
-            assetBytes = APK_BYTES
-        )
-        val update = service.check("1.5.0")!!
-
-        assertThrows(IOException::class.java) {
-            runBlocking { service.download(update, cacheDir) }
-        }
-        assertTrue(cacheDir.listFiles().orEmpty().isEmpty())
     }
 
     private fun updates(

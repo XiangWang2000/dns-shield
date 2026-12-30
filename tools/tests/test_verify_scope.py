@@ -42,6 +42,10 @@ class VerifyScopeTest(unittest.TestCase):
             tools = root / "tools"
             tools.mkdir()
             (tools / "sample.ps1").write_text("if (" if invalid_script else "", encoding="utf-8")
+            (tools / "android-device.ps1").write_text(
+                'function Invoke-WithEmulatorAwake([scriptblock]$Run) { & $Run }', encoding="utf-8")
+            for apk in ("base.apk", "test build.apk"):
+                (root / apk).touch()
             assets = root / "app/src/main/assets"
             assets.mkdir(parents=True)
             for name in ("active.bin", "public_suffix.bin"):
@@ -150,20 +154,35 @@ class VerifyScopeTest(unittest.TestCase):
                       "verify_active_blocklist_asset.py"):
             self.assertIn(check, result.stdout)
 
-    def test_ipv6_lab_requires_explicit_opt_in_and_successful_build(self):
-        runner = "-m tools.ipv6lab.run"
-        for options, failure, success, launched in (
-            ("-Scope IPv6Lab", "", True, True),
-            ("-Scope IPv6Lab", runner, False, True),
-            ("-Scope IPv6Lab", "assembleIpv6PassThroughTest", False, False),
-            ("-Scope Isolated -Variants ipv6-pass-through", "", True, False),
+    def test_network_labs_require_explicit_opt_in_and_successful_builds(self):
+        for scope, variant, task, runner in (
+            ("IPv6Lab", "ipv6-pass-through", "assembleIpv6PassThroughTest", "-m tools.ipv6lab.run"),
+            ("DohHandoff", "upstream-dns", "assembleUpstreamDnsTest", "-m tools.doh_handoff"),
         ):
-            with self.subTest(options=options, failure=failure):
-                result, calls = self.run_verifier(options, failure)
-                self.assertEqual(result.returncode == 0, success, result.stderr)
-                self.assertEqual(len(calls), 1)
-                self.assertIn(":app:assembleIpv6PassThroughTestAndroidTest", calls[0])
-                self.assertEqual(runner in result.stdout, launched)
+            for options, failure, success, launched in (
+                (f"-Scope {scope}", "", True, True),
+                (f"-Scope {scope}", runner, False, True),
+                (f"-Scope {scope}", task, False, False),
+                (f"-Scope Isolated -Variants {variant}", "", True, False),
+            ):
+                with self.subTest(options=options, failure=failure):
+                    result, calls = self.run_verifier(options, failure)
+                    self.assertEqual(result.returncode == 0, success, result.stderr)
+                    self.assertEqual(len(calls), 1)
+                    self.assertIn(f":app:{task}AndroidTest", calls[0])
+                    self.assertEqual(runner in result.stdout, launched)
+
+    def test_dns_comparison_is_opt_in_and_never_rebuilds_its_inputs(self):
+        options = "-BaselineApk base.apk -CandidateApk 'test build.apk'"
+        for args, ok in (("-Scope DnsAB " + options, True), ("-Scope DnsAB", False),
+                         ("-Scope DnsAB -BaselineApk base.apk", False), (options, False)):
+            with self.subTest(args=args):
+                result, calls = self.run_verifier(args)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                self.assertFalse(calls)
+                self.assertEqual("-m tools.dns_ab.run" in result.stdout, ok)
+                if ok:
+                    self.assertIn("test build.apk", result.stdout)
 
     def test_preflight_failures_stop_before_gradle(self):
         for args, diagnostic in (({"invalid_script": True}, "sample.ps1"),
@@ -203,6 +222,7 @@ class VerifyScopeTest(unittest.TestCase):
         for result in (full, core, isolated):
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("tools.ipv6lab.run", full.stdout)
+        self.assertNotIn("tools.dns_ab.run", full.stdout)
         self.assertEqual(len(full_calls), 6)
         self.assertTrue(all("--no-daemon" in call for call in full_calls))
         full_calls = [call.replace("--no-daemon", "--daemon") for call in full_calls]

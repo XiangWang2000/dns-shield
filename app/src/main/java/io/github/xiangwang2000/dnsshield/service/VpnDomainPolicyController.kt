@@ -44,15 +44,21 @@ internal class VpnDomainPolicyController(
         }
     }
 
-    suspend fun reloadDomainPolicy(requestGeneration: Long? = null) {
+    suspend fun reloadDomainPolicy(
+        requestGeneration: Long? = null,
+        startupLists: StartupLocalBlocklists = StartupLocalBlocklists()
+    ) {
         domainPolicyReloadMutex.withLock {
-            reloadDomainPolicySnapshot(requestGeneration)
+            reloadDomainPolicySnapshot(requestGeneration, startupLists)
         }
     }
 
-    private suspend fun reloadDomainPolicySnapshot(requestGeneration: Long?) {
+    private suspend fun reloadDomainPolicySnapshot(
+        requestGeneration: Long?,
+        startupLists: StartupLocalBlocklists
+    ) {
         try {
-            val (assembly, rejectedRuleCount, enabledLocalBlocklistIds) = policyLoader.load()
+            val (assembly, rejectedRuleCount, enabledLocalBlocklistIds) = policyLoader.load(startupLists)
             if (requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return
             withContext(Dispatchers.Main.immediate) {
                 if (requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return@withContext

@@ -380,7 +380,8 @@ class CiRoutingTest(unittest.TestCase):
         self.assertIn("[int]$sdk -ne 35", script)
         self.assertIn("$env:GITHUB_ACTIONS -eq 'true'", script)
         self.assertLess(script.index("Restore-CiLauncher $device"), script.index("Invoke-RegressionGroup $classes"))
-        for name in ("DohFailureBackoffTunInstrumentedTest", "UdpPrimaryFailoverInstrumentedTest",
+        for name in ("DohFailureBackoffTunInstrumentedTest", "DohLoopbackInstrumentedBenchmarkTest",
+                     "UdpPrimaryFailoverInstrumentedTest",
                      "DnsResponseCacheEvictionInstrumentedTest", "DnsTcpTunInstrumentedTest",
                      "Test-InstrumentationPassed"):
             self.assertIn(name, script)
