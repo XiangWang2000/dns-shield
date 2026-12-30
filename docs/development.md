@@ -115,6 +115,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions
 powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/test-vpn-regressions.ps1 -Serial emulator-5584 -IncludeTunnel
 ~~~
 
+Windows 執行上述回歸測試或指定 `-DeviceSerial` 的發版前驗證時會暫時防止主機自動睡眠，不會讓螢幕保持常亮。如果主機曾在測試中休眠，喚醒後連單一 TCP 連線都無法完成握手，請先保留失敗紀錄，再重啟專用模擬器，用同一份 APK 重測。
+
 CI 在啟動 Gradle 或模擬器前，會依 [app/build.gradle.kts](../app/build.gradle.kts) 的版本[檢查 NDK](../tools/android_ndk.py)。版本、`ndk-build` 和 `clang` 都符合時直接使用。需要安裝時會呼叫 `sdkmanager`，最多嘗試三次，每次限時 4 分鐘。安裝後仍會核對版本與工具，失敗時中止該工作。
 
 CI 的 upstream 工作會先建好兩組 APK 並停止 Gradle daemon，再啟動 API 35 模擬器。網路復原測試前，只有唯一焦點為 Launcher3 無回應視窗時才會重啟桌面一次。若桌面未恢復或有其他無回應視窗，請查看 CI 的 `mCurrentFocus` 紀錄。測試失敗不會自動重跑。
@@ -153,6 +155,8 @@ API 35 模擬器已在受控雙棧及 IPv6-only 網路（有、無 464XLAT）驗
 UDP DNS 查詢上限為 4 KiB，DNS-over-TCP 可接受最多 65,535 bytes 的查詢。App 設定的解析器若需使用未加密備援，超過 UDP 上限的查詢會以 TCP 送到上游。
 
 明文 UDP 與 TCP 各保留最多 4 個閒置 socket，每個 socket 同時只處理一筆查詢。借出時檢查建立時間，滿 2 秒或已傳送 8 次就不再重用。每次借用都會重新檢查明文政策，並避免在同一 socket 上重複使用交易 ID。SIG(0) 查詢及原文重試會建立新 socket。TCP 遇到已關閉的閒置連線時，可在原有期限內重連一次。
+
+HEV 只對 App 自己的本機 SOCKS 伺服器啟用 `pipeline`。HEV 會連續送出認證方式、帳密與 CONNECT，避免前兩段因 `MSG_MORE` 等待送出。伺服器仍會依序檢查認證與虛擬 DNS 目的地。
 
 原生 TCP 封包緩衝區只在同步寫入 TUN 期間借用。上游 TCP 和 SOCKS 回覆透過 `SocketChannel` 分段寫入長度前綴與原始 DNS 內容，持續寫到所有片段送完。上游若需改寫交易 ID 或 EDNS 長度，會用小型片段替換對應欄位。原始查詢保持不變，SIG(0) 仍保留完整原文。這省去應用層組框時的整包複製，跨回呼保留的封包、快取副本及底層系統 I/O 仍可能複製資料。
 

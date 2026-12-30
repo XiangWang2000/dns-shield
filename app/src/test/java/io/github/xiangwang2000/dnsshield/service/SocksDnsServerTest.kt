@@ -1,5 +1,6 @@
 package io.github.xiangwang2000.dnsshield.service
 
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.ConnectException
@@ -43,6 +44,28 @@ class SocksDnsServerTest {
                 awaitClosed(socket)
             }
         }
+    }
+
+    @Test
+    fun pipelinedHandshakeChecksCredentialsAndDestinationBeforeReadingDns() {
+        val greeting = byteArrayOf(5, 1, 2)
+        val request = byteArrayOf(5, 1, 0, 1)
+        val frame = byteArrayOf(0, 2, 42, 43)
+        val authenticated = byteArrayOf(5, 2, 1, 0)
+        fun connectReply(status: Byte) = byteArrayOf(5, status, 0, 1, 0, 0, 0, 0, 0, 0)
+
+        fun checkPipeline(password: String, endpoint: ByteArray, accepted: Boolean, expectedReply: ByteArray) {
+            val credentials = byteArrayOf(1, 1) + "u".toByteArray() + byteArrayOf(1) + password.toByteArray()
+            val input = DataInputStream((greeting + credentials + request + endpoint + frame).inputStream())
+            val output = ByteArrayOutputStream()
+            assertEquals(accepted, SocksDnsHandshake.negotiate(input, output, "u", "p"))
+            assertContentEquals(expectedReply, output.toByteArray())
+            assertContentEquals(if (password == "p") frame else request + endpoint + frame, input.readBytes())
+        }
+
+        checkPipeline("p", dnsEndpoint, true, authenticated + connectReply(0))
+        checkPipeline("x", dnsEndpoint, false, byteArrayOf(5, 2, 1, 1))
+        checkPipeline("p", dnsIpv4 + byteArrayOf(0, 54), false, authenticated + connectReply(2))
     }
 
     @Test

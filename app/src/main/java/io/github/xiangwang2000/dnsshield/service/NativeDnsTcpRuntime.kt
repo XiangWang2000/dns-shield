@@ -66,6 +66,8 @@ internal class NativeDnsTcpRuntime(
                 socks5:
                   address: 127.0.0.1
                   port: ${bridge.port}
+                  # HEV uses MSG_MORE for both auth writes. Send CONNECT before waiting for replies.
+                  pipeline: true
                   username: '${bridge.username}'
                   password: '${bridge.password}'
                 misc:

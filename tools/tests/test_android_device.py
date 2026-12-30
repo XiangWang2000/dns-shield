@@ -21,6 +21,47 @@ class AndroidDeviceTest(unittest.TestCase):
             errors="replace", timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_emulator_run_skips_windows_api_on_other_hosts(self):
+        self.run_script(r"""
+            function Add-Type { throw "Unexpected Windows API" }
+            if ((Invoke-WithEmulatorAwake { 'ran' }) -ne 'ran') { throw 'Skipped body' }
+            $caught = $false
+            try { Invoke-WithEmulatorAwake { throw 'failed test' } }
+            catch { if ($_.Exception.Message -ne 'failed test') { throw }; $caught = $true }
+            if (-not $caught) { throw 'Failure swallowed' }
+        """, OS="Linux")
+
+    @unittest.skipUnless(os.name == "nt", "Requires the Windows execution state API")
+    def test_emulator_run_restores_windows_power_request_on_success_and_failure(self):
+        self.run_script(r"""
+            $continuous = 2147483648
+            $required = $continuous -bor 1
+            foreach ($fail in @($false, $true)) {
+                $caught = $false
+                try {
+                    Invoke-WithEmulatorAwake {
+                        if ([DnsShield.Power]::SetThreadExecutionState($required) -ne $required) {
+                            throw 'System request missing or display request added'
+                        }
+                        if ($fail) { throw 'failed test' }
+                    }
+                } catch {
+                    if ($_.Exception.Message -ne 'failed test') { throw }
+                    $caught = $true
+                }
+                if ($caught -ne $fail) { throw 'Incorrect failure result' }
+                if ([DnsShield.Power]::SetThreadExecutionState($continuous) -ne $continuous) {
+                    throw 'Power request leaked'
+                }
+            }
+            Invoke-WithEmulatorAwake {
+                Invoke-WithEmulatorAwake {}
+                if ([DnsShield.Power]::SetThreadExecutionState($required) -ne $required) {
+                    throw 'Nested call cleared the original request'
+                }
+            }
+        """)
+
     def test_raw_instrumentation_requires_complete_unskipped_results(self):
         self.run_script(r"""
             $passed = "INSTRUMENTATION_STATUS_CODE: 0"
