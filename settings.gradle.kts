@@ -1,10 +1,21 @@
 pluginManagement {
+  val ksp = "com.google.devtools.ksp"
+  // The KSP marker POM only points to this same-version implementation on Maven Central.
+  resolutionStrategy {
+    eachPlugin {
+      if (requested.id.id == ksp && requested.version != null) {
+        useModule("$ksp:symbol-processing-gradle-plugin:${requested.version}")
+      }
+    }
+  }
+
   repositories {
     google {
       content {
         includeGroupByRegex("com\\.android.*")
         includeGroupByRegex("com\\.google.*")
         includeGroupByRegex("androidx.*")
+        excludeGroup(ksp)
       }
     }
     mavenCentral()
@@ -17,7 +28,9 @@ pluginManagement {
 dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
-    google()
+    google {
+      content { excludeGroup("com.google.devtools.ksp") }
+    }
     mavenCentral()
   }
 }

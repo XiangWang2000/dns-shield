@@ -332,6 +332,17 @@ class CiRoutingTest(unittest.TestCase):
         self.assertCountEqual(re.findall(r"\.(\w+InstrumentedTest)\"", before), counts.keys())
         self.assertIn(') 7 "unapproved.txt"', before)
 
+    def test_ksp_repository_policy(self):
+        settings = (ci.ROOT / "settings.gradle.kts").read_text(encoding="utf-8")
+        plugins, _, dependencies = settings.partition("dependencyResolutionManagement")
+        self.assertIn('val ksp = "com.google.devtools.ksp"', plugins)
+        self.assertIn('requested.id.id == ksp', plugins)
+        self.assertIn('useModule("$ksp:symbol-processing-gradle-plugin:${requested.version}")', plugins)
+        self.assertIn("gradlePluginPortal()", plugins)
+        for section, group in ((plugins, 'ksp'), (dependencies, '"com.google.devtools.ksp"')):
+            self.assertIn("mavenCentral()", section)
+            self.assertRegex(section, r'google\s*\{\s*content\s*\{[^{}]*' + re.escape(f'excludeGroup({group})'))
+
     def test_ndk_is_ready_before_gradle_or_emulator_in_all_android_jobs(self):
         workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         for job, first_build in (("android", "Verify repository"), ("api24", "Run Room and migration smoke"),
