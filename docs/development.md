@@ -6,6 +6,8 @@
 
 使用 JDK 21；Windows 優先採用 Android Studio 內附 JBR。專案另需 Android SDK Platform 37.1、NDK 27.2.12479018、Python 3、PowerShell 7 與 Git。Gradle Wrapper 和 Android／Python 依賴版本由 repository 固定。
 
+KSP 的版本由 `gradle/libs.versions.toml` 指定。[Gradle 設定](../settings.gradle.kts) 直接解析同版本的 `com.google.devtools.ksp:symbol-processing-gradle-plugin`，省去外掛標記檔的請求。KSP 的外掛與專案依賴都略過 Google Maven，避免這個未提供 KSP 的來源暫時出錯時，Gradle 還沒查詢 Maven Central 就停止。若日後 KSP 更換實作座標，升級時需對照新版本的標記 POM 更新對應。
+
 新 checkout 請初始化遞迴子模組：
 
 ~~~powershell
