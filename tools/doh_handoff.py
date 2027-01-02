@@ -25,6 +25,16 @@ def validated_networks(dump):
     return active, transports
 
 
+def wait_for_phone():
+    # sys.boot_completed does not guarantee that svc data can reach telephony.
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if adb("shell", "service", "check", "phone") == "Service phone: found":
+            return
+        time.sleep(0.5)
+    raise RuntimeError("Before VPN: phone service unavailable, cannot enable cellular data")
+
+
 def wait_for_source(source):
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
@@ -81,6 +91,7 @@ def main():
             apk, = (ROOT / "app/build/outputs/apk" / folder / "upstreamDnsTest").glob("*.apk")
             if "Success" not in adb("install", "-t", apk, timeout=60):
                 raise RuntimeError(f"Failed to install {apk.name}")
+        wait_for_phone()
         if not owned(*lab):
             raise RuntimeError("Lab emulator changed before network setup")
         adb("shell", "cmd", "appops", "set", "--user", "current", PACKAGE, "ACTIVATE_VPN", "allow")

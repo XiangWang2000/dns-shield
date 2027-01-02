@@ -63,8 +63,7 @@ class DashboardUsabilityInstrumentedTest {
         ui.clickVisible("add_dns_button", "control_center_list")
         val fallbackSwitch = ui.requireNode("dialog_plaintext_fallback_switch")
         assertTrue(fallbackSwitch.isCheckable)
-        @Suppress("DEPRECATION")
-        val plaintextEnabled = fallbackSwitch.isChecked
+        val plaintextEnabled = fallbackSwitch.checkedCompat
         assertFalse("A new resolver must use encrypted DNS by default", plaintextEnabled)
         ui.setText("dialog_dns_name_input", "My resolver")
         ui.setText("dialog_dns_primary_input", "8.8.8.8")
@@ -116,7 +115,6 @@ class DashboardUsabilityInstrumentedTest {
     }
 
     // The Boolean accessor is needed on the supported API 24-35 devices.
-    @Suppress("DEPRECATION")
     @Test
     fun resolverSelectionAndFallbackHaveSeparateActions() {
         val selections = AtomicInteger()
@@ -134,7 +132,7 @@ class DashboardUsabilityInstrumentedTest {
         ui.click("select_dns_1")
         ui.waitUntil { selections.get() == 1 }
         assertEquals(1, fallbackChanges.get())
-        assertTrue("Selection must expose native radio state", ui.requireNode("select_dns_1").let { it.isCheckable && it.isChecked })
+        assertTrue("Selection must expose native radio state", ui.requireNode("select_dns_1").let { it.isCheckable && it.checkedCompat })
     }
 
     @Test
@@ -673,7 +671,6 @@ class DashboardUsabilityInstrumentedTest {
     }
 
     // The Boolean accessor is needed on the supported API 24-35 devices.
-    @Suppress("DEPRECATION")
     @Test
     fun subdomainOptionExposesItsLabelAndToggleStateOnTheWholeRow() {
         render()
@@ -683,11 +680,41 @@ class DashboardUsabilityInstrumentedTest {
         val option = ui.requireNode("domain_rule_include_subdomains")
         assertTrue(ui.textIn(option).contains(localizedString(R.string.management_include_subdomains)))
         assertTrue(option.isCheckable)
-        assertFalse(option.isChecked)
+        assertFalse(option.checkedCompat)
         ui.click("domain_rule_include_subdomains")
-        ui.waitUntil { ui.requireNode("domain_rule_include_subdomains").isChecked }
+        ui.waitUntil { ui.requireNode("domain_rule_include_subdomains").checkedCompat }
         assertTrue(ui.textIn(ui.requireNode("domain_rule_include_subdomains")).contains(localizedString(R.string.management_include_subdomains)))
         ui.capture("subdomain-labelled-switch.png")
+    }
+
+    @Test
+    fun excludedAppWithoutLauncherEntryCanBeFoundAndRemoved() {
+        val missing = AppInfo(
+            packageName = "org.example.no_launcher",
+            appName = "Saved app",
+            isBypassed = true,
+            hasLauncherEntry = false
+        )
+        val state = mutableStateOf(DnsShieldUiState(filteredApps = listOf(missing), infoCardVisible = false))
+        val toggled = AtomicReference<Triple<String, String, Boolean>?>(null)
+        render(state = state, onToggleApp = { packageName, appName, enabled ->
+            toggled.set(Triple(packageName, appName, enabled))
+            state.value = state.value.copy(filteredApps = emptyList())
+        })
+        ui.click("tab_exempt")
+
+        val row = "checkbox_org.example.no_launcher"
+        ui.waitUntil { ui.findNode(row) != null }
+        assertTrue(ui.requireNode(row).checkedCompat)
+        assertTrue(
+            ui.textIn(ui.requireNode(row)).contains(
+                localizedString(R.string.management_excluded_app_unavailable)
+            )
+        )
+        ui.clickVisible(row, "app_exempt_list")
+        ui.waitUntil { ui.findNode(row) == null && toggled.get() != null }
+
+        assertEquals(Triple("org.example.no_launcher", "Saved app", false), toggled.get())
     }
 
     @Test
@@ -723,12 +750,50 @@ class DashboardUsabilityInstrumentedTest {
         ui.waitUntil { ui.findNode("allow_blocked_30")?.isEnabled == true }
     }
 
+    @Test
+    fun staleDeleteShowsConflictAndKeepsTheUpdatedRule() {
+        val rule = UserDomainRuleEntity(domain = "updated.example.com", action = "BLOCK", includeSubdomains = false)
+        val state = mutableStateOf(DnsShieldUiState(userDomainRules = listOf(rule)))
+        render(state = state, onDeleteRule = { requested ->
+            state.value = state.value.copy(userDomainRules = listOf(requested.copy(action = "ALLOW", revision = "new")))
+            false
+        })
+        ui.click("tab_domain_rules")
+        ui.scrollTextVisible(rule.domain, "domain_rules_list")
+        ui.clickText(localizedString(R.string.management_domain_rule_delete_description, rule.domain))
+        ui.clickText(localizedString(R.string.management_delete_rule))
+        ui.waitUntil { ui.countText(localizedString(R.string.domain_rule_delete_conflict)) == 1 }
+        ui.clickText(localizedString(R.string.management_cancel))
+        ui.waitUntil { ui.countText(rule.domain) == 1 }
+        assertEquals("ALLOW", state.value.userDomainRules.single().action)
+    }
+
+    @Test
+    fun reloadFailureCanBeRetriedWithoutStoppingTheTunnel() {
+        val current = mutableStateOf(DnsShieldUiState(
+            vpnLifecycleState = VpnLifecycleState.RUNNING,
+            rulePolicyStatus = RulePolicyStatus(reloadError = "read failed")
+        ))
+        render(state = current, onRetryRules = {
+            current.value = current.value.copy(rulePolicyStatus = RulePolicyStatus())
+        })
+        ui.scrollVisible("retry_rule_reload", "control_center_list")
+        ui.capture("retry-rule-reload.png")
+        ui.click("retry_rule_reload")
+        ui.waitUntil { ui.findNode("rule_policy_warning") == null }
+        assertNull(current.value.rulePolicyStatus.reloadError)
+        assertEquals(VpnLifecycleState.RUNNING, current.value.vpnLifecycleState)
+    }
+
     private fun render(
+        onRetryRules: () -> Unit = {},
         onAddDns: suspend (CustomDnsServerInput) -> String? = { null },
         onSelect: () -> Unit = {},
         onFallback: () -> Unit = {},
         onDismissResolverNotice: () -> Unit = {},
         onRetryApps: () -> Unit = {},
+        onToggleApp: (String, String, Boolean) -> Unit = { _, _, _ -> },
+        onDeleteRule: suspend (UserDomainRuleEntity) -> Boolean = { true },
         onSaveRule: suspend (String?) -> DomainRuleSaveResult = { DomainRuleSaveResult.Saved },
         state: MutableState<DnsShieldUiState>? = null,
         onAllowDomain: suspend (String) -> DomainRuleUndoToken = { error("Unused by this scenario") },
@@ -754,7 +819,7 @@ class DashboardUsabilityInstrumentedTest {
                             onSetPlaintextFallback = { _, _ -> onFallback() },
                             onDismissResolverNotice = onDismissResolverNotice,
                             onSearchChange = { query -> state?.let { it.value = it.value.copy(appSearchQuery = query) } },
-                            onToggleBypass = { _, _, _ -> },
+                            onToggleBypass = onToggleApp,
                             onInfoCardDismiss = {},
                             onInfoCardRestore = {},
                             onClearLogs = {},
@@ -763,7 +828,8 @@ class DashboardUsabilityInstrumentedTest {
                             onRetryLoadApps = onRetryApps,
                             onDomainRuleSearchChange = {},
                             onSaveDomainRule = { _, _, _, expectedRevision -> onSaveRule(expectedRevision) },
-                            onDeleteDomainRule = {},
+                            onDeleteDomainRule = onDeleteRule,
+                            onRetryRules = onRetryRules,
                             onAllowBlockedDomain = onAllowDomain,
                             onUndoDomainRule = onUndoRule,
                             onAcknowledgeAlwaysOnVpnReminder = onAcknowledgeAlwaysOnVpnReminder,

@@ -19,7 +19,7 @@
     <string name="backup_read_failed">Could not open the backup. Choose the file again.</string>
     <string name="backup_import_failed">The import failed. Your existing settings are unchanged. Choose the backup again to retry.</string>
     <string name="backup_picker_unavailable">Could not open the Android file picker.</string>
-    <string name="backup_too_large">Backups are limited to 4 MiB and 10,000 items.</string>
+    <string name="backup_too_large">Both the backup and the merged settings must fit within 4 MiB and 10,000 items. Remove some items and try again.</string>
     <string name="backup_unsupported">This backup format or version is unsupported. Choose a backup exported from DNS Shield.</string>
     <string name="backup_invalid">The backup contains invalid settings. Choose another backup.</string>
     <string name="backup_public_suffix_unavailable">The public suffix list is unavailable. Rules that include subdomains cannot be verified. Try again later.</string>

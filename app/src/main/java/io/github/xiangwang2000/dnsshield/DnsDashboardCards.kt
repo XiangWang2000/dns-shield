@@ -361,7 +361,7 @@ internal fun RuleStatusCard(status: RulePolicyStatus) {
 }
 
 @Composable
-internal fun RulePolicyWarning(status: RulePolicyStatus) {
+internal fun RulePolicyWarning(status: RulePolicyStatus, onRetry: (() -> Unit)?) {
     val localizedResources = LocalResources.current
     Surface(
         color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -379,6 +379,11 @@ internal fun RulePolicyWarning(status: RulePolicyStatus) {
             }
             status.reloadError?.let {
                 Text(stringResource(R.string.dashboard_rules_reload_warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+            }
+            if (status.reloadError != null && onRetry != null) {
+                TextButton(onClick = onRetry, modifier = Modifier.testTag("retry_rule_reload")) {
+                    Text(stringResource(R.string.dashboard_rules_retry))
+                }
             }
             if (status.publicSuffixStatus is PublicSuffixResolverStatus.Rejected) {
                 Text(stringResource(R.string.dashboard_public_suffix_warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)

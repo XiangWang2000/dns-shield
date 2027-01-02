@@ -48,6 +48,28 @@ class AppListStateTest {
     }
 
     @Test
+    fun savedAppsWithoutLauncherEntriesRemainVisibleAndRemovable() {
+        val saved = listOf(
+            BypassedApp("org.example.mail", "Mail"),
+            BypassedApp("org.example.hidden", "Private app"),
+            BypassedApp("org.example.removed", "org.example.removed", isBypassed = false)
+        )
+
+        val merged = applyBypassState(apps, saved)
+        val hidden = merged.single { it.packageName == "org.example.hidden" }
+
+        assertTrue(hidden.isBypassed)
+        assertFalse(hidden.hasLauncherEntry)
+        assertEquals("Private app", hidden.appName)
+        assertEquals(
+            listOf("org.example.mail", "org.example.maps", "com.example.chat", "org.example.hidden"),
+            merged.map { it.packageName }
+        )
+        assertEquals(listOf(hidden), filterApps(merged, "hidden"))
+        assertFalse(merged.any { it.packageName == "org.example.removed" && it.isBypassed })
+    }
+
+    @Test
     fun pendingChangeCoversAddedAndRemovedExclusions() {
         val installed = setOf("org.example.mail", "org.example.maps", "com.example.chat")
 

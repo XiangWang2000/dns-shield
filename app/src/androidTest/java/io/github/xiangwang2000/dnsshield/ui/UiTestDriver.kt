@@ -13,6 +13,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import java.io.File
 
+internal val AccessibilityNodeInfo.checkedCompat: Boolean
+    get() = if (Build.VERSION.SDK_INT >= 36) {
+        checked == AccessibilityNodeInfo.CHECKED_STATE_TRUE
+    } else {
+        @Suppress("DEPRECATION")
+        isChecked
+    }
+
 internal class UiTestDriver(
     private val instrumentation: Instrumentation,
     private val captureDirectory: String
@@ -38,7 +46,7 @@ internal class UiTestDriver(
 
     fun clickText(text: String) {
         fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-            if (node.text?.toString() == text) {
+            if (node.text?.toString() == text || node.contentDescription?.toString() == text) {
                 var target: AccessibilityNodeInfo? = node
                 while (target != null && !target.isClickable) target = target.parent
                 return target

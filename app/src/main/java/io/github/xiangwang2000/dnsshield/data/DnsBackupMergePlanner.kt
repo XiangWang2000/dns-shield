@@ -86,6 +86,17 @@ internal object DnsBackupMergePlanner {
             appsToAdd = appsToAdd
         )
     }
+
+    fun requireExportable(snapshot: DnsBackupSnapshot, plan: DnsBackupMergePlan) {
+        val projected = DnsBackupSnapshot(
+            domainRules = snapshot.domainRules + plan.domainRulesToAdd,
+            dnsServers = snapshot.dnsServers + plan.resolversToAdd,
+            bypassedApps = snapshot.bypassedApps + plan.appsToAdd
+        )
+        if (DnsBackupCodec.encode(projected).size > DnsBackupRepository.MAX_BACKUP_BYTES) {
+            throw DnsBackupException(DnsBackupFailure.FILE_TOO_LARGE)
+        }
+    }
 }
 
 internal data class BackupRuleKey(val domain: String, val includeSubdomains: Boolean)

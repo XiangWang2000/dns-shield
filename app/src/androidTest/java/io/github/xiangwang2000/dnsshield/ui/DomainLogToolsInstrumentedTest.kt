@@ -163,17 +163,8 @@ class DomainLogToolsInstrumentedTest {
 
     private fun hasSelectedState(node: AccessibilityNodeInfo): Boolean {
         if (!node.refresh()) return false
-        val checked = if (Build.VERSION.SDK_INT >= 36) {
-            node.checked == AccessibilityNodeInfo.CHECKED_STATE_TRUE
-        } else {
-            legacyChecked(node)
-        }
-        return node.isSelected || (node.isCheckable && checked)
+        return node.isSelected || (node.isCheckable && node.checkedCompat)
     }
-
-    // The Boolean accessor is required on API 24-35; API 36+ uses getChecked().
-    @Suppress("DEPRECATION")
-    private fun legacyChecked(node: AccessibilityNodeInfo): Boolean = node.isChecked
 
     private fun clipboardManager(): ClipboardManager =
         instrumentation.targetContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

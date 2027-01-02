@@ -55,7 +55,7 @@ internal fun DomainRulesTab(
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     onSaveRule: suspend (String, DomainRuleAction, Boolean, String?) -> DomainRuleSaveResult,
-    onDeleteRule: suspend (UserDomainRuleEntity) -> Unit,
+    onDeleteRule: suspend (UserDomainRuleEntity) -> Boolean,
     localBlocklists: LocalBlocklistController? = null
 ) {
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
@@ -311,9 +311,12 @@ internal fun DomainRulesTab(
                         isDeleting = true
                         deleteError = null
                         try {
-                            onDeleteRule(rule)
-                            pendingDeleteRule = null
-                            snackbarHostState.showSnackbar(localizedResources.getString(R.string.management_domain_rule_deleted))
+                            if (onDeleteRule(rule)) {
+                                pendingDeleteRule = null
+                                snackbarHostState.showSnackbar(localizedResources.getString(R.string.management_domain_rule_deleted))
+                            } else {
+                                deleteError = localizedResources.getString(R.string.domain_rule_delete_conflict)
+                            }
                         } catch (exception: CancellationException) {
                             throw exception
                         } catch (exception: Exception) {

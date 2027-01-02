@@ -12,7 +12,8 @@ import io.github.xiangwang2000.dnsshield.service.VpnLifecycleState
 data class AppInfo(
     val packageName: String,
     val appName: String,
-    val isBypassed: Boolean
+    val isBypassed: Boolean,
+    val hasLauncherEntry: Boolean = true
 )
 
 data class DnsShieldUiState(

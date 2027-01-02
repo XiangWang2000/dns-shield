@@ -150,7 +150,8 @@
     <string name="dashboard_rules_builtin_note">Currently using the app\'s built-in fallback rules.</string>
     <string name="dashboard_rules_warning_title">Protection list needs attention</string>
     <string name="dashboard_rules_fallback_reason">Could not load the full list. Using fallback rules. Reason: %1$s</string>
-    <string name="dashboard_rules_reload_warning">Could not reload the rules. The current rules remain active. Restart protection and try again.</string>
+    <string name="dashboard_rules_reload_warning">Could not reload rules. The current rules remain active.</string>
+    <string name="dashboard_rules_retry">Reload rules</string>
     <string name="dashboard_public_suffix_warning">Could not load public suffix data. Only exact domains will be matched.</string>
     <string name="dashboard_dns_name_required">Enter a resolver name.</string>
     <string name="dashboard_ip_invalid">Enter a valid IPv4 or IPv6 address.</string>

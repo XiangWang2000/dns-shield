@@ -4,7 +4,11 @@ internal object DnsWireReader {
     const val HEADER_BYTES = 12
     private const val MAX_NAME_STEPS = 128
 
-    private data class ParsedName(val nextOffset: Int, val expandedLength: Int) {
+    private data class ParsedName(
+        val nextOffset: Int,
+        val expandedLength: Int,
+        val expanded: ByteArray?
+    ) {
         val isRoot: Boolean get() = expandedLength == 1
     }
     data class ParsedQuestion(val question: DnsQuestion, val nextOffset: Int)
@@ -24,13 +28,14 @@ internal object DnsWireReader {
         offset: Int,
         includeDomainName: Boolean = false
     ): ParsedQuestion? {
-        val labels = ArrayList<ByteArray>()
-        val name = parseName(message, offset, labels) ?: return null
+        val name = parseName(message, offset, captureQuestion = true) ?: return null
         if (name.nextOffset > message.size - 4) return null
         val type = readUnsignedShort(message, name.nextOffset)
         val clazz = readUnsignedShort(message, name.nextOffset + 2)
+        val encodedName = name.expanded?.copyOf(name.expandedLength) ?: message.copyOfRange(offset, name.nextOffset)
+        val domain = if (includeDomainName) toDomainName(encodedName) else null
         return ParsedQuestion(
-            question = DnsQuestion(labels, type, clazz, if (includeDomainName) toDomainName(labels, name) else null),
+            question = DnsQuestion(encodedName, type, clazz, domain),
             nextOffset = name.nextOffset + 4
         )
     }
@@ -38,7 +43,7 @@ internal object DnsWireReader {
     private fun parseName(
         message: ByteArray,
         offset: Int,
-        labels: MutableList<ByteArray>? = null
+        captureQuestion: Boolean = false
     ): ParsedName? {
         if (offset !in message.indices) return null
 
@@ -46,6 +51,7 @@ internal object DnsWireReader {
         var nextOffset = -1
         var expandedLength = 1
         var pointerHops = 0
+        var expanded: ByteArray? = null
 
         // Revisiting an offset repeats the same path. The step and pointer-hop limits reject cycles.
         repeat(MAX_NAME_STEPS) {
@@ -54,7 +60,7 @@ internal object DnsWireReader {
             when {
                 length == 0 -> {
                     if (nextOffset < 0) nextOffset = position + 1
-                    return ParsedName(nextOffset, expandedLength)
+                    return ParsedName(nextOffset, expandedLength, expanded)
                 }
                 length and 0xC0 == 0xC0 -> {
                     if (position + 1 >= message.size) return null
@@ -62,15 +68,21 @@ internal object DnsWireReader {
                     if (target < HEADER_BYTES || target >= position) return null
                     pointerHops++
                     if (pointerHops > 16) return null
-                    if (nextOffset < 0) nextOffset = position + 2
+                    if (nextOffset < 0) {
+                        nextOffset = position + 2
+                        // Only a compressed question needs scratch space for the expanded suffix.
+                        if (captureQuestion) expanded = message.copyInto(ByteArray(255), 0, offset, position)
+                    }
                     position = target
                 }
                 length and 0xC0 != 0 -> return null
                 else -> {
                     if (length > 63 || position + 1 > message.size - length) return null
+                    if (expandedLength + length + 1 > 255) return null
+                    if (expanded != null) {
+                        message.copyInto(expanded, expandedLength - 1, position, position + length + 1)
+                    }
                     expandedLength += length + 1
-                    if (expandedLength > 255) return null
-                    labels?.add(message.copyOfRange(position + 1, position + 1 + length))
                     position += length + 1
                 }
             }
@@ -268,15 +280,17 @@ internal object DnsWireReader {
             ((message[offset + 2].toLong() and 0xFF) shl 8) or
             (message[offset + 3].toLong() and 0xFF)
 
-    private fun toDomainName(labels: List<ByteArray>, name: ParsedName): String? {
-        if (name.isRoot) return "."
+    private fun toDomainName(encodedName: ByteArray): String? {
+        if (encodedName.size == 1) return "."
         // Dots replace label lengths except the first. The final root byte is omitted.
-        val text = CharArray(name.expandedLength - 2)
+        val text = CharArray(encodedName.size - 2)
         var offset = 0
-        for (index in labels.indices) {
-            if (index > 0) text[offset++] = '.'
-            for (byte in labels[index]) {
-                val value = byte.toInt() and 0xFF
+        var position = 0
+        while (position < encodedName.lastIndex) {
+            if (position > 0) text[offset++] = '.'
+            val length = encodedName[position++].toInt()
+            repeat(length) {
+                val value = encodedName[position++].toInt() and 0xFF
                 if (value !in 0x21..0x7E || value == '.'.code || value == '\\'.code) return null
                 text[offset++] = lowerDnsAscii(value).toChar()
             }
