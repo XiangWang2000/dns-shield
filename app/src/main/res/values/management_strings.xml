@@ -1,6 +1,7 @@
 <resources>
     <string name="management_exempt_title">排除 App</string>
-    <string name="management_exempt_info">勾選後不套用 DNS 設定與網域規則。清單只列出有啟動圖示的 App。</string>
+    <string name="management_exempt_info">勾選後不套用 DNS 設定與網域規則。沒有啟動圖示的既有排除項目也會列出，可取消勾選移除。</string>
+    <string name="management_excluded_app_unavailable">目前不在 App 清單中，取消勾選即可移除這項排除設定。</string>
     <string name="management_close_help">關閉說明</string>
     <string name="management_search_app_label">搜尋 App</string>
     <string name="management_search_app_hint">輸入名稱或套件名稱</string>
@@ -51,6 +52,7 @@
     <string name="management_deleting_rule">刪除中</string>
     <string name="management_delete_rule">刪除</string>
     <string name="management_domain_rule_deleted">已刪除網域規則</string>
+    <string name="domain_rule_delete_conflict">這條規則已更新或刪除，請關閉後重新確認。</string>
     <string name="management_logs_heading">運作記錄</string>
     <string name="management_clear_technical_logs">清除技術記錄</string>
     <string name="management_domain_decisions_tab">網域判斷</string>

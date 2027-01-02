@@ -50,12 +50,57 @@ class DnsMessageValidatorTest {
                 "a." + value.toChar().lowercaseChar()
             } else null
             assertEquals(expected, query.question.domainName, "byte=$value")
-            assertContentEquals(byteArrayOf(65), query.question.labels.first())
-            assertContentEquals(byteArrayOf(value.toByte()), query.question.labels.last())
+            assertContentEquals(byteArrayOf(1, 65, 1, value.toByte(), 0), query.question.encodedName)
             assertContentEquals(wire, query.wire)
         }
         val root = DnsTestMessages.query("a").copyOf(12) + byteArrayOf(0, 0, 1, 0, 1)
         assertEquals(".", assertIs<DnsQueryParseResult.Valid>(DnsMessageValidator.parseQuery(root)).query.question.domainName)
+    }
+
+    @Test
+    fun compressedQuestionsRetainLabelBoundariesAndOwnTheirBytes() {
+        val prefix = DnsTestMessages.query("Example.COM")
+        val offset = prefix.size
+        val packet = prefix + byteArrayOf(1, 65, 0xC0.toByte(), 12, 0, 1, 0, 1)
+        val parsed = assertNotNull(DnsWireReader.parseQuestion(packet, offset, includeDomainName = true))
+        assertEquals(packet.size, parsed.nextOffset)
+        packet.fill(0)
+        assertEquals("a.example.com", parsed.question.domainName)
+        fun matches(name: String) = parsed.question.matches(
+            assertNotNull(DnsWireReader.parseQuestion(DnsTestMessages.query(name), 12)).question
+        )
+        assertTrue(matches("a.example.com"))
+        assertFalse(matches("ae.xample.com"))
+        val cycle = prefix + byteArrayOf(1, 65, 0xC0.toByte(), offset.toByte(), 0, 1, 0, 1)
+        assertNull(DnsWireReader.parseQuestion(cycle, offset))
+    }
+
+    @Test
+    fun compressedQuestionLimitsApplyToExpandedWireIncludingRoot() {
+        val suffix = DnsTestMessages.query(List(3) { "z".repeat(63) }.joinToString("."))
+        fun parse(length: Int): DnsWireReader.ParsedQuestion? {
+            val frame = suffix + length.toByte() + ByteArray(length) { 65 } + byteArrayOf(0xC0.toByte(), 12, 0, 1, 0, 1)
+            return DnsWireReader.parseQuestion(frame, suffix.size, includeDomainName = true)
+        }
+        val longest = assertNotNull(parse(61)).question
+        assertEquals(255, longest.encodedName.size)
+        assertEquals(253, longest.domainName?.length)
+        assertNull(parse(62))
+    }
+
+    @Test
+    fun compressedBinaryLabelsRemainDistinctEvenWithoutDisplayNames() {
+        fun question(prefix: Byte, suffix: Byte): DnsQuestion {
+            val original = DnsTestMessages.query("a").also { it[13] = suffix }
+            val packet = original + byteArrayOf(1, prefix, 0xC0.toByte(), 12, 0, 1, 0, 1)
+            return assertNotNull(DnsWireReader.parseQuestion(packet, original.size, includeDomainName = true)).question
+        }
+        val binary = question(-1, -2)
+        assertNull(binary.domainName)
+        assertContentEquals(byteArrayOf(1, -1, 1, -2, 0), binary.encodedName)
+        assertTrue(binary.matches(question(-1, -2)))
+        assertFalse(binary.matches(question(-2, -2)))
+        assertFalse(binary.matches(question(-1, -1)))
     }
 
     @Test
@@ -148,7 +193,7 @@ class DnsMessageValidatorTest {
 
             assertEquals(transactionId, query.transactionId, context)
             assertEquals(name.lowercase(), query.question.domainName, context)
-            assertEquals(name.split('.').size, query.question.labels.size, context)
+            assertContentEquals(wire.copyOfRange(12, query.questionEndOffset - 4), query.question.encodedName, context)
             assertEquals(type, query.question.type, context)
             assertEquals(clazz, query.question.clazz, context)
             assertEquals(0, query.opcode, context)

@@ -53,7 +53,7 @@ internal class InstalledAppsController(
         val shouldShowApplyPrompt = lifecycleState == VpnLifecycleState.RUNNING ||
             lifecycleState == VpnLifecycleState.FAILED
         if (shouldShowApplyPrompt && savedBypassedApps != null) {
-            savedBypassedApps.mapTo(mutableSetOf()) { it.packageName } to appliedBypassedApps
+            savedBypassedApps.filter(BypassedApp::isBypassed).mapTo(mutableSetOf()) { it.packageName } to appliedBypassedApps
         } else {
             null
         }
@@ -194,7 +194,9 @@ internal class InstalledAppsController(
                 return@launch
             }
 
-            if (_vpnLifecycleState.value == VpnLifecycleState.RUNNING) {
+            if (_vpnLifecycleState.value == VpnLifecycleState.RUNNING &&
+                isPackageInstalled(packageName, application.packageManager)
+            ) {
                 addLog(application.getString(R.string.excluded_apps_restart_log))
             }
         }

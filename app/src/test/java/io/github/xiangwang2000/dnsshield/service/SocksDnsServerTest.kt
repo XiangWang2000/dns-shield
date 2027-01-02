@@ -156,6 +156,39 @@ class SocksDnsServerTest {
     }
 
     @Test
+    fun renewingOneSessionDoesNotPostponeAnotherHandlersDeadline() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        withServer(idleTimeoutMillis = 600, handler = { query, respond ->
+            if (query[0] == 0.toByte()) {
+                entered.countDown()
+                release.await(4, TimeUnit.SECONDS)
+            } else {
+                respond(query)
+            }
+        }) { server ->
+            connectWithStatus(server).use { active ->
+                connectWithStatus(server).use { stalled ->
+                    try {
+                        DnsTcpFrameCodec.writeFrame(stalled.getOutputStream(), byteArrayOf(0, 1))
+                        assertTrue(entered.await(2, TimeUnit.SECONDS))
+                        repeat(5) {
+                            Thread.sleep(160)
+                            val query = byteArrayOf(1, it.toByte())
+                            DnsTcpFrameCodec.writeFrame(active.getOutputStream(), query)
+                            assertContentEquals(query, DnsTcpFrameCodec.readFrame(active.getInputStream()))
+                        }
+                        awaitClosed(stalled)
+                        awaitClosed(active)
+                    } finally {
+                        release.countDown()
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun closesIdleAndMalformedFrameSessions() {
         withServer(idleTimeoutMillis = 150) { server ->
             connect(server).use { socket ->

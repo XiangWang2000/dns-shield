@@ -16,16 +16,15 @@ import io.github.xiangwang2000.dnsshield.data.AppDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// One start reads Room before and after establish(). Imports create immutable lists with
-// auto-incremented IDs, so the same enabled IDs identify the same domains in both transactions.
-internal class StartupLocalBlocklists {
+// Imported lists are immutable. Their enabled IDs remain stable until their contents change.
+internal class LocalBlocklistIndex {
     private var ids = emptyList<Long>()
     private var matcher = lazy { RuntimeDomainPolicy.builtInWithLocal(emptyList()) }
 
     suspend fun read(enabledIds: List<Long>, fetch: suspend () -> List<String>): Lazy<DomainMatcher> {
         if (enabledIds != ids) {
             val domains = if (enabledIds.isEmpty()) emptyList() else fetch()
-            // Build the index after leaving Room, only once for the two startup snapshots.
+            // Build only after the transaction closes; later policy reloads reuse this index.
             matcher = lazy { RuntimeDomainPolicy.builtInWithLocal(domains) }
             ids = enabledIds
         }
@@ -38,6 +37,7 @@ internal class VpnDomainPolicyLoader(
     private val context: Context,
     private val testHooks: DnsVpnServiceTestHooks
 ) {
+    private val localBlocklistIndex = LocalBlocklistIndex()
     data class Snapshot(
         val assembly: DomainPolicyAssembly,
         val rejectedRuleCount: Int,
@@ -58,14 +58,14 @@ internal class VpnDomainPolicyLoader(
     val publicSuffixStatus: PublicSuffixResolverStatus
         get() = publicSuffixResolverOwner.status()
 
-    suspend fun load(startupLists: StartupLocalBlocklists): Snapshot = withContext(Dispatchers.IO) {
+    suspend fun load(): Snapshot = withContext(Dispatchers.IO) {
         val database = AppDatabase.getDatabase(context)
         val localBlocklists = database.localBlocklistDao()
         val (storedRules, builtInAndLocal, enabledIds) = database.withTransaction {
             val ids = localBlocklists.getEnabledListIds()
             Triple(
                 database.dnsDao().getUserDomainRulesList(),
-                startupLists.read(ids) { localBlocklists.getEnabledDomains() },
+                localBlocklistIndex.read(ids) { localBlocklists.getEnabledDomains() },
                 ids
             )
         }

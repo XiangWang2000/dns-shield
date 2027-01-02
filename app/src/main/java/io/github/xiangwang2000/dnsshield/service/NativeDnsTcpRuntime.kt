@@ -37,7 +37,6 @@ internal class NativeDnsTcpRuntime(
     private val packetFd = FileDescriptor()
     private var stopReader: ParcelFileDescriptor? = null
     private var stopWriter: ParcelFileDescriptor? = null
-    @Volatile private var nativeExited = false
     private var nativeThread: Thread? = null
     private var outputThread: Thread? = null
 
@@ -71,8 +70,7 @@ internal class NativeDnsTcpRuntime(
                   username: '${bridge.username}'
                   password: '${bridge.password}'
                 misc:
-                  # Hev evicts at count >= limit; 33 retains 32 active sessions.
-                  max-session-count: 33
+                  max-session-count: $DNS_TCP_SESSION_LIMIT
                   tcp-buffer-size: 16384
                   connect-timeout: 6000
                   tcp-read-write-timeout: 10000
@@ -81,16 +79,11 @@ internal class NativeDnsTcpRuntime(
             val (reader, writer) = ParcelFileDescriptor.createPipe()
             stopReader = reader
             stopWriter = writer
-            // A stop racing the end of the previous run may have latched in Hev.
-            // Do this before start(), so an immediate stop of this run is never lost.
+            // Publish the session before its thread starts so an immediate stop is retained.
             prepareNativeStack { NativeDnsTcp.prepare() }
             val native = Thread({
                 try {
-                    val result = try {
-                        NativeDnsTcp.run(config, fd.fd)
-                    } finally {
-                        nativeExited = true
-                    }
+                    val result = NativeDnsTcp.run(config, fd.fd)
                     if (!stopping.get()) {
                         logError("DnsTcp", "Native TCP stack exited: $result")
                         onFailure()
@@ -186,7 +179,7 @@ internal class NativeDnsTcpRuntime(
         try {
             bridge.close()
         } finally {
-            if (nativeThread != null && !nativeExited) {
+            if (nativeThread != null) {
                 try {
                     NativeDnsTcp.stop()
                 } catch (failure: LinkageError) {

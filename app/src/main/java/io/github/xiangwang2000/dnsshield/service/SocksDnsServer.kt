@@ -9,7 +9,6 @@ import java.net.Socket
 import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
 import java.security.SecureRandom
-import java.util.PriorityQueue
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
@@ -21,8 +20,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+
+internal const val DNS_TCP_SESSION_LIMIT = 32
 
 /**
  * Authenticated loopback SOCKS5 endpoint for native TCP DNS clients.
@@ -30,7 +32,7 @@ import kotlinx.coroutines.TimeoutCancellationException
  */
 internal class SocksDnsServer(
     private val handler: (ByteArray, (ByteArray) -> Unit) -> Unit,
-    private val maxSessions: Int = 32,
+    private val maxSessions: Int = DNS_TCP_SESSION_LIMIT,
     private val idleTimeoutMillis: Int = 10_000
 ) : AutoCloseable {
     val username: String = randomHexCredential()
@@ -50,7 +52,7 @@ internal class SocksDnsServer(
     )
     private val watchdogLock = ReentrantLock()
     private val watchdogChanged = watchdogLock.newCondition()
-    private val deadlineQueue = PriorityQueue<Session>(compareBy { it.deadlineNanos })
+    private val watchedSessions = HashSet<Session>()
     private var watchdogThread: Thread? = null
     private val lifecycleLock = Any()
 
@@ -143,7 +145,6 @@ internal class SocksDnsServer(
         val isFinished get() = finished.get()
         private val frameReader = DnsTcpFrameReader()
         var deadlineNanos: Long = 0L
-        var deadlineQueued: Boolean = false
         var timedOut: Boolean = false
 
         override fun run() {
@@ -184,46 +185,24 @@ internal class SocksDnsServer(
                 throw failure
             }
 
-            if (!armDeadline(this)) return
-            val authenticated = try {
-                try {
-                    SocksDnsHandshake.negotiate(input, output, username, password)
-                } catch (_: IOException) {
-                    false
-                }
-            } finally {
-                clearDeadline(this)
-            }
-            if (!authenticated) return
+            if (!armDeadline(this) || !SocksDnsHandshake.negotiate(input, output, username, password)) return
 
             while (!stopped.get() && !socket.isClosed) {
                 if (!armDeadline(this)) return
-                val query = try {
-                    try {
-                        frameReader.readFrame(input)
-                    } catch (_: IOException) {
-                        return
-                    }
-                } finally {
-                    clearDeadline(this)
-                } ?: return
+                val query = frameReader.readFrame(input) ?: return
 
                 if (!armDeadline(this)) return
                 val responseSent = AtomicBoolean(false)
                 val peerWriteFailure = AtomicReference<IOException?>()
-                try {
-                    handler(query) { response ->
-                        if (responseSent.compareAndSet(false, true)) {
-                            try {
-                                writeResponse(response)
-                            } catch (failure: IOException) {
-                                peerWriteFailure.set(failure)
-                                closeQuietly(socket)
-                            }
+                handler(query) { response ->
+                    if (responseSent.compareAndSet(false, true)) {
+                        try {
+                            writeResponse(response)
+                        } catch (failure: IOException) {
+                            peerWriteFailure.set(failure)
+                            closeQuietly(socket)
                         }
                     }
-                } finally {
-                    clearDeadline(this)
                 }
                 if (peerWriteFailure.get() != null || !responseSent.get()) return
             }
@@ -255,33 +234,16 @@ internal class SocksDnsServer(
         worker.start()
     }
 
-    private fun armDeadline(session: Session): Boolean {
-        watchdogLock.lock()
-        try {
-            if (stopped.get() || session.isFinished || session.timedOut) return false
-            if (session.deadlineQueued) deadlineQueue.remove(session)
-            session.deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(idleTimeoutMillis.toLong())
-            session.deadlineQueued = true
-            deadlineQueue.add(session)
-            watchdogChanged.signalAll()
-            return true
-        } finally {
-            watchdogLock.unlock()
-        }
+    private fun armDeadline(session: Session): Boolean = watchdogLock.withLock {
+        if (stopped.get() || session.isFinished || session.timedOut) return false
+        // All phases use the same timeout. A new deadline cannot precede the current wake-up.
+        session.deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(idleTimeoutMillis.toLong())
+        if (watchedSessions.add(session) && watchedSessions.size == 1) watchdogChanged.signal()
+        true
     }
 
-    private fun clearDeadline(session: Session) {
-        watchdogLock.lock()
-        try {
-            if (session.deadlineQueued) {
-                deadlineQueue.remove(session)
-                session.deadlineQueued = false
-                session.deadlineNanos = 0L
-                watchdogChanged.signalAll()
-            }
-        } finally {
-            watchdogLock.unlock()
-        }
+    private fun clearDeadline(session: Session) = watchdogLock.withLock {
+        if (watchedSessions.remove(session) && watchedSessions.isEmpty()) watchdogChanged.signal()
     }
 
     private fun watchdogLoop() {
@@ -295,7 +257,9 @@ internal class SocksDnsServer(
         watchdogLock.lock()
         try {
             while (!stopped.get()) {
-                val next = deadlineQueue.peek()
+                // Scan at most 32 sessions on wake-up instead of reordering a queue for every frame.
+                val now = System.nanoTime()
+                val next = watchedSessions.minByOrNull { it.deadlineNanos - now }
                 if (next == null) {
                     try {
                         watchdogChanged.await()
@@ -315,11 +279,9 @@ internal class SocksDnsServer(
                     continue
                 }
 
-                deadlineQueue.remove()
-                next.deadlineQueued = false
-                // Mark expiration while holding the queue lock, so the worker cannot arm a later phase.
+                watchedSessions.remove(next)
+                // Expire under the lock so a worker cannot renew a session about to be closed.
                 next.timedOut = true
-                next.deadlineNanos = 0L
                 return next
             }
             return null

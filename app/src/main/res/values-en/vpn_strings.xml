@@ -66,7 +66,6 @@
         <item quantity="one">Loaded %1$d app exclusion.</item>
         <item quantity="other">Loaded %1$d app exclusions.</item>
     </plurals>
-    <string name="vpn_app_excluded">Excluded %1$s (%2$s).</string>
     <string name="vpn_test_exclusions">Test mode ignores saved exclusions and only allows the test packages to use the VPN.</string>
     <string name="vpn_test_scope">In test mode, only %1$s and its test package use the VPN.</string>
 </resources>

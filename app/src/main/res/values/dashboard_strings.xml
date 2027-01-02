@@ -152,7 +152,8 @@
     <string name="dashboard_rules_builtin_note">目前使用 App 內建的備用規則。</string>
     <string name="dashboard_rules_warning_title">防護名單需要注意</string>
     <string name="dashboard_rules_fallback_reason">完整名單無法載入，目前使用備用規則。原因：%1$s</string>
-    <string name="dashboard_rules_reload_warning">規則重新載入失敗，繼續使用目前規則。請重啟防護後再試。</string>
+    <string name="dashboard_rules_reload_warning">無法重新載入規則，仍沿用目前的規則。</string>
+    <string name="dashboard_rules_retry">重新載入規則</string>
     <string name="dashboard_public_suffix_warning">公共後綴資料無法載入，目前只比對完整網域。</string>
     <string name="dashboard_dns_name_required">請輸入伺服器名稱。</string>
     <string name="dashboard_ip_invalid">請輸入有效的 IPv4 或 IPv6 位址。</string>
