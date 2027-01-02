@@ -1,6 +1,7 @@
 package io.github.xiangwang2000.dnsshield.data
 
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.xiangwang2000.dnsshield.blocking.RegistrableDomainResolver
@@ -142,7 +143,7 @@ class DnsBackupInstrumentedTest {
         dao.insertUserDomainRule(rule)
         val bytes = DnsBackupRepository(dao) { error("Export must not load the PSL") }.export()
         assertEquals("BLOCK", dao.getUserDomainRule(rule.domain, true)?.action)
-        assertEquals(1, dao.deleteUserDomainRule(rule.domain, true))
+        assertEquals(1, dao.deleteUserDomainRule(rule.domain, true, rule.revision))
 
         suspend fun expectRejected(reader: DnsBackupRepository, expected: DnsBackupFailure) {
             val failure = try {
@@ -274,6 +275,106 @@ class DnsBackupInstrumentedTest {
             rejected = exception.failure == DnsBackupFailure.FILE_TOO_LARGE
         }
         assertTrue(rejected)
+    }
+
+    @Test
+    fun mergedBackupCannotExceedExportItemLimit() = runBlocking {
+        database.withTransaction {
+            repeat(6_000) { index ->
+                dao.insertUserDomainRule(
+                    UserDomainRuleEntity(
+                        domain = "existing$index.example.com",
+                        action = "BLOCK",
+                        includeSubdomains = false
+                    )
+                )
+            }
+        }
+
+        val overLimit = DnsBackupCodec.encode(
+            DnsBackupSnapshot(
+                domainRules = List(4_001) { index ->
+                    UserDomainRuleEntity(
+                        domain = "incoming$index.example.com",
+                        action = "BLOCK",
+                        includeSubdomains = false
+                    )
+                },
+                dnsServers = emptyList(),
+                bypassedApps = emptyList()
+            )
+        )
+        var previewRejected = false
+        try {
+            repository.previewImport(overLimit)
+        } catch (exception: DnsBackupException) {
+            previewRejected = exception.failure == DnsBackupFailure.TOO_MANY_ITEMS
+        }
+        assertTrue(previewRejected)
+        assertEquals(6_000, dao.getUserDomainRulesList().size)
+
+        val atLimit = DnsBackupCodec.encode(
+            DnsBackupSnapshot(
+                domainRules = List(4_000) { index ->
+                    UserDomainRuleEntity(
+                        domain = "allowed$index.example.com",
+                        action = "BLOCK",
+                        includeSubdomains = false
+                    )
+                },
+                dnsServers = emptyList(),
+                bypassedApps = emptyList()
+            )
+        )
+        val preview = repository.previewImport(atLimit)
+        dao.insertUserDomainRule(
+            UserDomainRuleEntity(
+                domain = "raced.example.com",
+                action = "BLOCK",
+                includeSubdomains = false
+            )
+        )
+
+        var applyRejected = false
+        try {
+            repository.applyImport(preview)
+        } catch (exception: DnsBackupException) {
+            applyRejected = exception.failure == DnsBackupFailure.TOO_MANY_ITEMS
+        }
+        assertTrue(applyRejected)
+        assertEquals(6_001, dao.getUserDomainRulesList().size)
+        assertNull(dao.getUserDomainRule("allowed0.example.com", false))
+    }
+
+    @Test
+    fun mergedBackupCannotExceedExportByteLimit() = runBlocking {
+        val existing = List(3_000) { index ->
+            BypassedApp("org.existing$index." + "a".repeat(820), "Existing")
+        }
+        database.withTransaction {
+            for (app in existing) dao.insertBypassedApp(app)
+        }
+        val incoming = List(2_000) { index ->
+            BypassedApp("org.incoming$index." + "b".repeat(820), "Incoming")
+        }
+        val backup = DnsBackupCodec.encode(
+            DnsBackupSnapshot(emptyList(), emptyList(), incoming)
+        )
+        assertTrue(backup.size < DnsBackupRepository.MAX_BACKUP_BYTES)
+
+        val projected = DnsBackupCodec.encode(
+            DnsBackupSnapshot(emptyList(), emptyList(), existing + incoming)
+        )
+        assertTrue(projected.size > DnsBackupRepository.MAX_BACKUP_BYTES)
+
+        var previewRejected = false
+        try {
+            repository.previewImport(backup)
+        } catch (exception: DnsBackupException) {
+            previewRejected = exception.failure == DnsBackupFailure.FILE_TOO_LARGE
+        }
+        assertTrue(previewRejected)
+        assertEquals(3_000, dao.getBypassedAppsList().size)
     }
 
     private fun backupBytes(): ByteArray = """

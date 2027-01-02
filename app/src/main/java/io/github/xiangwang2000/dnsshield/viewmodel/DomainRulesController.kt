@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class DomainRulesController(
@@ -39,8 +38,7 @@ internal class DomainRulesController(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
-    private val _blockedEvents = MutableStateFlow(DnsVpnService.liveDecisionEventsFlow.value)
-    val blockedEvents = _blockedEvents.asStateFlow()
+    val blockedEvents = DnsVpnService.liveDecisionEventsFlow
     val searchQuery = _domainRuleSearchQuery.asStateFlow()
 
     val state: Flow<DomainRulesAndEventsState> = combine(
@@ -50,12 +48,6 @@ internal class DomainRulesController(
         infoCardVisible
     ) { rules, query, events, infoVisible ->
         DomainRulesAndEventsState(rules, query, events, infoVisible)
-    }
-
-    init {
-        scope.launch {
-            DnsVpnService.liveDecisionEventsFlow.collect { _blockedEvents.value = it }
-        }
     }
 
     fun setDomainRuleSearchQuery(query: String) {
@@ -117,11 +109,17 @@ internal class DomainRulesController(
         }
     }
 
-    suspend fun deleteDomainRule(rule: UserDomainRuleEntity) = withContext(Dispatchers.IO) {
+    suspend fun deleteDomainRule(rule: UserDomainRuleEntity): Boolean = withContext(Dispatchers.IO) {
         try {
-            dnsDao.deleteUserDomainRule(rule.domain, rule.includeSubdomains)
+            val deleted = dnsDao.deleteUserDomainRule(
+                rule.domain,
+                rule.includeSubdomains,
+                rule.revision
+            ) == 1
+            if (!deleted) return@withContext false
             addLog(application.getString(R.string.rule_deleted_log, rule.domain))
             requestDomainPolicyReload()
+            true
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {

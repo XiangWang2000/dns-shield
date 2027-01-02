@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +46,33 @@ class UserDomainRuleSaveInstrumentedTest {
 
             assertTrue(dao.saveUserDomainRule(requestedAllow, expectedRevision = updatedBlock.revision))
             assertEquals(requestedAllow.action, dao.getUserDomainRule("example.com", false)?.action)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun deleteOnlyRemovesTheRevisionShownInConfirmation() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val dao = database.dnsDao()
+            val shown = UserDomainRuleEntity(
+                domain = "example.com",
+                action = "ALLOW",
+                includeSubdomains = false,
+                revision = "shown"
+            )
+            dao.insertUserDomainRule(shown)
+            dao.insertUserDomainRule(shown.copy(action = "BLOCK", revision = "updated"))
+
+            assertEquals(0, dao.deleteUserDomainRule("example.com", false, shown.revision))
+            assertEquals("updated", dao.getUserDomainRule("example.com", false)?.revision)
+            assertEquals(1, dao.deleteUserDomainRule("example.com", false, "updated"))
+            assertNull(dao.getUserDomainRule("example.com", false))
         } finally {
             database.close()
         }

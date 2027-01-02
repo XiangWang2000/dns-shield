@@ -61,8 +61,8 @@ android {
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
     externalNativeBuild { ndkBuild { arguments += "NDK_APPLICATION_MK=${projectDir}/src/main/cpp/Application.mk" } }
     targetSdk = 37
-    versionCode = 25
-    versionName = "1.9.8"
+    versionCode = 26
+    versionName = "1.9.9"
     // The Release probe uses platform instrumentation without keeping test APIs in the app.
     testInstrumentationRunner = if (releaseInstrumentation) {
       "io.github.xiangwang2000.dnsshield.service.ReleaseLogcatPrivacyInstrumentation"
@@ -225,40 +225,4 @@ dependencies {
   }
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
-}
-
-
-// Materialize Windows Git header-link placeholders only in generated sources.
-val prepareNativeSources = tasks.register<Sync>("prepareNativeSources") {
-    inputs.property("hevRequestCleanup", 1)
-    from("src/main/cpp/hev") {
-        exclude("**/.git", "**/.git/**", "src/hev-jni.c")
-        // Compile the pinned tunnel implementation once, inside our session adapter.
-        filesMatching("src/hev-socks5-tunnel.c") { name = "hev-socks5-tunnel.inc" }
-        // The pinned SOCKS client takes ownership of addr but frees it only on success.
-        filesMatching("src/core/src/hev-socks5-client.c") {
-            val failures = setOf(
-                """        LOG_I ("%p socks5 client req.atype %u", self, addr->atype);""",
-                """        LOG_I ("%p socks5 client write request", self);"""
-            )
-            val lines = file.readLines()
-            check(failures.all { log ->
-                val i = lines.indexOf(log)
-                i >= 0 && i == lines.lastIndexOf(log) && lines.getOrNull(i + 1)?.trim() == "return -1;"
-            } && lines.count { it.trim() == "hev_free (addr);" } == 1) {
-                "Review SOCKS request address ownership after updating HEV"
-            }
-            filter { line: String -> if (line in failures) "$line\n        hev_free (addr);" else line }
-        }
-        filesMatching("**/include/*.h") {
-            filter { line: String ->
-                if (line.matches(Regex("\\.\\./[A-Za-z0-9_./-]+\\.h"))) "#include \"$line\"" else line
-            }
-        }
-    }
-    from("src/main/cpp/dns-shield-hev-session.c") { into("src") }
-    into(layout.buildDirectory.dir("generated/hev"))
-}
-tasks.configureEach {
-    if (name.startsWith("configureNdkBuild") || name.startsWith("buildNdkBuild")) dependsOn(prepareNativeSources)
 }

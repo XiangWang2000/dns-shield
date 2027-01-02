@@ -64,6 +64,8 @@ Compiled-blocklist loading catches recoverable `Exception` failures only. Fatal 
 
 The app stores imported lists separately from user rules in Room. Policy assembly snapshots the union of enabled lists as exact ASCII DNS names. A manual allow or block rule still takes precedence, and each list can be enabled, disabled, or removed on its own. While the VPN runs, the service observes Room and reloads when the set of enabled lists changes. The reload uses the same cache invalidation as a manual rule edit.
 
+Imported lists are immutable. The service reuses the exact-name index while the ordered set of enabled list IDs stays the same. Editing a user rule still rebuilds the policy. If the Room observer fails, it retries after 250 ms, 500 ms and 1 s. After that, the dashboard offers a retry that reads the current snapshot and resumes observation.
+
 ## Runtime blocklist source
 
 `RuntimeDomainPolicy` reserves one app-private candidate path:

@@ -1,6 +1,7 @@
 <resources>
     <string name="management_exempt_title">Excluded apps</string>
-    <string name="management_exempt_info">Excluded apps bypass DNS settings and domain rules. Only apps with a launcher icon appear here.</string>
+    <string name="management_exempt_info">Excluded apps bypass DNS settings and domain rules. Saved exclusions without a launcher icon also appear here and can be removed.</string>
+    <string name="management_excluded_app_unavailable">Not in the app list. Uncheck to remove this exclusion.</string>
     <string name="management_close_help">Close help</string>
     <string name="management_search_app_label">Search apps</string>
     <string name="management_search_app_hint">Enter an app name or package name</string>
@@ -51,6 +52,7 @@
     <string name="management_deleting_rule">Deleting…</string>
     <string name="management_delete_rule">Delete</string>
     <string name="management_domain_rule_deleted">Domain rule deleted</string>
+    <string name="domain_rule_delete_conflict">This rule has changed or was deleted. Close this dialog and review the current rule.</string>
     <string name="management_logs_heading">Activity log</string>
     <string name="management_clear_technical_logs">Clear technical logs</string>
     <string name="management_domain_decisions_tab">Domain decisions</string>

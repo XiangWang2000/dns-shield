@@ -4,6 +4,8 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netdb.h>
+#include <linux/tcp.h>
+#include <stddef.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -25,11 +27,13 @@
 typedef unsigned char byte;
 typedef long long nanos;
 
-static nanos now(void) {
+static nanos clock_ns(clockid_t clock) {
     struct timespec t;
-    CHECK(!clock_gettime(CLOCK_MONOTONIC, &t));
+    CHECK(!clock_gettime(clock, &t));
     return t.tv_sec * 1000000000LL + t.tv_nsec;
 }
+
+static nanos now(void) { return clock_ns(CLOCK_MONOTONIC); }
 
 static void until(nanos t) {
     struct timespec ts = {t / 1000000000, t % 1000000000};
@@ -60,6 +64,37 @@ static long cpu_ms(int pid) {
     return (u + s) * 1000 / sysconf(_SC_CLK_TCK);
 }
 
+static long packets(const char *counter) {
+    char path[96];
+    snprintf(path, sizeof(path), "/sys/class/net/tun0/statistics/%s_packets", counter);
+    FILE *f = fopen(path, "r");
+    long value;
+    CHECK(f && fscanf(f, "%ld", &value) == 1);
+    fclose(f);
+    return value;
+}
+
+static void measure_idle(int pid, int duration_ms) {
+    CHECK(duration_ms > 0 && duration_ms % 10000 == 0);
+    // Idle CPU often falls below a single /proc tick. Read the VPN's process clock.
+    clockid_t vpn_clock;
+    CHECK(!clock_getcpuclockid(pid, &vpn_clock));
+    nanos cpu = clock_ns(vpn_clock);
+    long tx = packets("tx"), rx = packets("rx");
+    nanos begin = now(), last = begin;
+    for (int i = 0; i < duration_ms / 10000; i++) {
+        until(begin + (i + 1) * 10000 * MS);
+        nanos end = now();
+        nanos next_cpu = clock_ns(vpn_clock);
+        long next_tx = packets("tx"), next_rx = packets("rx");
+        printf("I_NS,%d,%lld,%lld,%ld,%ld\n", i, end - last, next_cpu - cpu, next_tx - tx, next_rx - rx);
+        cpu = next_cpu;
+        tx = next_tx;
+        rx = next_rx;
+        last = end;
+    }
+}
+
 static struct sockaddr_in addr(const char *ip) {
     return (struct sockaddr_in){
         .sin_family = AF_INET, .sin_addr.s_addr = inet_addr(ip), .sin_port = htons(53)};
@@ -71,14 +106,26 @@ static void bound_io(int fd) {
     CHECK(!setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)));
 }
 
-static void send_frame(int fd, const byte *message, int size) {
+// The reused client socket excludes unrelated TUN traffic. Sample outside the timed loop.
+static struct tcp_info tcp_counters(int fd) {
+    struct tcp_info info = {0};
+    if (fd >= 0) {
+        socklen_t size = sizeof(info);
+        CHECK(!getsockopt(fd, IPPROTO_TCP, TCP_INFO, &info, &size));
+        CHECK(size >= offsetof(struct tcp_info, tcpi_data_segs_in) + sizeof(info.tcpi_data_segs_in));
+    }
+    return info;
+}
+
+static void send_frame(int fd, const byte *message, int size, int split) {
     byte frame[2050];
     CHECK(size > 0 && size <= 2048);
     frame[0] = size >> 8;
     frame[1] = size;
     memcpy(frame + 2, message, size);
     for (int offset = 0; offset < size + 2;) {
-        int n = send(fd, frame + offset, size + 2 - offset, 0);
+        int end = split && offset < 2 ? 2 : size + 2;
+        int n = send(fd, frame + offset, end - offset, 0);
         CHECK(n > 0);
         offset += n;
     }
@@ -98,6 +145,10 @@ static const byte suffix[] = "\007example\004test\000\000\001\000\001";
 static const byte answer[] = {192, 12, 0, 1, 0, 1, 0, 0, 0, 120, 0, 4, 192, 0, 2, 1};
 static atomic_int upstream_udp, upstream_tcp;
 static int system_mode;
+static atomic_llong upstream_wait_ns;
+// Only direct, serial workloads have exactly one outstanding upstream miss.
+static int serial_direct, split_prefix;
+static atomic_llong reply_ready;
 
 static int respond(byte *wire, int size, int tcp) {
     if (size < 14 || wire[12] == 0 || wire[12] > 63 || wire[4] || wire[5] != 1 || wire[2] & 128)
@@ -117,8 +168,11 @@ static int respond(byte *wire, int size, int tcp) {
         end += sizeof(answer);
         wire[end - 1] = i;
     }
-    if (system_mode)
-        usleep(20000);
+    if (system_mode) {
+        nanos start = now();
+        CHECK(!usleep(20000));
+        atomic_fetch_add(&upstream_wait_ns, now() - start);
+    }
     return end;
 }
 
@@ -142,7 +196,7 @@ static void *server(void *arg) {
             int n = respond(wire, read_frame(client, wire), 1);
             CHECK(n);
             atomic_fetch_add(&upstream_tcp, 1);
-            send_frame(client, wire, n);
+            send_frame(client, wire, n, 0);
             close(client);
         } else {
             struct sockaddr_in src;
@@ -152,6 +206,8 @@ static void *server(void *arg) {
             n = respond(wire, n, 0);
             if (!n)
                 continue;
+            if (serial_direct)
+                atomic_store(&reply_ready, now());
             atomic_fetch_add(&upstream_udp, 1);
             CHECK(sendto(fd, wire, n, 0, (void *)&src, sl) == n);
         }
@@ -174,7 +230,7 @@ typedef struct {
     int id;
     enum traffic kind;
     enum transport mode;
-    nanos duration, late, start;
+    nanos duration, late, start, to_reply;
 } Query;
 static int batch;
 
@@ -208,10 +264,14 @@ static void direct(Query *q, int fd) {
         CHECK(send(fd, b, n, 0) == n);
         size = recv(fd, a, sizeof(a), 0);
     } else {
-        send_frame(fd, b, n);
+        send_frame(fd, b, n, split_prefix);
         size = read_frame(fd, a);
     }
     q->duration = now() - start;
+    if (serial_direct && q->kind == MISS) {
+        q->to_reply = atomic_load(&reply_ready) - start;
+        CHECK(q->to_reply > 0 && q->to_reply < q->duration);
+    }
     if (q->mode == NEW_TCP)
         close(fd);
     CHECK(size >= n && !memcmp(a, b, 2) && (a[2] & 130) == 128 && !memcmp(a + 4, b + 4, 2) &&
@@ -262,10 +322,16 @@ int main(int argc, char **argv) {
     CHECK(pid > 0 && batch > 0 && count >= 0 && count <= MAX_QUERIES && step >= 0 && step <= 1000 &&
           idle >= 0 && idle <= 60000);
     system_mode = network != 0;
+    serial_direct = !system_mode && every <= 0;
+    split_prefix = every == -2;
     signal(SIGPIPE, SIG_IGN);
     alarm(80);
+    if (!count) {
+        measure_idle(pid, idle);
+        return 0;
+    }
     int udp = -1, tcp = -1;
-    if (count) {
+    {
         pthread_t udp_worker, tcp_worker;
         atomic_store(&upstream_udp, -1);
         atomic_store(&upstream_tcp, -1);
@@ -292,7 +358,10 @@ int main(int argc, char **argv) {
     }
     usleep(200000);
     int initial = upstream_udp;
+    struct tcp_info before = tcp_counters(tcp);
+    long tx = packets("tx"), rx = packets("rx");
     long cpu = cpu_ms(pid);
+    nanos probe_cpu = clock_ns(CLOCK_PROCESS_CPUTIME_ID);
     nanos begin = now();
     for (int i = 0; i < count; i++) {
         Query *q = &queries[i];
@@ -320,11 +389,15 @@ int main(int argc, char **argv) {
             CHECK(!pthread_join(threads[i], NULL));
     until(begin + MS * (step * count + idle));
     nanos elapsed = now() - begin;
+    nanos probe_used = clock_ns(CLOCK_PROCESS_CPUTIME_ID) - probe_cpu;
     long used = cpu_ms(pid) - cpu;
-    printf("S,%lld,%ld,%d,%d\n", elapsed, used, upstream_udp - initial, upstream_tcp);
+    struct tcp_info after = tcp_counters(tcp);
+    printf("S,%lld,%ld,%d,%d,%lld,%lld,%ld,%ld,%u,%u\n", elapsed, used, upstream_udp - initial, upstream_tcp,
+           probe_used, atomic_load(&upstream_wait_ns), packets("tx") - tx, packets("rx") - rx,
+           after.tcpi_segs_in - before.tcpi_segs_in, after.tcpi_data_segs_in - before.tcpi_data_segs_in);
     for (int i = 0; i < count; i++) {
         Query q = queries[i];
-        printf("Q,%d,%d,%d,%lld,%lld\n", i, q.kind, q.mode, q.duration, q.late);
+        printf("Q,%d,%d,%d,%lld,%lld,%lld\n", i, q.kind, q.mode, q.duration, q.late, q.to_reply);
     }
     return 0;
 }

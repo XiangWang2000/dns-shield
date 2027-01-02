@@ -26,7 +26,7 @@ Protection · Domain rules · Activity log. These screenshots show the Tradition
 ## Choose what to filter
 
 - **Domain rules.** The APK includes a combined list from 1Hosts Lite and AdGuard DNS Filter. It updates with the APK. Your own allow and block rules take priority. Match a single domain or select **Include subdomains**. If several rules match, the most specific one wins.
-- **Excluded apps.** Choose which apps bypass the local VPN. If protection is running when you change the list, tap **Restart now** to apply the change.
+- **Excluded apps.** Choose which apps bypass the local VPN. You can also remove saved exclusions for apps that no longer appear in the launcher. If protection is running when you change the list, tap **Restart now** to apply the change.
 - **Activity log → Domain decisions.** Only blocked queries and matches for your own allow rules appear here. Search, filter, or copy a domain. The log groups the latest result, time, and count for up to 100 domains in memory. It clears when the app process ends.
 
 > **Upgrading with internationalized domain rules?** Older versions may have saved `straße.de` as `strasse.de`. Starting with v1.9.5, these are separate domains. If you meant to allow or block `straße.de`, add it again and check whether you still want the rule for `strasse.de`. Existing rules are preserved.
@@ -49,7 +49,7 @@ Each file can be up to 4 MiB. All saved lists together can contain up to 50,000 
 
 - **App update → Check for updates.** Open the update menu in the top-right corner. If a new version is available, tap **Download and install** and confirm in Android. On Android 8 and later, allow DNS Shield to install apps if prompted. In-place updates require an APK signed with the same certificate.
 - **Check for updates automatically** is off by default. When enabled, the app checks at most once every 24 hours when you open or return to it.
-- **Protection → Settings backup.** Export domain rules, custom resolvers, and excluded apps as JSON. The import preview shows how many entries will be added or skipped. Existing settings win conflicts. Keep the backup private: it can contain resolver addresses.
+- **Protection → Settings backup.** Export domain rules, custom resolvers, and excluded apps as JSON. The import preview shows how many entries will be added or skipped. Existing settings win conflicts. Both the imported file and the merged backup must fit within 4 MiB and 10,000 items. Keep the backup private: it can contain resolver addresses.
 
 ## Troubleshooting
 

@@ -48,23 +48,9 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         )
     }
 
-    private val _vpnLifecycleState = MutableStateFlow(DnsVpnService.lifecycleStateFlow.value)
-    private val _networkConnectivity =
-        MutableStateFlow(DnsVpnService.underlyingNetworkConnectivityFlow.value)
-    private val _alwaysOnVpnEnabled = MutableStateFlow(DnsVpnService.alwaysOnVpnEnabledFlow.value)
-    val vpnLifecycleState = _vpnLifecycleState.asStateFlow()
-
-    private val _diagnostics = MutableStateFlow(DnsVpnService.diagnosticsFlow.value)
-
-    private val _activeDns = MutableStateFlow(DnsVpnService.activeDnsFlow.value)
-    val activeDns = _activeDns.asStateFlow()
-
-    private val _dnsTransportStatus = MutableStateFlow(DnsVpnService.dnsTransportStatusFlow.value)
-
-    private val _liveLogs = MutableStateFlow<List<String>>(DnsVpnService.liveLogsFlow.value)
-    val liveLogs = _liveLogs.asStateFlow()
-
-    private val _rulePolicyStatus = MutableStateFlow(DnsVpnService.rulePolicyStatusFlow.value)
+    val vpnLifecycleState = DnsVpnService.lifecycleStateFlow
+    val activeDns = DnsVpnService.activeDnsFlow
+    val liveLogs = DnsVpnService.liveLogsFlow
     private val _infoCardVisible = MutableStateFlow(sharedPrefs.getBoolean("info_card_visible", true))
 
     private val _alwaysOnVpnReminderAcknowledged = MutableStateFlow(
@@ -87,21 +73,21 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
     val activeDnsServer = resolverSettingsController.activeDnsServer
 
     private val vpnMetricsStateFlow: Flow<VpnMetricsState> = combine(
-        _diagnostics,
-        _liveLogs
+        DnsVpnService.diagnosticsFlow,
+        liveLogs
     ) { diagnostics, logs ->
         VpnMetricsState(diagnostics, logs)
     }
 
     private val vpnStatusAndDnsStateFlow: Flow<VpnStatusAndDnsState> = combine(
-        _vpnLifecycleState,
-        _activeDns,
-        _dnsTransportStatus,
+        vpnLifecycleState,
+        activeDns,
+        DnsVpnService.dnsTransportStatusFlow,
         dnsServers,
         activeDnsServer
     ) { lifecycleState, activeDns, transportStatus, servers, activeServer ->
         VpnStatusAndDnsState(lifecycleState, activeDns, transportStatus, servers, activeServer)
-    }.combine(_networkConnectivity) { status, networkConnectivity ->
+    }.combine(DnsVpnService.underlyingNetworkConnectivityFlow) { status, networkConnectivity ->
         status.copy(networkConnectivity = networkConnectivity)
     }
 
@@ -125,7 +111,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         application = application,
         dnsDao = dnsDao,
         scope = viewModelScope,
-        lifecycleState = _vpnLifecycleState,
+        lifecycleState = vpnLifecycleState,
         addLog = ::addLog
     )
     val searchQuery = installedAppsController.searchQuery
@@ -167,9 +153,9 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
 
     val uiState: StateFlow<DnsShieldUiState> = combine(
         baseUiState,
-        _rulePolicyStatus,
+        DnsVpnService.rulePolicyStatusFlow,
         _resolverNotice,
-        _alwaysOnVpnEnabled,
+        DnsVpnService.alwaysOnVpnEnabledFlow,
         _alwaysOnVpnReminderAcknowledged
     ) { state, rulePolicyStatus, resolverNotice, alwaysOnVpnEnabled, reminderAcknowledged ->
         state.copy(
@@ -186,12 +172,12 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = DnsShieldUiState(
-            isRunning = _vpnLifecycleState.value.isRunning,
-            vpnLifecycleState = _vpnLifecycleState.value,
-            diagnostics = _diagnostics.value,
-            activeDns = _activeDns.value,
-            dnsTransportStatus = _dnsTransportStatus.value,
-            logs = _liveLogs.value,
+            isRunning = vpnLifecycleState.value.isRunning,
+            vpnLifecycleState = vpnLifecycleState.value,
+            diagnostics = DnsVpnService.diagnosticsFlow.value,
+            activeDns = activeDns.value,
+            dnsTransportStatus = DnsVpnService.dnsTransportStatusFlow.value,
+            logs = liveLogs.value,
             userDomainRules = domainRulesController.userDomainRules.value,
             domainRuleSearchQuery = domainRulesController.searchQuery.value,
             blockedEvents = domainRulesController.blockedEvents.value,
@@ -201,10 +187,10 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
             filteredApps = emptyList(),
             vpnSettingsModified = installedAppsController.vpnSettingsModified.value,
             infoCardVisible = _infoCardVisible.value,
-            rulePolicyStatus = _rulePolicyStatus.value,
+            rulePolicyStatus = DnsVpnService.rulePolicyStatusFlow.value,
             resolverNotice = _resolverNotice.value,
-            networkConnectivity = _networkConnectivity.value,
-            alwaysOnVpnEnabled = _alwaysOnVpnEnabled.value,
+            networkConnectivity = DnsVpnService.underlyingNetworkConnectivityFlow.value,
+            alwaysOnVpnEnabled = DnsVpnService.alwaysOnVpnEnabledFlow.value,
             alwaysOnVpnReminderAcknowledged = _alwaysOnVpnReminderAcknowledged.value,
             blockingPauseUntilElapsedRealtimeMillis = DnsVpnService.blockingPauseUntilElapsedRealtimeFlow.value,
             protectionErrorMessageResource = DnsVpnService.protectionErrorMessageResourceFlow.value
@@ -242,27 +228,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
 
     suspend fun undoDomainRule(token: DomainRuleUndoToken): Boolean = domainRulesController.undoDomainRule(token)
 
-    private fun requestDomainPolicyReload() = domainRulesController.requestDomainPolicyReload()
-    private fun <T> collectServiceFlow(
-        source: StateFlow<T>,
-        target: MutableStateFlow<T>
-    ) {
-        viewModelScope.launch {
-            source.collect { target.value = it }
-        }
-    }
-
-    init {
-        collectServiceFlow(DnsVpnService.lifecycleStateFlow, _vpnLifecycleState)
-        collectServiceFlow(DnsVpnService.underlyingNetworkConnectivityFlow, _networkConnectivity)
-        collectServiceFlow(DnsVpnService.alwaysOnVpnEnabledFlow, _alwaysOnVpnEnabled)
-        collectServiceFlow(DnsVpnService.diagnosticsFlow, _diagnostics)
-        collectServiceFlow(DnsVpnService.activeDnsFlow, _activeDns)
-        collectServiceFlow(DnsVpnService.dnsTransportStatusFlow, _dnsTransportStatus)
-        collectServiceFlow(DnsVpnService.liveLogsFlow, _liveLogs)
-        collectServiceFlow(DnsVpnService.rulePolicyStatusFlow, _rulePolicyStatus)
-
-    }
+    fun requestDomainPolicyReload() = domainRulesController.requestDomainPolicyReload()
 
     fun setSearchQuery(query: String) = installedAppsController.setSearchQuery(query)
 
@@ -316,7 +282,7 @@ class DnsVpnViewModel(private val application: Application) : AndroidViewModel(a
     }
 
     fun toggleVpn(context: Context) {
-        requestVpnAction(context, _vpnLifecycleState.value.toggleAction())
+        requestVpnAction(context, vpnLifecycleState.value.toggleAction())
     }
 
     private fun requestVpnAction(context: Context, requestedAction: VpnToggleAction) {

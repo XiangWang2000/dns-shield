@@ -24,15 +24,35 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope DnsAB -Baselin
 
 - 使用 Windows 或 Linux x86_64，將 SDK 的 platform-tools 加入 PATH，安裝專案指定的 NDK、Emulator 與 `system-images;android-35;default;x86_64`。5037、5588、5589 必須空閒。已有 ADB 伺服器時會停止測試，不會關閉其他工作階段。
 - [模擬器管理程式](../tools/emulator_lab.py)以暫時的 AOSP 映像啟動 adb root。只在新建的 AVD 安裝 APK，將測試副本的解析器改為 127.0.0.1，確認 VPN 路由，結束時回收。這會測到正式版的 DNS 資料處理，但不涵蓋預設解析器、公網 RTT 或實機續航。
-- 依 A、B、B、A 順序全新安裝。後兩輪反轉負載順序。每輪量啟動後 30 秒閒置，再暖機、執行各組查詢，最後等待 4 秒並量 45 秒閒置。請預留約 15 到 20 分鐘，期間避免同機建置。
+- 依 A、B、B、A 順序全新安裝。後兩輪反轉負載順序。每輪先量啟動後 60 秒閒置，再暖機、執行各組查詢，結束後立即量 60 秒閒置。請預留約 20 分鐘，期間避免同機建置。混合架構 CPU 上，請將測試用模擬器固定在同一組同類型的實體核心，並記錄核心編號。不要直接沿用其他電腦的核心編號。
 - [測試程式](../tools/dns_ab/probe.c)獨立於 App 程序。直接送至 VPN 的查詢包含 30% 攔截、60% 快取命中與 10% 本機上游未命中。分測 UDP、1% 與 5% 新建 TCP、重用 TCP，以及每 500 毫秒新建 TCP。混合組的新連線可以重疊，應同時看發送排程延遲。
 - 系統組透過 `android_getaddrinfofornetwork` 指定該 VPN，逐筆查詢新名稱。每次上游回覆前等待 20 毫秒。一般回覆提供 1 個位址，大型回覆先以 UDP 設 TC，再透過 TCP 提供 40 個位址。0%、1%、5% 為指定的大型回應比例，無法推算個人使用占比。
+- 原來的八組查詢及閒置量測結束後，另跑 `split-tcp`，沿用一條 TCP 連線，把兩位元組長度和 DNS 訊息分兩次寫入。這能測到小封包是否因延遲 ACK 而停頓。和歷史結果比較總 CPU 時，請分開計算這組額外負載。
 
 每次結果在 `build/dns-ab/<run>/`。先核對 `apk.sha256`，再看 `summary.csv` 的 `round=all`。延遲合併各筆樣本，CPU 與時間則跨輪加總。分組列如 `android-large`、`mix1-tcp` 已包含於整體數字，沒有獨立 CPU 計數。大型回應占 1% 時，整體 P99 可能看不到它們，請一起核對分組和 `over_100ms`。
 
-原始 CSV 的 S 列依序為經過時間（ns）、App CPU（ms）、上游 UDP 與 TCP 次數。Q 列為序號、種類（攔截、命中、未命中、一般、大型，從 0 起算）、傳輸（UDP、新 TCP、重用 TCP、Android，從 0 起算）、耗時與排程延遲（ns）。另記錄閒置前後 TUN 收發封包數差值。CPU 讀取自 App 的 `/proc/PID/stat`，不含測試端、上游或系統解析程序。
+原始 CSV 的 S 列依序為經過時間（ns）、App CPU（ms）、上游 UDP 與 TCP 次數、測試程序 CPU（ns）、模擬上游實際等待總時間（ns）、TUN 傳送與接收增量、重用 TCP 連線收到的總區段數與帶資料的區段數。系統解析組的每次 UDP 或 TCP 回覆都會等待至少 20 ms。Q 列為序號、種類（攔截、命中、未命中、一般、大型，從 0 起算）、傳輸（UDP、新 TCP、重用 TCP、Android，從 0 起算）、耗時、排程延遲、送出至上游備妥回覆的時間（ns，僅循序未命中有值）。查詢期間的 App CPU 取自 `/proc/PID/stat`。
+
+閒置期間改讀 VPN 程序的 CPU 時鐘（`clock_getcpuclockid`）。`I_NS` 列每 10 秒記錄序號、經過時間（ns）、App CPU（ns）及 TUN 傳送、接收封包增量。報表統一換算成 ms。舊版 `I` 列的 CPU 已是 ms，在 API 35 測試機上以 10 ms 為單位，零值可能只是尚未跨過下一個刻度。兩種計時都涵蓋 App 內所有執行緒，排除測試端、上游和系統解析程序。
+
+用 `controls.csv` 逐輪核對相同工作量。暖機也會留下對照值，不會併入主要報表。
+
+- `probe_cpu_ms`、`mean_wait_ms` 和 `send_lag_median_ms` 分別記錄測試程序 CPU、模擬上游每次等待的平均時間與送出前的排程延遲中位數。這些欄位不從 App CPU 或延遲扣除。若兩版的對照值也相差很大，先用同一份 APK 核對主機排程。
+- `tcp_in_no_payload` 和 `tcp_in_payload` 從測試連線本身的 TCP_INFO 取得，可搭配 TUN 計數區分無資料封包與 DNS 回應。無資料封包不一定全是 ACK。
+- `udp`、`reuse` 和 `split-tcp` 一次只等一筆回覆。快取未命中時，以本機上游備妥回覆、尚未送出的時刻為界，`miss_to_reply_ms` 與 `miss_from_reply_ms` 分別是前後兩段的中位數。各段都包含排程與系統處理，不能相加推算端到端中位數。重疊的查詢不套用這個分段。
+
+用 `idle.csv` 區分啟動後（`clean-idle`）、負載結束後前 10 秒（`tail`）和後 50 秒（`idle`）。每段依 TUN 是否有封包分成 `traffic` 和 `quiet`，僅後者按實際時長換算每分鐘 CPU。某輪整段沒有靜默樣本時，不推算該輪 CPU。比較小幅差異時，請核對兩版同階段、同序號且都沒有封包的區間。TUN 靜默期間仍可能有記憶體回收或先前連線的收尾工作。這項測試量不到手機的無線電與整機耗電。
 
 ## 自動效能回歸與本機名單
+
+`comparison.csv` 配對第 1、2 輪及第 4、3 輪。相同情境和指標在兩對中都同時達到下列倍數與絕對增量才判為退化，避免一次排程延誤或接近零的基準放大結果。
+
+| 指標 | 候選版相對於基準版 | 最小增量 |
+|---|---:|---:|
+| 延遲中位數 | 1.5 倍 | 0.25 ms |
+| P99（每輪至少 100 筆） | 2 倍 | 2 ms |
+| 單組 App CPU | 1.5 倍 | 100 ms |
+| 每分鐘靜默 App CPU（四輪都有樣本） | 1.5 倍 | 100 ms |
 
 [VPN 裝置回歸](../tools/test-vpn-regressions.ps1)沿用 32 條連線的容量測試，量每條新連線從 connect 到收到首筆本機 NXDOMAIN 的時間。舊的循序 SOCKS 握手會多等兩次約 200 毫秒。以中位數低於 200 毫秒檢查這類退化，容許個別排程延誤。DnsAB 也對候選 APK 的新 TCP 組套用相同上限，基準 APK 允許保留舊行為。這個上限不適用於公網查詢。
 
@@ -44,7 +64,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File ./verify.ps1 -Scope DnsAB -Baselin
 adb -s emulator-5584 shell am instrument -w -r -e class io.github.xiangwang2000.dnsshield.service.LocalBlocklistStartupInstrumentedBenchmarkTest io.github.xiangwang2000.dnsshield.vpntunneltest.test/androidx.test.runner.AndroidJUnitRunner
 ~~~
 
-`DNS_SHIELD_LOCAL_START` 的 A 與 B 都會讀兩次 Room 並組裝政策，只有 B 在同一次啟動沿用未變動名單的索引。比較 `pair_us` 可估算政策載入的差異。`start_to_block_us` 只量當前程式從啟動服務到取得第一個攔截回覆的時間。
+`DNS_SHIELD_LOCAL_START` 模擬 VPN 啟動後連續兩次修改規則。每次都向 Room 查詢啟用的名單 ID。A 每次重新讀取網域並建立索引，B 沿用啟動時的索引。`index_us` 只量這兩次取得索引的合計時間，沒有包含完整政策組裝。`start_to_block_us` 只量當前程式從啟動服務到取得第一個攔截回覆的時間。
 
 ## Host JVM：Public Suffix resolver
 

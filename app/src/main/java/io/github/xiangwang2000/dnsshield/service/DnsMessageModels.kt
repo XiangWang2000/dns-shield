@@ -1,15 +1,16 @@
 package io.github.xiangwang2000.dnsshield.service
 
 internal data class DnsQuestion(
-    internal val labels: List<ByteArray>,
+    internal val encodedName: ByteArray,
     val type: Int,
     val clazz: Int,
     val domainName: String?
 ) {
+    // Length bytes are at most 63, outside the ASCII letter range.
     fun matches(other: DnsQuestion): Boolean =
-        type == other.type && clazz == other.clazz && labels.size == other.labels.size &&
-            labels.indices.all { index ->
-                labels[index].contentEquals(other.labels[index], ignoreAsciiCase = true)
+        type == other.type && clazz == other.clazz && encodedName.size == other.encodedName.size &&
+            encodedName.indices.all { i ->
+                lowerDnsAscii(encodedName[i].toInt()) == lowerDnsAscii(other.encodedName[i].toInt())
             }
 }
 
@@ -85,15 +86,6 @@ internal value class DnsResponseValidation private constructor(private val encod
 
         fun valid(responseCode: Int, hasSig0: Boolean): DnsResponseValidation =
             DnsResponseValidation(responseCode or (if (hasSig0) HAS_SIG0 else 0))
-    }
-}
-
-private fun ByteArray.contentEquals(other: ByteArray, ignoreAsciiCase: Boolean): Boolean {
-    if (size != other.size) return false
-    return indices.all { index ->
-        val left = this[index].toInt() and 0xFF
-        val right = other[index].toInt() and 0xFF
-        if (ignoreAsciiCase) lowerDnsAscii(left) == lowerDnsAscii(right) else left == right
     }
 }
 

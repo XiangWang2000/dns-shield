@@ -11,8 +11,12 @@ import io.github.xiangwang2000.dnsshield.service.DnsVpnService.Companion.TAG
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService.Companion.addLog
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService.Companion.testHooks
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -24,44 +28,55 @@ internal class VpnDomainPolicyController(
 ) {
     private val domainPolicyReloadMutex = Mutex()
     private var appliedLocalBlocklistIds: List<Long>? = null
+    private val observationState = LocalBlocklistObservationState()
+    private var reloadOnNextObservation = false
     private val policyLoader by lazy { VpnDomainPolicyLoader(context, testHooks) }
 
     suspend fun observeLocalBlocklistChanges() {
-        VpnRuntimeState.lifecycle.collectLatest { state ->
+        combine(VpnRuntimeState.lifecycle, observationState.restartGeneration) { state, _ -> state }.collectLatest { state ->
             if (state != VpnLifecycleState.RUNNING) return@collectLatest
+            observationState.markStarted()
             try {
-                val dao = AppDatabase.getDatabase(context).localBlocklistDao()
-                dao.observeLists().conflate().collect { lists ->
+                flow {
+                    val dao = AppDatabase.getDatabase(context).localBlocklistDao()
+                    emitAll(dao.observeLists())
+                }.flowOn(Dispatchers.IO).conflate().retryLocalBlocklistObservation().collect { lists ->
                     // Each list's entries are immutable. The enabled IDs identify the local policy.
                     val enabledIds = lists.filter { it.enabled }.map { it.id }
-                    if (enabledIds != appliedLocalBlocklistIds) reloadDomainPolicy()
+                    val forced = reloadOnNextObservation
+                    reloadOnNextObservation = false
+                    if (forced || enabledIds != appliedLocalBlocklistIds) reloadDomainPolicy()
                 }
+                observationState.markStopped()
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
+                observationState.markStopped()
                 reportDomainPolicyReloadFailure(exception)
             }
         }
     }
 
+    /** Re-read the policy and resume observation after its bounded retries were exhausted. */
+    suspend fun reloadAndResumeObservation() {
+        val reloaded = reloadDomainPolicy()
+        observationState.resumeIfStopped { reloadOnNextObservation = !reloaded }
+    }
+
     suspend fun reloadDomainPolicy(
-        requestGeneration: Long? = null,
-        startupLists: StartupLocalBlocklists = StartupLocalBlocklists()
-    ) {
-        domainPolicyReloadMutex.withLock {
-            reloadDomainPolicySnapshot(requestGeneration, startupLists)
+        requestGeneration: Long? = null
+    ): Boolean {
+        return domainPolicyReloadMutex.withLock {
+            reloadDomainPolicySnapshot(requestGeneration)
         }
     }
 
-    private suspend fun reloadDomainPolicySnapshot(
-        requestGeneration: Long?,
-        startupLists: StartupLocalBlocklists
-    ) {
+    private suspend fun reloadDomainPolicySnapshot(requestGeneration: Long?): Boolean {
         try {
-            val (assembly, rejectedRuleCount, enabledLocalBlocklistIds) = policyLoader.load(startupLists)
-            if (requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return
-            withContext(Dispatchers.Main.immediate) {
-                if (requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return@withContext
+            val (assembly, rejectedRuleCount, enabledLocalBlocklistIds) = policyLoader.load()
+            if (requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return false
+            val installed = withContext(Dispatchers.Main.immediate) {
+                if (requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return@withContext false
                 dns.installPolicy(assembly)
                 appliedLocalBlocklistIds = enabledLocalBlocklistIds
                 if (rejectedRuleCount > 0) {
@@ -75,17 +90,19 @@ internal class VpnDomainPolicyController(
                     },
                     reloadError = null
                 )
+                true
             }
-            if (requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return
+            if (!installed || requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return false
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
-            if (requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return
+            if (requestGeneration != null && !lifecycleRequests.isCurrent(requestGeneration)) return false
             reportDomainPolicyReloadFailure(exception)
-            return
+            return false
         }
 
         addLog(DomainPolicyDiagnostics.details(VpnRuntimeState.policyStatus.value).joinToString(" · ") { it.resolve(context.resources) })
+        return true
     }
 
     private suspend fun reportDomainPolicyReloadFailure(exception: Exception) {

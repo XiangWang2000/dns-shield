@@ -19,7 +19,7 @@
     <string name="backup_read_failed">無法開啟備份。請重新選擇檔案。</string>
     <string name="backup_import_failed">無法匯入備份，原設定已保留。請重新選擇備份後再試。</string>
     <string name="backup_picker_unavailable">無法開啟 Android 檔案選擇器。</string>
-    <string name="backup_too_large">備份上限為 4 MiB 和 10,000 個項目。</string>
+    <string name="backup_too_large">備份檔和合併後的設定都不能超過 4 MiB 或 10,000 個項目。請減少項目後再試。</string>
     <string name="backup_unsupported">這個備份格式或版本不受支援。請選擇 DNS Shield 匯出的備份檔。</string>
     <string name="backup_invalid">備份檔有無效的設定，請選擇其他備份。</string>
     <string name="backup_public_suffix_unavailable">目前無法載入公用尾碼清單，無法驗證包含子網域的規則。請稍後再試。</string>

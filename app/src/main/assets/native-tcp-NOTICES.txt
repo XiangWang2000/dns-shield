@@ -1,5 +1,5 @@
 Native DNS TCP dependencies
-Hev pinned e802f02bae0fc55cbf681466a60e89c2e6773401; recursive submodule revisions are pinned by Git.
+Hev pinned 74a76b9eca60f34b72f333f8664d353a0c9adf20; recursive submodule revisions are pinned by Git.
 
 
 --- LICENSE ---
@@ -93,7 +93,6 @@ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
 OF SUCH DAMAGE.
-
 
 
 --- third-part/yaml/License ---

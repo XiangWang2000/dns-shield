@@ -114,6 +114,7 @@ fun DnsShieldDashboard(
         onInfoCardRestore = { viewModel.setInfoCardVisible(true) },
         onClearLogs = viewModel::clearVpnLogs,
         onRestartVpn = { viewModel.restartVpn(context) },
+        onRetryRules = viewModel::requestDomainPolicyReload,
         onLoadAppsIfNeeded = viewModel::refreshInstalledAppsIfNeeded,
         onRetryLoadApps = viewModel::refreshInstalledApps,
         onDomainRuleSearchChange = viewModel::setDomainRuleSearchQuery,
