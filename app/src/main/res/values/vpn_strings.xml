@@ -65,7 +65,6 @@
     <plurals name="vpn_exclusions_loaded">
         <item quantity="other">已載入 %1$d 個排除的 App。</item>
     </plurals>
-    <string name="vpn_app_excluded">已排除 %1$s（%2$s）。</string>
     <string name="vpn_test_exclusions">測試模式只允許測試套件使用 VPN，忽略已儲存的排除設定。</string>
     <string name="vpn_test_scope">測試模式的 VPN 僅供 %1$s 與其測試套件使用。</string>
 </resources>

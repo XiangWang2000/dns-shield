@@ -53,7 +53,7 @@ class VpnTunnelRegressionInstrumentedTest {
         val fixture = VpnTunnelFakeUpstreamFixture(context)
         val upstream = fixture.upstream
         var serviceStartRequested = false
-        var ruleInserted = false
+        var insertedRule: UserDomainRuleEntity? = null
         var testFailure: Throwable? = null
 
         suspend fun awaitRuleEvent(decision: DnsDecision, afterCount: Long = 0): Long {
@@ -72,10 +72,8 @@ class VpnTunnelRegressionInstrumentedTest {
             fixture.install()
             DnsVpnService.setUiForeground(true)
 
-            ruleInserted = true
-            dao.replaceUserDomainRule(
-                UserDomainRuleEntity(domain = domain, action = "BLOCK", includeSubdomains = false)
-            )
+            insertedRule = UserDomainRuleEntity(domain = domain, action = "BLOCK", includeSubdomains = false)
+            dao.replaceUserDomainRule(insertedRule)
 
             serviceStartRequested = true
             ContextCompat.startForegroundService(
@@ -88,9 +86,8 @@ class VpnTunnelRegressionInstrumentedTest {
             assertEquals("A blocked query must not reach the fake upstream.", 0, upstream.count(domain))
 
             val blockedCount = awaitRuleEvent(DnsDecision.BLOCK)
-            dao.replaceUserDomainRule(
-                UserDomainRuleEntity(domain = domain, action = "ALLOW", includeSubdomains = false)
-            )
+            insertedRule = UserDomainRuleEntity(domain = domain, action = "ALLOW", includeSubdomains = false)
+            dao.replaceUserDomainRule(insertedRule)
             context.startService(reloadIntent(context))
             assertVpnTunnelDnsAnswer(awaitVpnTunnelRcode(domain, 0))
             assertTrue("The allowed query must reach the fake upstream.", upstream.waitForCount(domain, 1, 2_000L))
@@ -100,9 +97,8 @@ class VpnTunnelRegressionInstrumentedTest {
             val cachedCount = awaitRuleEvent(DnsDecision.ALLOW, allowedCount)
             assertEquals("A repeated allowed query must use its cache entry.", 1, upstream.count(domain))
 
-            dao.replaceUserDomainRule(
-                UserDomainRuleEntity(domain = domain, action = "BLOCK", includeSubdomains = false)
-            )
+            insertedRule = UserDomainRuleEntity(domain = domain, action = "BLOCK", includeSubdomains = false)
+            dao.replaceUserDomainRule(insertedRule)
             context.startService(reloadIntent(context))
             assertEquals(3, vpnTunnelResponseCode(awaitVpnTunnelRcode(domain, 3)))
             assertEquals(
@@ -118,7 +114,7 @@ class VpnTunnelRegressionInstrumentedTest {
         } finally {
             DnsVpnService.setUiForeground(wasForeground)
             fixture.cleanup(serviceStartRequested, testFailure) {
-                if (ruleInserted) dao.deleteUserDomainRule(domain, false)
+                insertedRule?.let { dao.deleteUserDomainRule(domain, false, it.revision) }
             }
         }
     }
@@ -248,15 +244,13 @@ class VpnTunnelRegressionInstrumentedTest {
 
         val fixture = VpnTunnelFakeUpstreamFixture(context)
         var serviceStartRequested = false
-        var ruleInserted = false
+        var insertedRule: UserDomainRuleEntity? = null
         var testFailure: Throwable? = null
 
         try {
             fixture.install()
-            ruleInserted = true
-            dao.replaceUserDomainRule(
-                UserDomainRuleEntity(domain = domain, action = "BLOCK", includeSubdomains = false)
-            )
+            insertedRule = UserDomainRuleEntity(domain = domain, action = "BLOCK", includeSubdomains = false)
+            dao.replaceUserDomainRule(insertedRule)
 
             val tunnelChangesBeforeStart = testHooks.vpnTunnelChangeCount()
             serviceStartRequested = true
@@ -330,7 +324,7 @@ class VpnTunnelRegressionInstrumentedTest {
         } finally {
             fixture.cleanup(serviceStartRequested, testFailure) {
                 try {
-                    if (ruleInserted) dao.deleteUserDomainRule(domain, false)
+                    insertedRule?.let { dao.deleteUserDomainRule(domain, false, it.revision) }
                 } finally {
                     testHooks.setVpnTunnelTestBlockingPauseDurationMillis(null)
                 }

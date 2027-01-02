@@ -153,21 +153,16 @@ internal object DnsMessageValidator {
     // An exact, uncompressed match can reuse the parsed query labels.
     // Other wire encodings and case differences go through the full parser.
     private fun matchingUncompressedQuestionEnd(response: ByteArray, question: DnsQuestion): Int? {
-        var offset = HEADER_BYTES
-        for (label in question.labels) {
-            val labelStart = offset + 1
-            val labelEnd = labelStart + label.size
-            if (labelEnd > response.size || response[offset].toInt() != label.size) return null
-            for (index in label.indices) {
-                if (response[labelStart + index] != label[index]) return null
-            }
-            offset = labelEnd
+        val name = question.encodedName
+        val offset = HEADER_BYTES + name.size
+        if (offset > response.size - 4) return null
+        for (i in name.indices) {
+            if (response[HEADER_BYTES + i] != name[i]) return null
         }
-        if (offset > response.size - 5 || response[offset] != 0.toByte()) return null
-        if (readUnsignedShort(response, offset + 1) != question.type ||
-            readUnsignedShort(response, offset + 3) != question.clazz
+        if (readUnsignedShort(response, offset) != question.type ||
+            readUnsignedShort(response, offset + 2) != question.clazz
         ) return null
-        return offset + 5
+        return offset + 4
     }
 
     fun isTruncatedResponse(

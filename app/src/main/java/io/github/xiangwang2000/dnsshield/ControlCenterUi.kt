@@ -111,6 +111,7 @@ fun ControlCenterTab(
     uiState: DnsShieldUiState,
     onToggleVpn: () -> Unit,
     onShowLogs: () -> Unit,
+    onRetryRules: () -> Unit,
     onSelectDns: (Int) -> Unit,
     onAddDnsClicked: () -> Unit,
     onDeleteDns: (DnsServer) -> Unit,
@@ -156,7 +157,7 @@ fun ControlCenterTab(
         if (showPermissionNotice) {
             item { NotificationPermissionNotice() }
         }
-        if (showRulePolicyWarning) item { RulePolicyWarning(uiState.rulePolicyStatus) }
+        if (showRulePolicyWarning) item { RulePolicyWarning(uiState.rulePolicyStatus, if (isRunning) onRetryRules else null) }
         item {
             Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

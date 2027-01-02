@@ -87,7 +87,9 @@ class DnsBackupRepository(
     private suspend fun previewImportBytes(bytes: ByteArray): DnsBackupImportPreview {
         if (bytes.size > MAX_BACKUP_BYTES) throw DnsBackupException(DnsBackupFailure.FILE_TOO_LARGE)
         val payload = DnsBackupCodec.decode(bytes, registrableDomainResolver)
-        val plan = DnsBackupMergePlanner.plan(dao.getDnsBackupSnapshot(), payload)
+        val snapshot = dao.getDnsBackupSnapshot()
+        val plan = DnsBackupMergePlanner.plan(snapshot, payload)
+        DnsBackupMergePlanner.requireExportable(snapshot, plan)
         return DnsBackupImportPreview(plan.counts, payload)
     }
 

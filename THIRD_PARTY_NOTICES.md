@@ -34,4 +34,4 @@ Download `blocklist-source.zip` next to the APK on the matching [GitHub release]
 
 ## Native DNS TCP stack
 
-The APK bundles Hev (`e802f02bae0fc55cbf681466a60e89c2e6773401`) and its recursively pinned submodules to forward client TCP/53 DNS queries. Their license texts ship inside the APK as [native-tcp-NOTICES.txt](app/src/main/assets/native-tcp-NOTICES.txt).
+The APK bundles Hev (`74a76b9eca60f34b72f333f8664d353a0c9adf20`) and its recursively pinned submodules to forward client TCP/53 DNS queries. Their license texts ship inside the APK as [native-tcp-NOTICES.txt](app/src/main/assets/native-tcp-NOTICES.txt).

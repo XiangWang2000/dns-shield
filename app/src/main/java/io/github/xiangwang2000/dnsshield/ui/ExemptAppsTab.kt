@@ -276,6 +276,14 @@ internal fun ExemptAppsTab(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ColorTextSecondary
                             )
+                            if (!app.hasLauncherEntry) {
+                                Text(
+                                    text = stringResource(R.string.management_excluded_app_unavailable),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.testTag("excluded_app_unavailable_" + app.packageName)
+                                )
+                            }
                         }
                         Spacer(Modifier.width(8.dp))
                         Icon(

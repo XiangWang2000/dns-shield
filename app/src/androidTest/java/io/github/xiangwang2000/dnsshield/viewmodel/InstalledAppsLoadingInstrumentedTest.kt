@@ -103,10 +103,14 @@ class InstalledAppsLoadingInstrumentedTest {
 
             val failed = withTimeout(5_000) {
                 viewModel.uiState.first {
-                    it.vpnLifecycleState == VpnLifecycleState.FAILED && it.vpnSettingsModified
+                    it.vpnLifecycleState == VpnLifecycleState.FAILED && it.vpnSettingsModified &&
+                        it.filteredApps.any { app -> app.packageName == packageName }
                 }
             }
-            assertEquals(emptyList<AppInfo>(), failed.filteredApps)
+            assertEquals(
+                AppInfo(packageName, "Test exclusion", isBypassed = true, hasLauncherEntry = false),
+                failed.filteredApps.single { it.packageName == packageName }
+            )
 
             VpnRuntimeState.lifecycle.value = VpnLifecycleState.STOPPED
             withTimeout(5_000) {

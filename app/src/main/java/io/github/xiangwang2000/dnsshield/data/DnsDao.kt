@@ -34,8 +34,15 @@ interface DnsDao {
         return true
     }
 
-    @Query("DELETE FROM user_domain_rules WHERE domain = :domain AND includeSubdomains = :includeSubdomains")
-    suspend fun deleteUserDomainRule(domain: String, includeSubdomains: Boolean): Int
+    @Query(
+        "DELETE FROM user_domain_rules WHERE domain = :domain " +
+            "AND includeSubdomains = :includeSubdomains AND revision = :expectedRevision"
+    )
+    suspend fun deleteUserDomainRule(
+        domain: String,
+        includeSubdomains: Boolean,
+        expectedRevision: String
+    ): Int
 
     @Transaction
     suspend fun replaceUserDomainRule(rule: UserDomainRuleEntity): UserDomainRuleEntity? {
@@ -51,13 +58,12 @@ interface DnsDao {
         expectedRevision: String,
         previous: UserDomainRuleEntity?
     ): Boolean {
+        if (previous == null) {
+            return deleteUserDomainRule(domain, includeSubdomains, expectedRevision) == 1
+        }
         val current = getUserDomainRule(domain, includeSubdomains) ?: return false
         if (current.revision != expectedRevision) return false
-        if (previous == null) {
-            deleteUserDomainRule(domain, includeSubdomains)
-        } else {
-            insertUserDomainRule(previous)
-        }
+        insertUserDomainRule(previous)
         return true
     }
 
@@ -138,6 +144,7 @@ interface DnsDao {
             bypassedApps = getBypassedAppsList()
         )
         val plan = DnsBackupMergePlanner.plan(snapshot, payload)
+        DnsBackupMergePlanner.requireExportable(snapshot, plan)
         plan.domainRulesToAdd.forEach { insertUserDomainRule(it) }
         plan.resolversToAdd.forEach { insertDnsServer(it) }
         plan.appsToAdd.forEach { insertBypassedApp(it) }

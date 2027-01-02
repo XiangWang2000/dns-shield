@@ -148,7 +148,7 @@ class DnsVpnService : VpnService() {
             }
             is LifecycleCommand.ReloadDomainPolicy -> {
                 // A rule saved while running can arrive after STOP with a newer startId.
-                if (dns.isVpnRunning) policy.reloadDomainPolicy()
+                if (dns.isVpnRunning) policy.reloadAndResumeObservation()
                 commands.stopSelfIfIdle(command.startId)
             }
             is LifecycleCommand.TunnelEnded -> handleTunnelEnded(command)
@@ -213,8 +213,7 @@ class DnsVpnService : VpnService() {
             // The VPN is already foreground; the keeper promotes itself only while authorized.
             startService(Intent(this, VpnRecoveryService::class.java))
 
-            val startupLists = StartupLocalBlocklists()
-            policy.reloadDomainPolicy(requestGeneration, startupLists)
+            policy.reloadDomainPolicy(requestGeneration)
             if (!commands.isCurrentStartRequest(requestGeneration)) {
                 abandonSupersededStartup()
                 return
@@ -224,10 +223,10 @@ class DnsVpnService : VpnService() {
                 abandonSupersededStartup()
                 return
             }
-            val configuration = configureDnsTunnel(bypassed)
-
-            yield()
-            if (!commands.isCurrentStartRequest(requestGeneration)) {
+            val configuration = configureDnsTunnel(bypassed) {
+                commands.lifecycleRequests.isCurrent(requestGeneration)
+            }
+            if (configuration == null || !commands.isCurrentStartRequest(requestGeneration)) {
                 abandonSupersededStartup()
                 return
             }
@@ -264,7 +263,7 @@ class DnsVpnService : VpnService() {
             establishedFd = descriptor
             testHooks.recordVpnTunnelChange()
             // Include rules saved while the VPN interface was being established.
-            policy.reloadDomainPolicy(requestGeneration, startupLists)
+            policy.reloadDomainPolicy(requestGeneration)
             if (!commands.isCurrentStartRequest(requestGeneration)) {
                 releaseStartupDescriptor(descriptor)
                 establishedFd = null

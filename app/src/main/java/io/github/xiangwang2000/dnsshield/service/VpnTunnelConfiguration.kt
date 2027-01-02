@@ -9,18 +9,29 @@ import io.github.xiangwang2000.dnsshield.logWarning
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService.Companion.TAG
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService.Companion.addLog
 import io.github.xiangwang2000.dnsshield.service.DnsVpnService.Companion.testHooks
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 internal class VpnTunnelConfiguration(
     val builder: VpnService.Builder,
     val bypassedPackages: Set<String>
 )
 
-/** Called on the service dispatcher so establish and descriptor ownership remain serialized. */
-internal fun VpnService.configureDnsTunnel(bypassedList: List<BypassedApp>): VpnTunnelConfiguration {
+/** Prepares app exclusions away from the lifecycle dispatcher and stops on superseded starts. */
+internal suspend fun VpnService.configureDnsTunnel(
+    bypassedList: List<BypassedApp>,
+    isCurrent: () -> Boolean
+): VpnTunnelConfiguration? = withContext(Dispatchers.IO) {
+    currentCoroutineContext().ensureActive()
+    if (!isCurrent()) return@withContext null
+
     if (BuildConfig.VPN_TUNNEL_DEVICE_TEST) {
         addLog(getString(R.string.vpn_test_exclusions))
     } else {
-        addLog(resources.getQuantityString(R.plurals.vpn_exclusions_loaded, bypassedList.size, bypassedList.size))
+        val count = bypassedList.count(BypassedApp::isBypassed)
+        addLog(resources.getQuantityString(R.plurals.vpn_exclusions_loaded, count, count))
     }
 
     val builder = Builder()
@@ -45,10 +56,12 @@ internal fun VpnService.configureDnsTunnel(bypassedList: List<BypassedApp>): Vpn
     } else {
         applyVpnAppExclusions(
             apps = bypassedList,
+            isCurrent = isCurrent,
             disallow = { builder.addDisallowedApplication(it) },
-            onApplied = { addLog(getString(R.string.vpn_app_excluded, it.appName, it.packageName)) },
             logSummary = { Log.i(TAG, it) }
-        )
+        ) ?: return@withContext null
     }
-    return VpnTunnelConfiguration(builder, appliedBypassedAppPackageNames)
+    currentCoroutineContext().ensureActive()
+    if (!isCurrent()) return@withContext null
+    VpnTunnelConfiguration(builder, appliedBypassedAppPackageNames)
 }

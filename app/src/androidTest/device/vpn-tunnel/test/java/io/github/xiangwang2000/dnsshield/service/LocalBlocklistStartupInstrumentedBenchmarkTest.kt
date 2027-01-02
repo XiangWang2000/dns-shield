@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LocalBlocklistStartupInstrumentedBenchmarkTest {
-    @Test fun policyReadsAndFirstBlockedReplyAtCapacity() = runBlocking {
+    @Test fun localIndexReadsAndFirstBlockedReplyAtCapacity() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         check(BuildConfig.VPN_TUNNEL_DEVICE_TEST && context.packageName.endsWith(".vpntunneltest"))
@@ -31,21 +31,24 @@ class LocalBlocklistStartupInstrumentedBenchmarkTest {
         var failure: Throwable? = null
         try {
             fixture.install()
-            val loader = VpnDomainPolicyLoader(context, DnsVpnService.testHooks)
-            val baseline = loader.load(StartupLocalBlocklists())
+            val baseline = VpnDomainPolicyLoader(context, DnsVpnService.testHooks).load()
             assertFalse("Target must be allowed before import", baseline.assembly.matcher.shouldBlock(name))
             val id = dao.importList("startup", (1..limit).mapTo(HashSet()) { "local-$it.example.test" })
             listId = id
+            // Compare two rule edits after startup, with the same enabled lists.
+            val serviceIndex = LocalBlocklistIndex()
+            suspend fun read(index: LocalBlocklistIndex) =
+                index.read(dao.getEnabledListIds()) { dao.getEnabledDomains() }.value
+            val installed = read(serviceIndex)
             suspend fun pair(reuse: Boolean): Long {
-                val lists = StartupLocalBlocklists()
                 val start = System.nanoTime()
-                val before = loader.load(lists)
-                val after = loader.load(if (reuse) lists else StartupLocalBlocklists())
+                val before = read(if (reuse) serviceIndex else LocalBlocklistIndex())
+                val after = read(if (reuse) serviceIndex else LocalBlocklistIndex())
                 val elapsed = (System.nanoTime() - start) / 1_000
-                for (snapshot in listOf(before, after)) {
-                    assertEquals(listOf(id), snapshot.enabledLocalBlocklistIds)
-                    assertTrue(snapshot.assembly.matcher.shouldBlock(name))
-                    assertFalse(snapshot.assembly.matcher.shouldBlock("child.$name"))
+                for (matcher in listOf(before, after)) {
+                    assertEquals(reuse, matcher === installed)
+                    assertTrue(matcher.shouldBlock(name))
+                    assertFalse(matcher.shouldBlock("child.$name"))
                 }
                 return elapsed
             }
@@ -61,7 +64,7 @@ class LocalBlocklistStartupInstrumentedBenchmarkTest {
             val first = (System.nanoTime() - start) / 1_000
             assertEquals(0, fixture.upstream.count(name))
             instrumentation.sendStatus(2, Bundle().apply {
-                putString("DNS_SHIELD_LOCAL_START", "pair_us=$reads start_to_block_us=$first")
+                putString("DNS_SHIELD_LOCAL_START", "index_us=$reads start_to_block_us=$first")
             })
         } catch (error: Throwable) {
             failure = error
